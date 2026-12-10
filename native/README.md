@@ -1,0 +1,2 @@
+# Native iOS 12 experiment
+Initial WKWebView launch test only. Acceptance backlog: native AVPlayer and compatible VLC engine, MKV H264 testing, native download manager with offline playback and progress sync, codec-aware source filtering, auto fallback, subtitles, gestures, seek previews, memory tests. Verify portrait and landscape on 768x1024 iPad, safe areas, tab alignment, loading placeholders, modal alignment and controls. Do not mark features complete without device tests. Web branch remains unchanged.
