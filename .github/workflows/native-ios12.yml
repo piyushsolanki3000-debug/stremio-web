@@ -1,0 +1,28 @@
+name: Native iOS 12 IPA
+on:
+  push:
+    branches: [native-ios12]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and package
+        run: |
+          set -eux
+          APP=Payload/StremioLite.app
+          mkdir -p "$APP"
+          xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=12.0 -fobjc-arc -framework UIKit -framework WebKit native/main.m -o "$APP/StremioLite"
+          cp native/Info.plist "$APP/Info.plist"
+          plutil -lint "$APP/Info.plist"
+          codesign --force --sign - "$APP"
+          codesign --verify "$APP"
+          lipo -verify_arch arm64 "$APP/StremioLite"
+          xcrun vtool -show-build "$APP/StremioLite"
+          zip -qr StremioLite.ipa Payload
+          unzip -t StremioLite.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StremioLite-iOS12
+          path: StremioLite.ipa
