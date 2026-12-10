@@ -138,4 +138,5 @@ function pauseSync(){if(!allowed(ps)||busy||document.hidden||Date.now()-pauseLas
 document.getElementById('video').addEventListener('pause',pauseSync);setInterval(function(){if(Date.now()-historyLast>=900000)autoHistory()},60000);restoreSyncPrefs();setTimeout(function(){if(allowed(ah))autoHistory()},8000);
 })();
 </script></body><!-- Pages redeployment retry -->
+<!-- Redeploy after enabling Actions -->
 </html>
