@@ -523,7 +523,7 @@ function nativeDownloadSources(m, video, done) {
   });
 }
 
-function nativeDownloadTitle(m, meta, getEpisodes, trigger) {
+function nativeDownloadTitle(m, meta, getEpisodes, trigger, episode) {
   var dialog = node('div', '', document.body);
   dialog.className = 'nativeDownloadDialog';
   dialog.setAttribute('role', 'dialog');
@@ -583,8 +583,8 @@ function nativeDownloadTitle(m, meta, getEpisodes, trigger) {
     });
   }
 
-  if (!getEpisodes) {
-    chooseOne({id:m.id});
+  if (episode || !getEpisodes) {
+    chooseOne(episode || {id:m.id});
     return;
   }
 

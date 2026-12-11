@@ -141,6 +141,17 @@ replace("auth=null;liteBootDone();show('signInPanel');account('Your session expi
         "auth=null;nativeOwner='';liteBootDone();if(el('nativeDownloads').hidden)show('signInPanel');account('Your session expired.")
 replace("m.background=meta.background||m.background;preview.textContent='';", "m.background=meta.background||m.background;m.downloadMeta=meta;preview.textContent='';")
 replace("if(m.quickResume&&el('smartAuto').checked)play.click()", "nativeDownloadAction(actions,m,m);if(m.quickResume&&el('smartAuto').checked)play.click()")
+replace("var seasonBulk=node('button','Mark season watched',bulkBar);",
+        """var episodeDownload=node('button','Download episode',bulkBar);
+episodeDownload.onclick=function(){
+  var selection=Object.keys(picked);
+  if(selection.length!==1)return;
+  var id=selection[0];
+  nativeDownloadTitle(m,meta,null,episodeDownload,{id:id,label:episodeNames[id]||id});
+};
+var seasonBulk=node('button','Mark season watched',bulkBar);""")
+replace("b.disabled=!!historyError||!Object.keys(picked).length",
+        "b.disabled=b===episodeDownload?Object.keys(picked).length!==1:!!historyError||!Object.keys(picked).length")
 replace("var saved=videos.filter(function(v){return v.id===m.resumeVideo})[0];",
         """nativeDownloadAction(actions,m,meta,function(){
   var targets=seasonTargets();
