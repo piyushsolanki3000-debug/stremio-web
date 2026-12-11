@@ -42,8 +42,63 @@ function ipadCompatibility(st) {
   return '';
 }
 
+function nativeControl(command, time) {
+  var state = playingRecord && playingRecord.native;
+  if (state) nativeSend('control', {token:state.token, command:command, time:time || 0});
+}
+
+function closeNativePlayback() {
+  if (playingRecord && playingRecord.native) {
+    nativeControl('close');
+    playingRecord.native.phase = 'closed';
+  }
+  document.documentElement.classList.remove('nativePlayback');
+}
+
+// The Lite player owns the controls. Present native playback state through
+// its video element so its gestures, seekbar and subtitle overlay stay in use.
+function bindNativeVideo() {
+  var prototype = HTMLMediaElement.prototype;
+  var webPlay = v.play, webPause = v.pause;
+  function state() { return playingRecord && playingRecord.native; }
+  ['currentTime','duration','paused','readyState'].forEach(function(key) {
+    var property = Object.getOwnPropertyDescriptor(prototype, key);
+    var descriptor = {configurable:true, get:function() {
+      var native = state();
+      if (!native) return property.get.call(this);
+      if (key === 'currentTime') return native.time;
+      if (key === 'duration') return native.duration || NaN;
+      if (key === 'paused') return native.paused || native.phase !== 'ready';
+      return native.phase === 'ready' ? 4 : 0;
+    }};
+    if (key === 'currentTime') descriptor.set = function(time) {
+      var native = state();
+      if (!native) property.set.call(this, time);
+      else if (native.phase === 'ready' && isFinite(time)) nativeControl('seek',time);
+    };
+    Object.defineProperty(v,key,descriptor);
+  });
+  v.play = function() {
+    var native = state();
+    if (!native) return webPlay.call(v);
+    native.paused = false;
+    nativeControl('resume');
+    v.dispatchEvent(new Event('playing'));
+    return Promise.resolve();
+  };
+  v.pause = function() {
+    var native = state();
+    if (!native) return webPause.call(v);
+    if (native.paused || native.phase !== 'ready') return;
+    native.paused = true;
+    nativeControl('pause');
+    v.dispatchEvent(new Event('pause'));
+  };
+}
+
 function nativePlay(rec, info, title) {
-  rec.native = {token: String(++nativeToken), phase:'loading', time:0, duration:0};
+  document.documentElement.classList.add('nativePlayback');
+  rec.native = {token: String(++nativeToken), phase:'loading', time:0, duration:0, paused:false};
   nativeSend('play', {token:rec.native.token, url:rec.url, title:title,
     format:info.format, offset:rec.target || 0});
 }
@@ -64,6 +119,7 @@ function playbackMatches() {
 window.liteNativePlayback = function(token, event, time, duration) {
   var rec = playingRecord, state = rec && rec.native;
   if (!state || token !== state.token) return;
+  if (state.phase === 'closed' && event !== 'closed') return;
   state.time = time;
   state.duration = duration;
   if (event === 'ready') {
@@ -71,19 +127,25 @@ window.liteNativePlayback = function(token, event, time, duration) {
     rec.awaitResume = false;
     el('resumeTap').hidden = true;
     el('videoWrap').classList.remove('resumeLoading');
-    el('playstatus').textContent = 'Playing in native player';
+    el('litePlayerStatus').textContent = '';
+    v.dispatchEvent(new Event('playing'));
+    v.ontimeupdate();
     return;
   }
   if (event === 'failed') {
     state.phase = 'failed';
-    if (rec.offline) el('nativeDownloadStatus').textContent = 'This download could not play.';
-    else if (!rec.automatic && el('nativeSourceStatus')) {
-      el('backPlayer').click();
-      el('nativeSourceStatus').textContent = 'Playback failed. Choose another source.';
-    } else if (!rec.automatic) el('playstatus').textContent = 'Playback failed.';
+    document.documentElement.classList.remove('nativePlayback');
+    if (rec.offline) {
+      show('nativeDownloads');
+      el('nativeDownloadStatus').textContent = 'This download could not play.';
+    } else if (!rec.automatic) {
+      el('litePlayerStatus').textContent = 'Playback failed. Choose another source.';
+      liteShowSources();
+    }
     return;
   }
   if (event === 'progress') {
+    v.ontimeupdate();
     var now = Date.now();
     if (time >= 15 && rec.provider && !rec.providerSaved && rec.account === auth) {
       rec.providerSaved = true;
@@ -105,10 +167,11 @@ window.liteNativePlayback = function(token, event, time, duration) {
     try { localStorage.removeItem('liteProgress:' + rec.item + ':' + rec.video); } catch (e) {}
   }
   function done() {
-    if (playingRecord !== rec || rec.offline) return;
+    if (playingRecord !== rec) return;
+    if (rec.offline) { show('nativeDownloads'); return; }
     if (event === 'ended' && el('autoNext').checked && nextVideos[rec.video])
       el('nextEpisode').click();
-    else el('backPlayer').click();
+    else if (event === 'ended' && rec.titleMeta) litePostPlay(rec);
   }
   if (event === 'ended' && auth && rec.account === auth && rec.item && el('autoSync').checked)
     finishCloud(rec, done);
@@ -172,7 +235,13 @@ window.liteNativeDownloads = function(items) {
         el('nativeDownloadStatus').textContent = '';
         var token = String(++nativeToken);
         playingRecord = {offline:true, started:Date.now(), awaitResume:true,
-          native:{token:token, phase:'loading', time:0, duration:0}};
+          native:{token:token, phase:'loading', time:0, duration:0, paused:false}};
+        show('player');
+        el('nextEpisode').hidden = true;
+        liteEnter({name:item.title,type:'movie'}, '');
+        el('liteSources').hidden = true;
+        el('litePlayerStatus').textContent = 'Loading download…';
+        document.documentElement.classList.add('nativePlayback');
         nativeSend('play', {token:token, id:item.id});
       };
       if (play.disabled) {

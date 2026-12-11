@@ -6,4 +6,8 @@
                      title:(NSString *)title
                     offset:(double)offset
                     report:(void (^)(NSString *event, double time, double duration))report;
+- (void)start;
+- (void)close;
+- (void)setPlaybackPaused:(BOOL)paused;
+- (void)seekTo:(double)time;
 @end

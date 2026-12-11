@@ -15,9 +15,8 @@
 @property(nonatomic,strong) AVPlayerViewController *apple;
 @property(nonatomic,strong) VLCMediaPlayer *vlc;
 @property(nonatomic,strong) UIView *surface;
-@property(nonatomic,strong) UIButton *toggle;
-@property(nonatomic,strong) UISlider *seek;
-@property(nonatomic,strong) UILabel *status;
+@property BOOL resumeRequested;
+@property BOOL paused;
 @property(nonatomic,strong) NSTimer *timer;
 @property(nonatomic,strong) NSDate *started;
 @property BOOL ready;
@@ -46,58 +45,22 @@
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor = UIColor.blackColor;
-    UIView *surface = [UIView new];
-    surface.backgroundColor = UIColor.blackColor;
-    surface.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.view addSubview:surface];
-    self.surface = surface;
-
-    UIButton *done = [self button:@"Done" action:@selector(close)];
-    UILabel *title = [UILabel new];
-    title.text = self.title;
-    title.textColor = UIColor.whiteColor;
-    title.lineBreakMode = NSLineBreakByTruncatingTail;
-    [done setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-    UIStackView *header = [[UIStackView alloc] initWithArrangedSubviews:@[done, title]];
-    header.spacing = 16;
-    header.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.view addSubview:header];
-
-    UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
-    [NSLayoutConstraint activateConstraints:@[
-        [header.topAnchor constraintEqualToAnchor:safe.topAnchor],
-        [header.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:14],
-        [header.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-14],
-        [header.heightAnchor constraintEqualToConstant:44],
-        [surface.topAnchor constraintEqualToAnchor:header.bottomAnchor],
-        [surface.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
-        [surface.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
-        [surface.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor]
-    ]];
-
-    self.status = [UILabel new];
-    self.status.textColor = UIColor.whiteColor;
-    self.status.backgroundColor = [UIColor colorWithWhite:0 alpha:0.8];
-    self.status.textAlignment = NSTextAlignmentCenter;
-    self.status.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.view addSubview:self.status];
-    [NSLayoutConstraint activateConstraints:@[
-        [self.status.centerXAnchor constraintEqualToAnchor:surface.centerXAnchor],
-        [self.status.centerYAnchor constraintEqualToAnchor:surface.centerYAnchor],
-        [self.status.widthAnchor constraintEqualToAnchor:surface.widthAnchor]
-    ]];
+    self.view.userInteractionEnabled = NO;
+    self.surface = [UIView new];
+    [self.view addSubview:self.surface];
 }
 
-- (UIButton *)button:(NSString *)title action:(SEL)action {
-    UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
-    [button setTitle:title forState:UIControlStateNormal];
-    [button setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
-    [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
-    return button;
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    CGSize size = self.view.bounds.size;
+    BOOL portrait = size.width < size.height;
+    self.surface.transform = CGAffineTransformIdentity;
+    self.surface.bounds = CGRectMake(0, 0, portrait ? size.height : size.width, portrait ? size.width : size.height);
+    self.surface.center = CGPointMake(size.width / 2, size.height / 2);
+    self.surface.transform = portrait ? CGAffineTransformMakeRotation(M_PI_2) : CGAffineTransformIdentity;
 }
 
-- (void)viewDidAppear:(BOOL)animated {
-    [super viewDidAppear:animated];
+- (void)start {
     if (self.started || self.closed) return;
     AVAudioSession *audio = AVAudioSession.sharedInstance;
     [audio setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeMoviePlayback options:0 error:NULL];
@@ -112,8 +75,8 @@
 
 - (void)startApple {
     self.started = [NSDate date];
-    self.status.text = @"Loading video…";
     self.apple = [AVPlayerViewController new];
+    self.apple.showsPlaybackControls = NO;
     self.apple.player = [AVPlayer playerWithURL:self.url];
     [self addChildViewController:self.apple];
     self.apple.view.frame = self.surface.bounds;
@@ -147,7 +110,6 @@
 - (void)startVLC {
     [self removeApple];
     self.started = [NSDate date];
-    self.status.text = @"Loading video…";
     UIView *video = [[UIView alloc] initWithFrame:self.surface.bounds];
     video.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     [self.surface addSubview:video];
@@ -158,33 +120,24 @@
     self.vlc.audio.muted = self.offset > 0;
     [self.vlc play];
 
-    self.toggle = [self button:@"Pause" action:@selector(toggleVLC)];
-    [self.toggle.widthAnchor constraintGreaterThanOrEqualToConstant:56].active = YES;
-    self.seek = [UISlider new];
-    self.seek.accessibilityLabel = @"Playback position";
-    self.seek.enabled = NO;
-    [self.seek addTarget:self action:@selector(seekVLC) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel | UIControlEventValueChanged];
-    UIStackView *controls = [[UIStackView alloc] initWithArrangedSubviews:@[self.toggle, self.seek]];
-    controls.spacing = 12;
-    controls.backgroundColor = [UIColor colorWithWhite:0.1 alpha:0.9];
-    controls.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.surface addSubview:controls];
-    [NSLayoutConstraint activateConstraints:@[
-        [controls.leadingAnchor constraintEqualToAnchor:self.surface.leadingAnchor constant:12],
-        [controls.trailingAnchor constraintEqualToAnchor:self.surface.trailingAnchor constant:-12],
-        [controls.bottomAnchor constraintEqualToAnchor:self.surface.bottomAnchor],
-        [controls.heightAnchor constraintEqualToConstant:48]
-    ]];
 }
 
-- (void)toggleVLC {
-    if (self.vlc.isPlaying) [self.vlc pause];
-    else [self.vlc play];
+- (void)setPlaybackPaused:(BOOL)paused {
+    self.paused = paused;
+    if (paused) {
+        [self.vlc pause];
+        [self.apple.player pause];
+    } else {
+        [self.vlc play];
+        [self.apple.player play];
+    }
 }
 
-- (void)seekVLC {
-    if (!self.seek.isTracking && self.vlc.isSeekable && self.savedDuration > 0)
-        self.vlc.time = [VLCTime timeWithNumber:@(self.seek.value * self.savedDuration * 1000)];
+- (void)seekTo:(double)time {
+    if (!self.ready || !isfinite(time) || self.savedDuration <= 0) return;
+    double target = fmin(self.savedDuration, fmax(0, time));
+    if (self.vlc.isSeekable) self.vlc.time = [VLCTime timeWithNumber:@(target * 1000)];
+    else if (self.apple) [self.apple.player seekToTime:CMTimeMakeWithSeconds(target, 1000)];
 }
 
 - (void)tick {
@@ -217,8 +170,8 @@
         if (target > 0) {
             if (self.vlc) {
                 if (fabs(time - target) > 2) {
-                    if (!self.seeking && !self.seek.tag) {
-                        self.seek.tag = 1;
+                    if (!self.seeking && !self.resumeRequested) {
+                        self.resumeRequested = YES;
                         self.vlc.time = [VLCTime timeWithNumber:@(target * 1000)];
                     }
                     return;
@@ -248,13 +201,8 @@
         }
         if (self.apple && time <= 0) return;
         self.ready = YES;
-        self.status.hidden = YES;
+        if (self.paused) [self setPlaybackPaused:YES];
         self.report(@"ready", time, duration);
-    }
-    if (self.vlc) {
-        self.seek.enabled = duration > 0 && self.vlc.isSeekable;
-        if (!self.seek.isTracking && duration > 0) self.seek.value = time / duration;
-        [self.toggle setTitle:self.vlc.isPlaying ? @"Pause" : @"Play" forState:UIControlStateNormal];
     }
     if (self.vlc && self.vlc.state == VLCMediaPlayerStateEnded) {
         [self finish:@"ended"];
@@ -279,8 +227,9 @@
         self.vlc = nil;
     }
     [AVAudioSession.sharedInstance setActive:NO withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation error:NULL];
-    [self dismissViewControllerAnimated:YES completion:^{
-        self.report(event, self.savedTime, self.savedDuration);
-    }];
+    [self willMoveToParentViewController:nil];
+    [self.view removeFromSuperview];
+    [self removeFromParentViewController];
+    self.report(event, self.savedTime, self.savedDuration);
 }
 @end

@@ -39,6 +39,11 @@ replace('</head>', '''<style>
 body.liteBoot:after { display:none !important; }
 body.liteBoot { overflow:auto !important; }
 body > nav #homeSearchToggle { min-height: 56px !important; }
+html.nativePlayback, html.nativePlayback body.cleanPlayer,
+html.nativePlayback body.cleanPlayer #player,
+html.nativePlayback body.cleanPlayer #player #videoWrap.expanded { background:transparent !important; }
+html.nativePlayback #video { opacity:0; }
+html.nativePlayback #liteNativeFull { display:none !important; }
 #nativeDownloads { max-width: 850px; margin: 16px auto; }
 #nativeDownloadRows article { padding: 14px 0; border-bottom: 1px solid #42404a; overflow-wrap:break-word; }
 #nativeDownloadRows p { margin: 8px 0; }
@@ -59,9 +64,28 @@ replace_span('function ipadCompatibility(st)', 'function displayTitle',
 replace("show(stay?'settings':'homePanel');el('library').click()", "if(el('nativeDownloads').hidden)show(stay?'settings':'homePanel');el('library').click()")
 replace("auth=null;liteBootDone();show('signInPanel');account('Your session expired.",
         "auth=null;nativeOwner='';liteBootDone();if(el('nativeDownloads').hidden)show('signInPanel');account('Your session expired.")
-replace("function applePreferred(){return el('applePreference').checked}", "function applePreferred(){return true}")
+replace("function applePreferred(){return el('applePreference').checked}", "function applePreferred(){return false}")
+replace("function applePreferred(){return false}", "bindNativeVideo();function applePreferred(){return false}")
+replace("if(custom&&!fresh){saveLocal();v.pause();",
+        "if(custom&&!fresh){saveLocal();closeNativePlayback();v.pause();")
+replace("function startSource(automatic){loadSubtitleSources(m.type||type,id,st);",
+        "function startSource(automatic){if(info.format==='mkv'&&!el('nativeMkv').checked)return;loadSubtitleSources(m.type||type,id,st);closeNativePlayback();")
+replace("el('backPlayer').onclick=function(){saveLocal();el('video').pause();exitExpanded();show('detail');var batch=el('detail').querySelector('.streamBatch');if(batch){var popup=el('detail').querySelector('.sourceModal');if(popup)popup.hidden=false;else batch.scrollIntoView()}}",
+        "el('backPlayer').onclick=function(){saveLocal();syncProgress(true);closeNativePlayback();liteClosePanel();exitExpanded();show(playingRecord&&playingRecord.offline?'nativeDownloads':'detail')}")
+replace("el('retrySources').onclick=function(){el('backPlayer').click()}", "el('retrySources').onclick=function(){el('liteSources').click()}")
+replace("liteClosePanel();row.querySelector('button').click()",
+        "liteClosePanel();row.querySelector('button').click()")
+replace("if(!mirror.children.length)node('p','Waiting for sources…',mirror);",
+        """Array.prototype.forEach.call(liteSourceBatch.querySelectorAll('.source'),function(row){
+  if(row.hidden)return;
+  var download=row.querySelector('.sourceDownload');
+  if(!download||download.hidden)return;
+  node('button','Download · '+row.querySelector('strong').textContent,mirror).onclick=function(){
+    closeNativePlayback();liteClosePanel();download.click();
+  };
+});if(!mirror.children.length)node('p','Waiting for sources…',mirror);""")
 replace("node('h3',episodeNames[id]||'Available streams',batch);",
-        "node('h3',episodeNames[id]||'Available streams',batch);node('p','',batch).id='nativeSourceStatus';")
+        "node('h3',episodeNames[id]||'Available streams',batch);")
 replace("var ok=!el('compat').checked||rows[i].getAttribute('data-incompatible')!=='yes';",
         "var ok=(el('nativeMkv').checked||rows[i].getAttribute('data-format')!=='mkv')&&"
         "(!el('compat').checked||rows[i].getAttribute('data-incompatible')!=='yes');")
@@ -101,9 +125,6 @@ replace("autoChoices.sort(function(a,b){return b.score-a.score});",
 replace_span("if(v.error){attempt();return}if(!v.paused&&v.readyState>=2&&!rec.awaitResume)",
              "autoTimer=setTimeout(check,500)}autoTimer",
              "if(rec.native.phase==='failed'){attempt();return}if(rec.native.phase!=='loading')return;")
-replace("el('retrySources').hidden=false}return}var c=autoChoices.shift();",
-        "el('retrySources').hidden=false;el('backPlayer').click();"
-        "el('nativeSourceStatus').textContent='Auto Play could not start a source. Choose another source.'}return}var c=autoChoices.shift();")
 replace_span("download.onclick=function(){saveDownload(m.name||m.id,st.url);", ";if(m.quickResume&&!chosen",
              """download.hidden=info.format!=='mp4'&&info.format!=='mkv';
 download.onclick=function(){

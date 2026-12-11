@@ -20,6 +20,8 @@ static NSURL *HTTPSURL(id value) {
 
 @interface App : UIResponder <UIApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate, NSURLSessionTaskDelegate>
 @property(nonatomic,strong) UIWindow *window;
+@property(nonatomic,strong) SLPlayer *player;
+@property(nonatomic,copy) NSString *playerToken;
 @property(nonatomic,strong) WKWebView *web;
 @property(nonatomic,strong) NSURL *shellURL;
 @property(nonatomic,strong) SLDownloads *downloads;
@@ -83,19 +85,27 @@ static NSURL *HTTPSURL(id value) {
     NSURL *url = identifier.length ? (offline ? [self.downloads fileFor:identifier] : nil) : HTTPSURL(payload[@"url"]);
     NSString *format = media[@"format"];
     UIViewController *root = self.window.rootViewController;
-    if (!url || root.presentedViewController ||
+    if (!url ||
         ([format isEqual:@"mkv"] && ![payload[@"mkv"] isEqual:@YES])) {
         [self send:@"liteNativePlayback" arguments:@[token, @"failed", @0, @0]];
         return;
     }
+    [self.player close];
+    self.playerToken = token;
     double offset = Number(payload[@"offset"]);
     if (offline) {
         offset = Number(offline[@"offset"]);
         [self send:@"liteNativeOffline" arguments:@[token, offline]];
     }
     __block double lastOfflineSave = offset;
+    __weak App *weakSelf = self;
     SLPlayer *player = [[SLPlayer alloc] initWithURL:url format:format title:media[@"title"] offset:offset
         report:^(NSString *event, double time, double duration) {
+            App *self = weakSelf;
+            if ([self.playerToken isEqual:token] && ![event isEqual:@"ready"] && ![event isEqual:@"progress"]) {
+                self.player = nil;
+                self.playerToken = nil;
+            }
             BOOL ended = [event isEqual:@"ended"];
             BOOL checkpoint = [event isEqual:@"progress"] && fabs(time - lastOfflineSave) >= 5;
             if (offline && (ended || (time > 0 && (checkpoint || [event isEqual:@"closed"])))) {
@@ -104,7 +114,19 @@ static NSURL *HTTPSURL(id value) {
             }
             [self send:@"liteNativePlayback" arguments:@[token, event, @(time), @(duration)]];
         }];
-    [root presentViewController:player animated:YES completion:nil];
+    self.player = player;
+    [root addChildViewController:player];
+    player.view.frame = self.web.frame;
+    player.view.translatesAutoresizingMaskIntoConstraints = NO;
+    [root.view insertSubview:player.view belowSubview:self.web];
+    [NSLayoutConstraint activateConstraints:@[
+        [player.view.topAnchor constraintEqualToAnchor:self.web.topAnchor],
+        [player.view.bottomAnchor constraintEqualToAnchor:self.web.bottomAnchor],
+        [player.view.leadingAnchor constraintEqualToAnchor:self.web.leadingAnchor],
+        [player.view.trailingAnchor constraintEqualToAnchor:self.web.trailingAnchor]
+    ]];
+    [player didMoveToParentViewController:root];
+    [player start];
 }
 
 - (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)message {
@@ -118,6 +140,14 @@ static NSURL *HTTPSURL(id value) {
     NSString *action = String(body[@"action"]);
     if ([action isEqual:@"list"]) [self.downloads sendSnapshot];
     else if ([action isEqual:@"play"]) [self play:body];
+    else if ([action isEqual:@"control"]) {
+        if (![self.playerToken isEqual:String(body[@"token"])]) return;
+        NSString *command = String(body[@"command"]);
+        if ([command isEqual:@"close"]) [self.player close];
+        else if ([command isEqual:@"pause"]) [self.player setPlaybackPaused:YES];
+        else if ([command isEqual:@"resume"]) [self.player setPlaybackPaused:NO];
+        else if ([command isEqual:@"seek"]) [self.player seekTo:Number(body[@"time"])];
+    }
     else if ([action isEqual:@"add"]) {
         NSDictionary *media = [self media:body];
         NSURL *url = HTTPSURL(body[@"url"]);
@@ -164,7 +194,8 @@ static NSURL *HTTPSURL(id value) {
     self.web = [[WKWebView alloc] initWithFrame:CGRectZero configuration:config];
     self.web.navigationDelegate = self;
     self.web.translatesAutoresizingMaskIntoConstraints = NO;
-    self.web.backgroundColor = [UIColor colorWithWhite:0.067 alpha:1];
+    self.web.backgroundColor = UIColor.clearColor;
+    self.web.scrollView.backgroundColor = UIColor.clearColor;
     self.web.opaque = NO;
     [root.view addSubview:self.web];
     UILayoutGuide *safe = root.view.safeAreaLayoutGuide;
