@@ -29,14 +29,14 @@ replace('</nav><section id="signInPanel"',
         '<section id="signInPanel"')
 replace('<button id="login">Sign in</button>',
         '<button id="login">Sign in</button><button id="nativeOfflineNav">Downloads</button>')
-replace('<label><input type="checkbox" id="applePreference" checked> Use Apple video player</label>',
+replace('<label><input type="checkbox" id="applePreference"> Use Apple video player</label>',
         '<label hidden><input type="checkbox" id="applePreference" checked></label>'
         '<label><input type="checkbox" id="nativeMkv" checked> MKV support</label>')
 replace('> MP4 · 720p / 1080p</label>', '> Smart compatibility · up to 1080p</label>')
 replace_span('<details><summary>Download manager', '</details><label>Preferred provider',
              '<details hidden><summary>Download manager</summary><div id="downloadList"></div>')
 version = plistlib.loads((root / 'native/Info.plist').read_bytes())['CFBundleShortVersionString']
-replace('Version 145 · Legacy iPad edition', f'Version {version} · Native iPad edition')
+replace('Version 152 · Legacy iPad edition', f'Version {version} · Native iPad edition')
 replace('</head>', '''<style>
 body.liteBoot:after { display:none !important; }
 body.liteBoot { overflow:auto !important; }
@@ -46,11 +46,6 @@ html.nativePlayback body.cleanPlayer #player,
 html.nativePlayback body.cleanPlayer #player #videoWrap.expanded { background:transparent !important; }
 html.nativePlayback #video { opacity:0; }
 html.nativePlayback #liteNativeFull { display:none !important; }
-#nativeLoadingTitle { position:fixed; top:0; right:0; bottom:0; left:0; z-index:9997; background:#000; pointer-events:none; }
-#nativeLoadingTitle .nativeLoadingCancel { pointer-events:auto; position:absolute; z-index:1; top:16px; right:16px; }
-#nativeLoadingTitle.inPlayer { position:absolute; z-index:2; }
-#nativeLoadingTitle .nativeLoadingBackdrop { display:block; width:100%; height:100%; object-fit:cover; object-position:center; }
-html.nativePreparing #litePlayerStatus { visibility:hidden!important; }
 body.detailView #detail .heroActions.nativeThreeActions > button.heroResume,
 body.detailView #detail .heroActions.nativeThreeActions > button.heroTrailer,
 body.detailView #detail .heroActions.nativeThreeActions > button.heroDownload {
@@ -104,21 +99,8 @@ replace_span('function ipadCompatibility(st)', 'function displayTitle',
 replace("show(stay?'settings':'homePanel');el('library').click()", "if(el('nativeDownloads').hidden)show(stay?'settings':'homePanel');el('library').click()")
 replace("auth=null;liteBootDone();show('signInPanel');account('Your session expired.",
         "auth=null;nativeOwner='';liteBootDone();if(el('nativeDownloads').hidden)show('signInPanel');account('Your session expired.")
-replace("name:m.name,resumeVideo:m.state.video_id,quickResume:true", "name:m.name,poster:m.poster,loadingBackdrop:im.naturalWidth>im.naturalHeight?im.src:'',resumeVideo:m.state.video_id,quickResume:true")
-replace("resumeAt=0;show('detail');var d=el('detail');", "resumeAt=0;show('detail');if(m.quickResume&&el('smartAuto').checked)nativeLoadingArtwork(m,false);var d=el('detail');")
-replace("function show(id){closeCwPopup();", "function show(id){if(id!=='player')hideNativeLoadingArtwork();closeCwPopup();")
-replace("liteEnter(m,episodeNames[id]||'');el('litePlayerStatus').textContent='Finding playable sources…';",
-        "liteEnter(m,episodeNames[id]||'');if(!manual&&el('smartAuto').checked)nativeLoadingArtwork(m,true);el('litePlayerStatus').textContent='Finding playable sources…';")
-replace("var meta=r.meta||{};preview.textContent='';", "var meta=r.meta||{};m.poster=meta.poster||m.poster;m.background=meta.background||m.background;m.downloadMeta=meta;preview.textContent='';")
-replace("art.src=candidate.src;art.hidden=false", "art.src=candidate.src;art.hidden=false;m.loadingBackdrop=candidate.src")
-replace("if(e){node('p','Full metadata unavailable;", "if(e){hideNativeLoadingArtwork();node('p','Full metadata unavailable;")
-replace("fallback.onclick=function(){streams(m.resumeVideo)}}return", "fallback.onclick=function(){streams(m.resumeVideo)};if(m.quickResume&&el('smartAuto').checked)fallback.click()}return")
-replace("el('litePlayerStatus').textContent='Choose a source';liteShowSources()", "hideNativeLoadingArtwork();el('litePlayerStatus').textContent='Choose a source';liteShowSources()")
-replace("if(custom)el('litePlayerStatus').textContent='Choose another source'", "hideNativeLoadingArtwork();if(custom)el('litePlayerStatus').textContent='Choose another source'")
-replace("if(!pending&&custom)el('litePlayerStatus').textContent='No compatible add-ons found'", "if(!pending&&custom){hideNativeLoadingArtwork();el('litePlayerStatus').textContent='No compatible add-ons found'}")
-replace("el('liteSources').onclick=function(){if(liteSourceCancel)", "el('liteSources').onclick=function(){hideNativeLoadingArtwork();if(liteSourceCancel)")
+replace("m.background=meta.background||m.background;preview.textContent='';", "m.background=meta.background||m.background;m.downloadMeta=meta;preview.textContent='';")
 replace("if(m.quickResume&&el('smartAuto').checked)play.click()", "nativeDownloadAction(actions,m,m);if(m.quickResume&&el('smartAuto').checked)play.click()")
-replace("renderRelated(m,meta,d);}})}el('add').onclick", "renderRelated(m,meta,d);}if(el('player').hidden)hideNativeLoadingArtwork();})}el('add').onclick")
 replace("var saved=videos.filter(function(v){return v.id===m.resumeVideo})[0];",
         """nativeDownloadAction(actions,m,meta,function(){
   var targets=seasonTargets();
@@ -133,7 +115,7 @@ replace("function applePreferred(){return false}", "bindNativeVideo();function a
 replace("if(custom&&!fresh){saveLocal();v.pause();",
         "if(custom&&!fresh){saveLocal();closeNativePlayback();v.pause();")
 replace("function startSource(automatic){loadSubtitleSources(m.type||type,id,st);",
-        "function startSource(automatic){if(info.format==='mkv'&&!el('nativeMkv').checked)return;loadSubtitleSources(m.type||type,id,st);closeNativePlayback();nativeLoadingArtwork(m,true);")
+        "function startSource(automatic){if(info.format==='mkv'&&!el('nativeMkv').checked)return;loadSubtitleSources(m.type||type,id,st);closeNativePlayback();")
 replace("el('backPlayer').onclick=function(){saveLocal();el('video').pause();exitExpanded();show('detail');var batch=el('detail').querySelector('.streamBatch');if(batch){var popup=el('detail').querySelector('.sourceModal');if(popup)popup.hidden=false;else batch.scrollIntoView()}}",
         "el('backPlayer').onclick=function(){saveLocal();syncProgress(true);closeNativePlayback();liteClosePanel();exitExpanded();show(playingRecord&&playingRecord.offline?'nativeDownloads':'detail')}")
 replace("el('retrySources').onclick=function(){el('backPlayer').click()}", "el('retrySources').onclick=function(){el('liteSources').click()}")
@@ -179,9 +161,8 @@ replace_span("el('play').onclick=function(){var u=el('url').value.trim();",
   }
 }""")
 replace("playingRecord.target=resumeAt;playingRecord.awaitResume", "playingRecord.target=resumeAt;playingRecord.automatic=automatic;playingRecord.awaitResume")
-replace_span("el('play').click();if(!custom&&playingRecord.awaitResume)",
-             "}if(!bad&&/^(1080p|720p)$/i.test(quality)",
-             "nativePlay(playingRecord,info,m.name||m.id);")
+replace("function startLitePlayback(record, source, media) {\n  el('play').click();\n}",
+        "function startLitePlayback(record, source, media) { nativePlay(record,nativeSource(source),media.name||media.id); }")
 replace("if(!bad&&/^(1080p|720p)$/i.test(quality)&&", "if(!bad&&")
 replace("quality:quality,score:(quality.toLowerCase()==='1080p'?1000:0)+Number(row.getAttribute('data-score'))",
         "quality:quality,format:info.format,score:Number(row.getAttribute('data-score'))")

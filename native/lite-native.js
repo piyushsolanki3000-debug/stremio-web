@@ -147,7 +147,7 @@ window.liteNativePlayback = function(token, event, time, duration) {
   state.duration = duration;
   if (event === 'ready') {
     state.phase = 'ready';
-    hideNativeLoadingArtwork();
+    liteHideLoadingArt();
     rec.awaitResume = false;
     el('resumeTap').hidden = true;
     el('videoWrap').classList.remove('resumeLoading');
@@ -163,7 +163,7 @@ window.liteNativePlayback = function(token, event, time, duration) {
       show('nativeDownloads');
       el('nativeDownloadStatus').textContent = 'This download could not play.';
     } else if (!rec.automatic) {
-      hideNativeLoadingArtwork();
+      liteHideLoadingArt();
       el('litePlayerStatus').textContent = 'Playback failed. Choose another source.';
       liteShowSources();
     }
@@ -303,7 +303,7 @@ window.liteNativeDownloads = function(items) {
         el('nextEpisode').hidden = true;
         liteEnter({name:item.title,type:'movie'}, '');
         el('liteSources').hidden = true;
-        nativeLoadingArtwork(item,true);
+        liteShowLoadingArt(item);
         document.documentElement.classList.add('nativePlayback');
         nativeSend('play', {token:token, id:item.id});
       };
@@ -330,59 +330,6 @@ el('nativeMkv').onchange = function() {
 };
 el('nativeDownloadsNav').onclick = el('nativeOfflineNav').onclick = openNativeDownloads;
 el('nativeDownloadBack').onclick = function() { show(auth ? 'homePanel' : 'signInPanel'); };
-
-var nativeLoadingTitle;
-
-function nativeLoadingArtwork(media, inPlayer) {
-  if (!nativeLoadingTitle) {
-    nativeLoadingTitle = node('div', '', document.body);
-    nativeLoadingTitle.id = 'nativeLoadingTitle';
-    nativeLoadingTitle.setAttribute('aria-label', 'Preparing playback');
-    var cancel = node('button', 'Close', nativeLoadingTitle);
-    cancel.className = 'nativeLoadingCancel';
-    var poster = node('img', '', nativeLoadingTitle);
-    poster.alt = '';
-    poster.className = 'nativeLoadingBackdrop';
-  }
-  var target = inPlayer ? el('videoWrap') : document.body;
-  if (nativeLoadingTitle.parentNode !== target) target.appendChild(nativeLoadingTitle);
-  nativeLoadingTitle.classList.toggle('inPlayer', inPlayer);
-  nativeLoadingTitle.hidden = false;
-  var cancel = nativeLoadingTitle.querySelector('button');
-  cancel.hidden = inPlayer;
-  cancel.onclick = function() {
-    media.quickResume = false;
-    hideNativeLoadingArtwork();
-    show(lastBrowse);
-  };
-  document.documentElement.classList.add('nativePreparing');
-  var image = nativeLoadingTitle.querySelector('img');
-  var imdb = /^tt\d+$/.test(media.id || '') ? media.id : '';
-  var backdrop = imdb && 'https://images.metahub.space/background/medium/' + imdb + '/img';
-  var poster = imdb && 'https://images.metahub.space/poster/medium/' + imdb + '/img';
-  var candidates = [media.loadingBackdrop, media.background, backdrop, media.artwork, media.poster, poster]
-    .filter(function(url,index,all) {
-      return typeof url === 'string' && all.indexOf(url) === index &&
-        (/^https:\/\//i.test(url) || /^data:image\/jpeg;base64,/.test(url));
-    });
-  var key = JSON.stringify(candidates);
-  if (image.getAttribute('data-sources') === key && !image.hidden) return;
-  image.setAttribute('data-sources',key);
-  var index = 0;
-  function next() {
-    image.hidden = true;
-    if (index < candidates.length) image.src = candidates[index++];
-    else image.removeAttribute('src');
-  }
-  image.onload = function() { image.hidden = false; };
-  image.onerror = next;
-  next();
-}
-
-function hideNativeLoadingArtwork() {
-  if (nativeLoadingTitle) nativeLoadingTitle.hidden = true;
-  document.documentElement.classList.remove('nativePreparing');
-}
 
 function nativeDownloadSize(stream) {
   var hints = stream.behaviorHints || {};

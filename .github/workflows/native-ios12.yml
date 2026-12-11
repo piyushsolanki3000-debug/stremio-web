@@ -27,6 +27,17 @@ jobs:
           path: ${{ steps.package.outputs.ipa }}
           if-no-files-found: error
       - name: Download the uploaded IPA
+        id: fetch-ipa
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.artifact }}
+          path: downloaded-ipa
+      - name: Allow time for the artifact to become discoverable
+        if: steps.fetch-ipa.outcome == 'failure'
+        run: sleep 10
+      - name: Retry the artifact download
+        if: steps.fetch-ipa.outcome == 'failure'
         uses: actions/download-artifact@v4
         with:
           name: ${{ steps.package.outputs.artifact }}
