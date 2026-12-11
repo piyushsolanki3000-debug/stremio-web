@@ -1,4 +1,5 @@
 """Generate the bundled iOS page from the hosted Lite source without modifying it."""
+import plistlib
 import sys
 from pathlib import Path
 
@@ -34,7 +35,8 @@ replace('<label><input type="checkbox" id="applePreference" checked> Use Apple v
 replace('> MP4 · 720p / 1080p</label>', '> Smart compatibility · up to 1080p</label>')
 replace_span('<details><summary>Download manager', '</details><label>Preferred provider',
              '<details hidden><summary>Download manager</summary><div id="downloadList"></div>')
-replace('Version 145 · Legacy iPad edition', 'Version 0.3 · Native iPad edition')
+version = plistlib.loads((root / 'native/Info.plist').read_bytes())['CFBundleShortVersionString']
+replace('Version 145 · Legacy iPad edition', f'Version {version} · Native iPad edition')
 replace('</head>', '''<style>
 body.liteBoot:after { display:none !important; }
 body.liteBoot { overflow:auto !important; }

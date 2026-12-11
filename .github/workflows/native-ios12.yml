@@ -18,20 +18,23 @@ jobs:
           key: mobilevlckit-3.7.4-arm64-${{ hashFiles('Vendor/MobileVLCKit/provenance.json') }}
       - name: Prepare verified MobileVLCKit 3.7.4
         run: python3 Vendor/MobileVLCKit/fetch-vlckit.py
-      - name: Build and verify V0.3
+      - name: Build and verify the native IPA
+        id: package
         run: bash native/build.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: StremioLite-V0.3-iOS12
-          path: StremioLite-V0.3.ipa
+          name: ${{ steps.package.outputs.artifact }}
+          path: ${{ steps.package.outputs.ipa }}
           if-no-files-found: error
       - name: Download the uploaded IPA
         uses: actions/download-artifact@v4
         with:
-          name: StremioLite-V0.3-iOS12
+          name: ${{ steps.package.outputs.artifact }}
           path: downloaded-ipa
       - name: Verify the downloaded IPA
+        env:
+          IPA: ${{ steps.package.outputs.ipa }}
         run: |
-          cmp StremioLite-V0.3.ipa downloaded-ipa/StremioLite-V0.3.ipa
-          unzip -tq downloaded-ipa/StremioLite-V0.3.ipa
-          shasum -a 256 downloaded-ipa/StremioLite-V0.3.ipa
+          cmp "$IPA" "downloaded-ipa/$IPA"
+          unzip -tq "downloaded-ipa/$IPA"
+          shasum -a 256 "downloaded-ipa/$IPA"

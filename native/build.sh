@@ -1,6 +1,9 @@
 #!/bin/bash
 set -euxo pipefail
 
+VERSION=$(plutil -extract CFBundleShortVersionString raw native/Info.plist)
+[[ "$VERSION" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]]
+IPA="StremioLite-V$VERSION.ipa"
 APP=Payload/StremioLite.app
 VLC=.cache/vlckit/arm64/MobileVLCKit.framework
 mkdir -p "$APP"
@@ -20,7 +23,7 @@ xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=12.0 \
 sh native/embed-vlckit.sh "$VLC" "$APP"
 plutil -lint "$APP/Info.plist"
 test "$(plutil -extract MinimumOSVersion raw "$APP/Info.plist")" = 12.0
-test "$(plutil -extract CFBundleShortVersionString raw "$APP/Info.plist")" = 0.3
+test "$(plutil -extract CFBundleShortVersionString raw "$APP/Info.plist")" = "$VERSION"
 for binary in "$APP/StremioLite" "$APP/Frameworks/MobileVLCKit.framework/MobileVLCKit"; do
   test "$(xcrun lipo -archs "$binary")" = arm64
   xcrun vtool -show-build "$binary" | tee /tmp/stremio-build-metadata.txt
@@ -33,5 +36,8 @@ done
 xcrun otool -L "$APP/StremioLite" | grep -F '@rpath/MobileVLCKit.framework/MobileVLCKit'
 codesign --force --sign - --timestamp=none "$APP"
 codesign --verify --deep --strict "$APP"
-zip -qr StremioLite-V0.3.ipa Payload
-unzip -tq StremioLite-V0.3.ipa
+zip -qr "$IPA" Payload
+unzip -tq "$IPA"
+if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+  printf 'ipa=%s\nartifact=StremioLite-V%s-iOS12\n' "$IPA" "$VERSION" >> "$GITHUB_OUTPUT"
+fi
