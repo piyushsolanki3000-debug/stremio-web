@@ -346,6 +346,24 @@ function hideNativeLoadingArtwork() {
   if (nativeLoadingTitle) nativeLoadingTitle.hidden = true;
 }
 
+function nativeDownloadSize(stream) {
+  var hints = stream.behaviorHints || {};
+  var bytes = stream.sizeBytes || hints.sizeBytes;
+  if (typeof bytes === 'string' && /^\d+$/.test(bytes)) bytes = Number(bytes);
+  if (typeof bytes === 'number' && isFinite(bytes) && bytes > 0) {
+    var units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    var unit = 0;
+    while (bytes >= 1000 && unit < units.length - 1) {
+      bytes /= 1000;
+      unit++;
+    }
+    return Number(bytes.toFixed(bytes < 10 ? 2 : 1)) + ' ' + units[unit];
+  }
+  var text = [stream.size, hints.size, stream.name, stream.title, stream.description].join(' ');
+  var match = /\b(\d+(?:[.,]\d+)?)\s*(TiB|GiB|MiB|KiB|TB|GB|MB|KB|bytes)\b/i.exec(text);
+  return match ? match[1] + ' ' + match[2] : 'Size unavailable';
+}
+
 function nativeDownloadSources(m, video, done) {
   var mediaType = m.type || type;
   var providers = addons.filter(function(a) { return supports(a, 'stream', mediaType, video); });
@@ -364,7 +382,7 @@ function nativeDownloadSources(m, video, done) {
         seen[st.url] = true;
         sources.push({url:st.url, info:info, provider:a.name || 'Streaming source',
           score:nativeSourceRank(st,info,a.name || 'Streaming source',index),
-          size:([st.name,st.title,st.description].join(' ').match(/\b\d+(?:\.\d+)?\s*(?:GB|MB)\b/i) || [])[0]});
+          size:nativeDownloadSize(st)});
       });
       if (!--remaining) {
         sources.sort(function(a,b) { return b.score-a.score; });
@@ -374,7 +392,7 @@ function nativeDownloadSources(m, video, done) {
   });
 }
 
-function nativeDownloadTitle(m, meta, getEpisodes) {
+function nativeDownloadTitle(m, meta, getEpisodes, trigger) {
   var dialog = node('div', '', document.body);
   dialog.className = 'nativeDownloadDialog';
   dialog.setAttribute('role', 'dialog');
@@ -387,8 +405,12 @@ function nativeDownloadTitle(m, meta, getEpisodes) {
   function close() {
     alive = false;
     dialog.parentNode.removeChild(dialog);
+    trigger.focus();
   }
   closeButton.onclick = close;
+  dialog.onclick = function(event) {
+    if (event.target === dialog) close();
+  };
   dialog.onkeydown = function(e) { if (e.key === 'Escape') close(); };
   closeButton.focus();
 
@@ -408,8 +430,12 @@ function nativeDownloadTitle(m, meta, getEpisodes) {
       status.textContent = sources.length ? '' : 'No downloadable MP4 or MKV sources found.';
       sources.forEach(function(source) {
         var label = [source.info.height ? source.info.height + 'p' : '', source.info.format.toUpperCase(),
-          source.size,source.provider].filter(Boolean).join(' · ');
-        node('button',label,contents).onclick = function() {
+          source.provider].filter(Boolean).join(' · ');
+        var button = node('button','',contents);
+        button.className = 'nativeDownloadSource';
+        node('span',label,button);
+        node('span',source.size,button).className = 'nativeDownloadSize';
+        button.onclick = function() {
           enqueue(episode,source);
           close();
           openNativeDownloads();
@@ -465,8 +491,10 @@ function nativeDownloadTitle(m, meta, getEpisodes) {
 function nativeDownloadAction(actions, m, meta, getEpisodes) {
   if (!actions || actions.querySelector('.heroDownload')) return;
   var button = node('button','Download',actions);
-  button.className = 'heroSecondary heroDownload';
+  button.className = 'heroDownload';
+  actions.classList.add('nativeThreeActions');
+  button.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 18v3h16v-3"/></svg><span>Download</span>';
   var trailer = actions.querySelector('.heroTrailer');
-  if (trailer) actions.insertBefore(button,trailer);
-  button.onclick = function() { nativeDownloadTitle(m,meta,getEpisodes); };
+  if (trailer) actions.insertBefore(button,trailer.nextSibling);
+  button.onclick = function() { nativeDownloadTitle(m,meta,getEpisodes,button); };
 }

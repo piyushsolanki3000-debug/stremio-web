@@ -51,9 +51,28 @@ html.nativePlayback #liteNativeFull { display:none !important; }
 #nativeLoadingTitle strong { display:block; font-size:24px; }
 #nativeLoadingTitle .nativeLoadingLogo { display:block; max-width:40vw; max-height:85px; object-fit:contain; }
 #nativeLoadingTitle span { display:block; margin-top:10px; }
+body.detailView #detail .heroActions.nativeThreeActions > button.heroResume,
+body.detailView #detail .heroActions.nativeThreeActions > button.heroTrailer,
+body.detailView #detail .heroActions.nativeThreeActions > button.heroDownload {
+  flex:1 1 28%!important; min-width:0!important;
+  background:#fff!important; color:#000!important;
+  border:none!important; border-radius:12px!important; box-shadow:none!important;
+  display:flex!important; flex-direction:row!important; align-items:center!important;
+  justify-content:center!important; min-height:48px!important; height:auto!important;
+  font-size:16px!important; font-weight:700!important; padding:10px 6px!important;
+}
+body.detailView #detail .heroActions.nativeThreeActions > button.heroDownload {order:-1;}
+body.detailView #detail .heroActions.nativeThreeActions > button.heroResume svg,
+body.detailView #detail .heroActions.nativeThreeActions > button.heroTrailer svg,
+body.detailView #detail .heroActions.nativeThreeActions > button.heroDownload svg {
+  display:block!important; width:20px!important; height:20px!important;
+  flex:0 0 20px!important; margin:0 8px 0 0!important;
+}
 .nativeDownloadDialog { position:fixed; top:0; right:0; bottom:0; left:0; z-index:10000; background:rgba(0,0,0,.75); display:flex; align-items:center; justify-content:center; padding:16px; }
-.nativeDownloadDialog > div { width:100%; max-width:560px; max-height:85vh; overflow:auto; -webkit-overflow-scrolling:touch; background:#191919; padding:16px; border-radius:12px; }
+.nativeDownloadDialog > div { width:100%; max-width:560px; max-height:85vh; overflow:auto; -webkit-overflow-scrolling:touch; background:#000; padding:16px; border-radius:12px; }
 .nativeDownloadDialog button { margin:4px; }
+.nativeDownloadDialog .nativeDownloadSource { display:flex; justify-content:space-between; align-items:center; text-align:left; width:calc(100% - 8px); }
+.nativeDownloadDialog .nativeDownloadSize { flex:none; margin-left:12px; color:#ddd; font-variant-numeric:tabular-nums; }
 #nativeDownloads { max-width: 850px; margin: 16px auto; }
 #nativeDownloadRows article { padding: 14px 0; border-bottom: 1px solid #42404a; overflow-wrap:break-word; }
 #nativeDownloadRows p { margin: 8px 0; }
