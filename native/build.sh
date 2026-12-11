@@ -1,5 +1,5 @@
 #!/bin/bash
-set -euo pipefail
+set -euxo pipefail
 
 APP=Payload/StremioLite.app
 VLC=.cache/vlckit/arm64/MobileVLCKit.framework

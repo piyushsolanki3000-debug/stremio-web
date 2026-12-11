@@ -9,6 +9,7 @@ permissions:
 jobs:
   build:
     runs-on: macos-15-intel
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4

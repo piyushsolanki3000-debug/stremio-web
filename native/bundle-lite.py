@@ -32,10 +32,11 @@ replace('<label><input type="checkbox" id="applePreference" checked> Use Apple v
         '<label hidden><input type="checkbox" id="applePreference" checked></label>'
         '<label><input type="checkbox" id="nativeMkv" checked> MKV support</label>')
 replace('> MP4 · 720p / 1080p</label>', '> Smart compatibility · up to 1080p</label>')
-replace('<div id="downloadList"></div>', '<div id="downloadList" hidden></div>')
 replace_span('<details><summary>Download manager', '</details><label>Preferred provider',
-             '<details hidden><summary>Download manager</summary><div id="downloadList"></div>') if '<details><summary>Download manager' in html else None
+             '<details hidden><summary>Download manager</summary><div id="downloadList"></div>')
+replace('Version 145 · Legacy iPad edition', 'Version 0.3 · Native iPad edition')
 replace('</head>', '''<style>
+body > nav #homeSearchToggle { min-height: 56px !important; }
 #nativeDownloads { max-width: 850px; margin: 16px auto; }
 #nativeDownloadRows article { padding: 14px 0; border-bottom: 1px solid #42404a; overflow-wrap:break-word; }
 #nativeDownloadRows p { margin: 8px 0; }
@@ -53,6 +54,7 @@ replace("session++;auth=null;addons=[];libraryItems=[]", "session++;auth=null;na
 
 replace_span('function ipadCompatibility(st)', 'function displayTitle',
              (root / "native/lite-native.js").read_text(encoding="utf-8"))
+replace("show(stay?'settings':'homePanel');el('library').click()", "if(el('nativeDownloads').hidden)show(stay?'settings':'homePanel');el('library').click()")
 replace("function applePreferred(){return el('applePreference').checked}", "function applePreferred(){return true}")
 replace("node('h3',episodeNames[id]||'Available streams',batch);",
         "node('h3',episodeNames[id]||'Available streams',batch);node('p','',batch).id='nativeSourceStatus';")
@@ -71,6 +73,18 @@ html = html.replace(pattern + "||'Source'", "(info.height?info.height+'p':'Sourc
 replace("'MP4 · HD · codecs unverified'", "(info.format?info.format.toUpperCase()+' · ':'')+'Codec unverified'")
 replace('function startSource(automatic){loadSubtitleSources(m.type||type,id,st);',
         "function startSource(automatic){if(info.format==='mkv'&&!el('nativeMkv').checked)return;")
+replace_span("el('play').onclick=function(){var u=el('url').value.trim();",
+             ";el('copy').onclick", r"""el('play').onclick=function(){
+  var url=el('url').value.trim();
+  if(!/^https:\/\//i.test(url)){status('Enter a direct HTTPS media URL');return}
+  var info=nativeSource({url:url});
+  if(info.format==='mkv'&&!el('nativeMkv').checked){el('playstatus').textContent='Enable MKV support in Playback settings.';return}
+  if(playingRecord&&playingRecord.url===url)nativePlay(playingRecord,info,(playingRecord.titleMeta||{}).name||'Video');
+  else {
+    playingRecord={url:url,started:Date.now(),native:null};
+    nativePlay(playingRecord,info,'Video');
+  }
+}""")
 replace("playingRecord.target=resumeAt;playingRecord.awaitResume", "playingRecord.target=resumeAt;playingRecord.automatic=automatic;playingRecord.awaitResume")
 replace_span("el('play').click();if(!custom&&playingRecord.awaitResume)",
              "}if(!bad&&/^(1080p|720p)$/i.test(quality)",

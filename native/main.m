@@ -2,6 +2,7 @@
 #import <WebKit/WebKit.h>
 #import "SLDownloads.h"
 #import "SLPlayer.h"
+#import <math.h>
 
 static NSString *String(id value) {
     return [value isKindOfClass:NSString.class] ? value : @"";
@@ -92,17 +93,22 @@ static NSURL *HTTPSURL(id value) {
         offset = Number(offline[@"offset"]);
         [self send:@"liteNativeOffline" arguments:@[token, offline]];
     }
+    __block double lastOfflineSave = offset;
     SLPlayer *player = [[SLPlayer alloc] initWithURL:url format:format title:media[@"title"] offset:offset
         report:^(NSString *event, double time, double duration) {
-            if (offline && ([event isEqual:@"closed"] || [event isEqual:@"ended"]) && time > 0)
-                [self.downloads savePosition:[event isEqual:@"ended"] ? 0 : time identifier:identifier];
+            BOOL ended = [event isEqual:@"ended"];
+            BOOL checkpoint = [event isEqual:@"progress"] && fabs(time - lastOfflineSave) >= 5;
+            if (offline && (ended || (time > 0 && (checkpoint || [event isEqual:@"closed"])))) {
+                lastOfflineSave = ended ? 0 : time;
+                [self.downloads savePosition:lastOfflineSave identifier:identifier];
+            }
             [self send:@"liteNativePlayback" arguments:@[token, event, @(time), @(duration)]];
         }];
     [root presentViewController:player animated:YES completion:nil];
 }
 
 - (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)message {
-    if (!message.frameInfo.isMainFrame || ![self isShell:message.frameInfo.request.URL] ||
+    if (message.webView != self.web || !message.frameInfo.isMainFrame ||
         ![self isShell:self.web.URL] || ![message.body isKindOfClass:NSDictionary.class]) return;
     NSDictionary *body = message.body;
     if ([message.name isEqual:@"stremioAPI"]) {

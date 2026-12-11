@@ -23,6 +23,8 @@
 @property BOOL ready;
 @property BOOL seeking;
 @property BOOL closed;
+@property BOOL applePositioned;
+@property(nonatomic,strong) id appleEnded;
 @property double savedTime;
 @property double savedDuration;
 @end
@@ -118,10 +120,23 @@
     self.apple.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     [self.surface addSubview:self.apple.view];
     [self.apple didMoveToParentViewController:self];
-    if (self.offset <= 0) [self.apple.player play];
+    __weak SLPlayer *weakSelf = self;
+    self.appleEnded = [NSNotificationCenter.defaultCenter addObserverForName:AVPlayerItemDidPlayToEndTimeNotification
+        object:self.apple.player.currentItem queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            SLPlayer *player = weakSelf;
+            if (!player) return;
+            [player tick];
+            [player finish:@"ended"];
+        }];
+    if (self.offset <= 0) {
+        self.applePositioned = YES;
+        [self.apple.player play];
+    }
 }
 
 - (void)removeApple {
+    if (self.appleEnded) [NSNotificationCenter.defaultCenter removeObserver:self.appleEnded];
+    self.appleEnded = nil;
     [self.apple.player pause];
     [self.apple willMoveToParentViewController:nil];
     [self.apple.view removeFromSuperview];
@@ -188,6 +203,8 @@
         return;
     }
     if (!isfinite(duration) || duration <= 0) duration = 0;
+    if (self.ready && UIApplication.sharedApplication.applicationState == UIApplicationStateBackground && self.vlc.isPlaying)
+        [self.vlc pause];
     if (!isfinite(time) || time < 0) time = 0;
     if (!self.ready) {
         BOOL output = self.vlc ? self.vlc.hasVideoOut && time > 0 &&
@@ -195,7 +212,7 @@
             self.apple.player.currentItem.status == AVPlayerItemStatusReadyToPlay;
         if (!output || self.seeking) return;
         // Wait for seekability and duration before restoring a saved position.
-        if (self.offset > 0 && (!duration || (self.vlc && !self.vlc.isSeekable))) return;
+        if (self.offset >= 5 && (!duration || (self.vlc && !self.vlc.isSeekable))) return;
         double target = MSResumePosition(self.offset, duration);
         if (target > 0) {
             if (self.vlc) {
@@ -215,6 +232,7 @@
                         if (!player || player.closed || !player.apple) return;
                         player.seeking = NO;
                         if (finished) {
+                            player.applePositioned = YES;
                             player.offset = 0;
                             [player.apple.player play];
                         }
@@ -224,7 +242,11 @@
             }
         }
         self.vlc.audio.muted = NO;
-        [self.apple.player play];
+        if (self.apple && !self.applePositioned) {
+            self.applePositioned = YES;
+            [self.apple.player play];
+        }
+        if (self.apple && time <= 0) return;
         self.ready = YES;
         self.status.hidden = YES;
         self.report(@"ready", time, duration);
@@ -234,7 +256,7 @@
         if (!self.seek.isTracking && duration > 0) self.seek.value = time / duration;
         [self.toggle setTitle:self.vlc.isPlaying ? @"Pause" : @"Play" forState:UIControlStateNormal];
     }
-    if (self.vlc.state == VLCMediaPlayerStateEnded && self.vlc) {
+    if (self.vlc && self.vlc.state == VLCMediaPlayerStateEnded) {
         [self finish:@"ended"];
         return;
     }
