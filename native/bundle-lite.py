@@ -52,7 +52,7 @@ html.nativePlayback #liteNativeFull { display:none !important; }
 body #signInPanel #nativeOfflineNav { display:block; width:100%; margin:8px 0 0; }
 #nativeSourceStatus:empty, #nativeDownloadStatus:empty { display:none; }
 </style></head>''')
-replace("if(!auth&&id!=='signInPanel')", "if(!auth&&id!=='signInPanel'&&id!=='nativeDownloads')")
+replace("if(!auth&&id!=='signInPanel')", "if(!auth&&id!=='signInPanel'&&id!=='nativeDownloads'&&!(id==='player'&&playingRecord&&playingRecord.offline))")
 replace("settings:'settingsNav'};['homeNav'", "settings:'settingsNav',nativeDownloads:'nativeDownloadsNav'};['nativeDownloadsNav','homeNav'")
 replace("'cwPanel','discover','detail','player'].forEach", "'cwPanel','discover','detail','player','nativeDownloads'].forEach")
 replace("auth=d.authKey;try{", "auth=d.authKey;nativeOwner=String((d.user&&(d.user._id||d.user.id))||email.toLowerCase());try{localStorage.setItem('liteNativeOwner',nativeOwner);")
@@ -73,17 +73,14 @@ replace("function startSource(automatic){loadSubtitleSources(m.type||type,id,st)
 replace("el('backPlayer').onclick=function(){saveLocal();el('video').pause();exitExpanded();show('detail');var batch=el('detail').querySelector('.streamBatch');if(batch){var popup=el('detail').querySelector('.sourceModal');if(popup)popup.hidden=false;else batch.scrollIntoView()}}",
         "el('backPlayer').onclick=function(){saveLocal();syncProgress(true);closeNativePlayback();liteClosePanel();exitExpanded();show(playingRecord&&playingRecord.offline?'nativeDownloads':'detail')}")
 replace("el('retrySources').onclick=function(){el('backPlayer').click()}", "el('retrySources').onclick=function(){el('liteSources').click()}")
-replace("liteClosePanel();row.querySelector('button').click()",
-        "liteClosePanel();row.querySelector('button').click()")
-replace("if(!mirror.children.length)node('p','Waiting for sources…',mirror);",
-        """Array.prototype.forEach.call(liteSourceBatch.querySelectorAll('.source'),function(row){
-  if(row.hidden)return;
-  var download=row.querySelector('.sourceDownload');
-  if(!download||download.hidden)return;
-  node('button','Download · '+row.querySelector('strong').textContent,mirror).onclick=function(){
-    closeNativePlayback();liteClosePanel();download.click();
+replace("liteClosePanel();row.querySelector('button').click()}});",
+        """liteClosePanel();row.querySelector('button').click()};
+var download=row.querySelector('.sourceDownload');
+if(download&&!download.hidden){
+  node('button','Download · '+row.querySelector('strong').textContent,g).onclick=function(){
+    saveLocal();closeNativePlayback();liteClosePanel();download.click();
   };
-});if(!mirror.children.length)node('p','Waiting for sources…',mirror);""")
+}});""")
 replace("node('h3',episodeNames[id]||'Available streams',batch);",
         "node('h3',episodeNames[id]||'Available streams',batch);")
 replace("var ok=!el('compat').checked||rows[i].getAttribute('data-incompatible')!=='yes';",

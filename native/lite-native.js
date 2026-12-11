@@ -81,6 +81,7 @@ function bindNativeVideo() {
   v.play = function() {
     var native = state();
     if (!native) return webPlay.call(v);
+    if (native.phase !== 'ready') return Promise.resolve();
     native.paused = false;
     nativeControl('resume');
     v.dispatchEvent(new Event('playing'));
