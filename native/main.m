@@ -155,6 +155,14 @@ static NSURL *HTTPSURL(id value) {
         else if ([command isEqual:@"finish"]) [self.player finish:@"ended"];
         else if ([command isEqual:@"pause"]) [self.player setPlaybackPaused:YES];
         else if ([command isEqual:@"resume"]) [self.player setPlaybackPaused:NO];
+        else if ([command isEqual:@"sampleAudio"]) {
+            NSString *token = self.playerToken;
+            NSString *request = String(body[@"request"]);
+            [self.player sampleAudio:^(double start, NSArray<NSNumber *> *levels) {
+                if (![self.playerToken isEqual:token]) return;
+                [self send:@"liteNativeAudioSample" arguments:@[request, @(isfinite(start) ? start : 0), levels]];
+            }];
+        } else if ([command isEqual:@"cancelAudioSample"]) [self.player cancelAudioSample];
         else if ([command isEqual:@"seek"]) [self.player seekTo:Number(body[@"time"])];
     }
     else if ([action isEqual:@"add"]) {

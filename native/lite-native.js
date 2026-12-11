@@ -64,12 +64,37 @@ function ipadCompatibility(st) {
   return '';
 }
 
+var nativeAudioSample;
+var nativeAudioSerial = 0;
+
+function sampleNativeSubtitleAudio(done) {
+  var request = String(++nativeAudioSerial);
+  var token = playingRecord && playingRecord.native && playingRecord.native.token;
+  if (!token) { done(0,[]);return function(){}; }
+  nativeAudioSample = {request:request, done:done};
+  nativeSend('control',{command:'sampleAudio',token:token,request:request});
+  return function() {
+    if (!nativeAudioSample || nativeAudioSample.request!==request)return;
+    nativeAudioSample=null;
+    nativeSend('control',{command:'cancelAudioSample',token:token});
+  };
+}
+
+window.liteNativeAudioSample = function(request,start,levels) {
+  if (!nativeAudioSample||nativeAudioSample.request!==request)return;
+  var done=nativeAudioSample.done;
+  nativeAudioSample=null;
+  done(start,levels);
+};
+
 function nativeControl(command, time) {
+  if (command === 'seek' || command === 'pause') liteStopAutoSync();
   var state = playingRecord && playingRecord.native;
   if (state) nativeSend('control', {token:state.token, command:command, time:time || 0});
 }
 
 function closeNativePlayback() {
+  liteStopAutoSync();
   if (playingRecord && playingRecord.native) {
     nativeControl('close');
     playingRecord.native.phase = 'closed';

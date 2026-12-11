@@ -47,7 +47,7 @@ replace('> MP4 · 720p / 1080p</label>', '> Smart compatibility · up to 1080p</
 replace_span('<details><summary>Download manager', '</details><label>Preferred provider',
              '<details hidden><summary>Download manager</summary><div id="downloadList"></div>')
 version = plistlib.loads((root / 'native/Info.plist').read_bytes())['CFBundleShortVersionString']
-replace('Version 153 · Legacy iPad edition', f'Version {version} · Native iPad edition')
+replace('Version 154 · Legacy iPad edition', f'Version {version} · Native iPad edition')
 replace('</head>', '''<style>
 body.liteBoot:after { display:none !important; }
 body.liteBoot { overflow:auto !important; }
@@ -201,6 +201,8 @@ replace_span("el('play').onclick=function(){var u=el('url').value.trim();",
   }
 }""")
 replace("playingRecord.target=resumeAt;playingRecord.awaitResume", "playingRecord.target=resumeAt;playingRecord.automatic=automatic;playingRecord.awaitResume")
+replace_span("function liteSampleCurrentAudio(record, time, done) {", "function liteRunAutoSync(manual)",
+             "function liteSampleCurrentAudio(record, time, done) { return sampleNativeSubtitleAudio(done); }\n\n")
 replace("function startLitePlayback(record, source, media) {\n  liteConfigurePlaybackSegments(record,source,media);\n  el('play').click();\n}",
         "function startLitePlayback(record, source, media) { liteConfigurePlaybackSegments(record,source,media);nativePlay(record,nativeSource(source),media.name||media.id); }")
 replace("if(!bad&&/^(1080p|720p)$/i.test(quality)&&", "if(!bad&&")

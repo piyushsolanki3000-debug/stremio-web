@@ -11,4 +11,6 @@
 - (void)finish:(NSString *)event;
 - (void)setPlaybackPaused:(BOOL)paused;
 - (void)seekTo:(double)time;
+- (void)sampleAudio:(void (^)(double start, NSArray<NSNumber *> *levels))result;
+- (void)cancelAudioSample;
 @end

@@ -1,4 +1,5 @@
 #import "SLPlayer.h"
+#import "SLAudioSampler.h"
 #import "MSPlaybackPolicy.h"
 #import <AVKit/AVKit.h>
 #import <MobileVLCKit/MobileVLCKit.h>
@@ -19,6 +20,7 @@
 @property BOOL paused;
 @property(nonatomic,strong) NSTimer *timer;
 @property(nonatomic,strong) NSDate *started;
+@property(nonatomic,strong) SLAudioSampler *audioSampler;
 @property BOOL ready;
 @property BOOL seeking;
 @property BOOL closed;
@@ -98,6 +100,7 @@
 }
 
 - (void)removeApple {
+    [self cancelAudioSample];
     if (self.appleEnded) [NSNotificationCenter.defaultCenter removeObserver:self.appleEnded];
     self.appleEnded = nil;
     [self.apple.player pause];
@@ -138,6 +141,19 @@
     double target = fmin(self.savedDuration, fmax(0, time));
     if (self.vlc.isSeekable) self.vlc.time = [VLCTime timeWithNumber:@(target * 1000)];
     else if (self.apple) [self.apple.player seekToTime:CMTimeMakeWithSeconds(target, 1000)];
+}
+
+- (void)sampleAudio:(SLAudioSampleResult)result {
+    if (!self.ready || !self.apple.player.currentItem || self.paused) {
+        result(0,@[]);
+        return;
+    }
+    if (!self.audioSampler) self.audioSampler = [SLAudioSampler new];
+    [self.audioSampler startWithItem:self.apple.player.currentItem result:result];
+}
+
+- (void)cancelAudioSample {
+    [self.audioSampler cancel];
 }
 
 - (void)tick {
