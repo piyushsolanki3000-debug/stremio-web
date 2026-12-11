@@ -203,6 +203,7 @@ window.liteNativePlayback = function(token, event, time, duration) {
       el('nextEpisode').click();
     else if (event === 'ended' && rec.titleMeta) litePostPlay(rec);
   }
+  if (rec.offline && rec.skipToNext) { done(); return; }
   if (event === 'ended' && auth && rec.account === auth && rec.item && el('autoSync').checked)
     finishCloud(rec, done);
   else {
