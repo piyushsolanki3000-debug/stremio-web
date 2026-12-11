@@ -33,6 +33,28 @@ function nativeSource(st) {
   return {format:format, height:height, unsupported:unsupported};
 }
 
+function nativeSourceRank(st, info, provider, index) {
+  var hints = st.behaviorHints || {};
+  var label = [st.title, st.description].filter(Boolean).join(' ');
+  var seedLabel = /(?:👤\s*([\d,]+)|([\d,]+)\s+seeders?\b)/i.exec(label);
+  function count(value) {
+    if (typeof value === 'string' && /^[\d,]+$/.test(value)) value = Number(value.replace(/,/g, ''));
+    return typeof value === 'number' && isFinite(value) && value > 0 ? value : 0;
+  }
+  function popularity(value) {
+    return Math.min(40, 10 * Math.log(1 + value) / Math.LN10);
+  }
+  var seeders = count(st.seeders) || count(hints.seeders) || count(seedLabel && (seedLabel[1] || seedLabel[2]));
+  var downloads = count(st.downloads) || count(hints.downloads);
+  var cached = st.cached === true || hints.cached === true;
+  var avc = /\b(?:h[. _-]?264|x264|avc)\b/i.test([st.name,label,hints.filename].join(' '));
+  var quality = info.height === 1080 ? 1000 : Math.min(info.height, 1079) / 10;
+  var preference = (pref('preferredProvider','') === provider ? 60 : 0) +
+    (pref('lastGoodProvider','') === provider ? 25 : 0);
+  return quality + preference + (cached ? 110 : 0) + (avc ? 20 : 0) +
+    popularity(seeders) + popularity(downloads) + 1 / (1 + index);
+}
+
 function ipadCompatibility(st) {
   var source = nativeSource(st);
   if (source.format === 'mkv' && !el('nativeMkv').checked) return 'MKV support is off';

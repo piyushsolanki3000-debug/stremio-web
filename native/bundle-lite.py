@@ -86,8 +86,6 @@ if(download&&!download.hidden){
     saveLocal();closeNativePlayback();liteClosePanel();download.click();
   };
 }});""")
-replace("node('h3',episodeNames[id]||'Available streams',batch);",
-        "node('h3',episodeNames[id]||'Available streams',batch);")
 replace("var ok=!el('compat').checked||rows[i].getAttribute('data-incompatible')!=='yes';",
         "var ok=(el('nativeMkv').checked||rows[i].getAttribute('data-format')!=='mkv')&&"
         "(!el('compat').checked||rows[i].getAttribute('data-incompatible')!=='yes');")
@@ -98,8 +96,16 @@ replace("row.className='source';", "row.className='source';row.setAttribute('dat
 pattern = r"(label.match(/\b(?:1080p|720p|2160p|480p)\b/i)||[])[0]"
 if html.count(pattern) != 2:
     raise ValueError("Expected two quality labels")
-html = html.replace(pattern + '||"Other"', "(info.height?info.height+'p':'Other')")
 html = html.replace(pattern + "||'Source'", "(info.height?info.height+'p':'Source')")
+replace_span("row.setAttribute('data-group',", ";row.setAttribute('data-incompatible'",
+             "row.setAttribute('data-group',providers.indexOf(a)+'|'+(info.height?info.height+'p':'Other')"
+             "+'|'+(info.format?info.format.toUpperCase():'Unknown format'))")
+replace("key.split('|')[1]", "key.split('|').slice(1).join(' · ')")
+replace("node('strong',[quality,codec,size].filter(Boolean).join(' · '),row)",
+        "node('strong',[quality,info.format&&info.format.toUpperCase(),codec,size].filter(Boolean).join(' · '),row)")
+replace(").forEach(function(st){if(!/^https:", ").forEach(function(st,providerIndex){if(!/^https:")
+replace_span("row.setAttribute('data-score',", ";row.hidden=bad",
+             "row.setAttribute('data-score',nativeSourceRank(st,info,a.name||'Streaming source',providerIndex)-(bad?5000:0))")
 replace("'MP4 · HD · codecs unverified'", "(info.format?info.format.toUpperCase()+' · ':'')+'Codec unverified'")
 replace_span("el('play').onclick=function(){var u=el('url').value.trim();",
              ";el('copy').onclick", r"""el('play').onclick=function(){
@@ -118,7 +124,8 @@ replace_span("el('play').click();if(!custom&&playingRecord.awaitResume)",
              "}if(!bad&&/^(1080p|720p)$/i.test(quality)",
              "nativePlay(playingRecord,info,m.name||m.id);")
 replace("if(!bad&&/^(1080p|720p)$/i.test(quality)&&", "if(!bad&&")
-replace("quality:quality,score:(quality.toLowerCase()==='1080p'?1000:0)", "quality:quality,format:info.format,score:(info.height===1080?1000:info.height/10)")
+replace("quality:quality,score:(quality.toLowerCase()==='1080p'?1000:0)+Number(row.getAttribute('data-score'))",
+        "quality:quality,format:info.format,score:Number(row.getAttribute('data-score'))")
 replace("autoChoices.sort(function(a,b){return b.score-a.score});",
         "autoChoices=autoChoices.filter(function(c){return c.format!=='mkv'||el('nativeMkv').checked});"
         "autoChoices.sort(function(a,b){return b.score-a.score});")
