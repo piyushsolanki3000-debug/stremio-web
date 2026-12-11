@@ -2,27 +2,25 @@ name: Native iOS 12 IPA
 on:
   push:
     branches: [native-ios12]
+    paths: ['native/**', 'lite/index.html', 'Vendor/MobileVLCKit/**', 'Resources/ThirdPartyNotices.txt', '.github/workflows/native-ios12.yml']
   workflow_dispatch:
+permissions:
+  contents: read
 jobs:
   build:
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
-      - name: Compile and package
-        run: |
-          set -eux
-          APP=Payload/StremioLite.app
-          mkdir -p "$APP"
-          xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=12.0 -fobjc-arc -framework UIKit -framework WebKit -framework CoreGraphics native/main.m -o "$APP/StremioLite"
-          cp native/Info.plist "$APP/Info.plist"
-          plutil -lint "$APP/Info.plist"
-          codesign --force --sign - "$APP"
-          codesign --verify "$APP"
-          lipo "$APP/StremioLite" -verify_arch arm64
-          xcrun vtool -show-build "$APP/StremioLite"
-          zip -qr StremioLite.ipa Payload
-          unzip -t StremioLite.ipa
+      - uses: actions/cache@v4
+        with:
+          path: .cache/vlckit
+          key: mobilevlckit-3.7.4-arm64-${{ hashFiles('Vendor/MobileVLCKit/provenance.json') }}
+      - name: Prepare verified MobileVLCKit 3.7.4
+        run: python3 Vendor/MobileVLCKit/fetch-vlckit.py
+      - name: Build and verify V0.3
+        run: bash native/build.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: StremioLite-iOS12
-          path: StremioLite.ipa
+          name: StremioLite-V0.3-iOS12
+          path: StremioLite-V0.3.ipa
+          if-no-files-found: error

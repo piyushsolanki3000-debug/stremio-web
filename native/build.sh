@@ -1,0 +1,29 @@
+#!/bin/bash
+set -euo pipefail
+
+APP=Payload/StremioLite.app
+VLC=.cache/vlckit/arm64/MobileVLCKit.framework
+mkdir -p "$APP"
+python3 native/bundle-lite.py "$APP/Lite/index.html"
+cp native/Info.plist native/account-bridge.js native/StremIOS-LICENSE.txt Resources/ThirdPartyNotices.txt "$APP/"
+cp LICENSE.md "$APP/Stremio-Web-LICENSE.md"
+xcrun --sdk iphoneos ibtool --minimum-deployment-target 12.0 --target-device ipad   --compile "$APP/LaunchScreen.storyboardc" native/LaunchScreen.storyboard
+xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=12.0   -fobjc-arc -Werror=unguarded-availability -framework UIKit -framework WebKit   -framework CoreGraphics -framework AVFoundation -framework AVKit   -F "$(dirname "$VLC")" -framework MobileVLCKit -Wl,-rpath,@executable_path/Frameworks   native/main.m native/SLPlayer.m native/SLDownloads.m native/MSPlaybackPolicy.c -o "$APP/StremioLite"
+sh native/embed-vlckit.sh "$VLC" "$APP"
+plutil -lint "$APP/Info.plist"
+test "$(plutil -extract MinimumOSVersion raw "$APP/Info.plist")" = 12.0
+test "$(plutil -extract CFBundleShortVersionString raw "$APP/Info.plist")" = 0.3
+for binary in "$APP/StremioLite" "$APP/Frameworks/MobileVLCKit.framework/MobileVLCKit"; do
+  test "$(xcrun lipo -archs "$binary")" = arm64
+  xcrun vtool -show-build "$binary" | tee /tmp/stremio-build-metadata.txt
+  if [[ "$binary" = "$APP/StremioLite" ]]; then
+    awk '($1 == "minos" || $1 == "version") && ($2 == "12.0" || $2 == "12.0.0") { found=1 } END { exit !found }' /tmp/stremio-build-metadata.txt
+  else
+    awk '($1 == "minos" || $1 == "version") && ($2+0 <= 12) { found=1 } END { exit !found }' /tmp/stremio-build-metadata.txt
+  fi
+done
+xcrun otool -L "$APP/StremioLite" | grep -F '@rpath/MobileVLCKit.framework/MobileVLCKit'
+codesign --force --sign - --timestamp=none "$APP"
+codesign --verify --deep --strict "$APP"
+zip -qr StremioLite-V0.3.ipa Payload
+unzip -tq StremioLite-V0.3.ipa

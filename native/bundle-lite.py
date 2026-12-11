@@ -1,0 +1,122 @@
+"""Generate the bundled iOS page from the hosted Lite source without modifying it."""
+import sys
+from pathlib import Path
+
+root = Path(__file__).resolve().parents[1]
+html = (root / "lite/index.html").read_text(encoding="utf-8")
+
+
+def replace(old, new):
+    global html
+    if html.count(old) != 1:
+        raise ValueError(f"Expected one Lite integration marker: {old[:100]}")
+    html = html.replace(old, new, 1)
+
+
+def replace_span(start, end, new):
+    first = html.index(start)
+    last = html.index(end, first)
+    replace(html[first:last], new)
+
+
+replace('</nav><section id="signInPanel"',
+        '<button id="nativeDownloadsNav" aria-label="Downloads"><svg viewBox="0 0 24 24" fill="none" '
+        'stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 18v3h16v-3"/>'
+        '</svg><span>Downloads</span></button></nav><section id="nativeDownloads" hidden>'
+        '<button id="nativeDownloadBack">Back</button><h2>Downloads</h2>'
+        '<p id="nativeDownloadStatus" role="status"></p><div id="nativeDownloadRows"></div></section>'
+        '<section id="signInPanel"')
+replace('<button id="login">Sign in</button>',
+        '<button id="login">Sign in</button><button id="nativeOfflineNav">Downloads</button>')
+replace('<label><input type="checkbox" id="applePreference" checked> Use Apple video player</label>',
+        '<label hidden><input type="checkbox" id="applePreference" checked></label>'
+        '<label><input type="checkbox" id="nativeMkv" checked> MKV support</label>')
+replace('> MP4 · 720p / 1080p</label>', '> Smart compatibility · up to 1080p</label>')
+replace('<div id="downloadList"></div>', '<div id="downloadList" hidden></div>')
+replace_span('<details><summary>Download manager', '</details><label>Preferred provider',
+             '<details hidden><summary>Download manager</summary><div id="downloadList"></div>') if '<details><summary>Download manager' in html else None
+replace('</head>', '''<style>
+#nativeDownloads { max-width: 850px; margin: 16px auto; }
+#nativeDownloadRows article { padding: 14px 0; border-bottom: 1px solid #42404a; overflow-wrap:break-word; }
+#nativeDownloadRows p { margin: 8px 0; }
+#nativeDownloadRows progress { display:block; width:100%; max-width:360px; margin:8px 0; }
+.nativeDownloadActions { display:flex; flex-wrap:wrap; }
+body #signInPanel #nativeOfflineNav { display:block; width:100%; margin:8px 0 0; }
+#nativeSourceStatus:empty, #nativeDownloadStatus:empty { display:none; }
+</style></head>''')
+replace("if(!auth&&id!=='signInPanel')", "if(!auth&&id!=='signInPanel'&&id!=='nativeDownloads')")
+replace("settings:'settingsNav'};['homeNav'", "settings:'settingsNav',nativeDownloads:'nativeDownloadsNav'};['nativeDownloadsNav','homeNav'")
+replace("'cwPanel','discover','detail','player'].forEach", "'cwPanel','discover','detail','player','nativeDownloads'].forEach")
+replace("auth=d.authKey;try{", "auth=d.authKey;nativeOwner=String((d.user&&(d.user._id||d.user.id))||email.toLowerCase());try{localStorage.setItem('liteNativeOwner',nativeOwner);")
+replace("auth=saved;el('remember')", "auth=saved;nativeOwner=localStorage.getItem('liteNativeOwner')||'';el('remember')")
+replace("session++;auth=null;addons=[];libraryItems=[]", "session++;auth=null;nativeOwner='';addons=[];libraryItems=[]")
+
+replace_span('function ipadCompatibility(st)', 'function displayTitle',
+             (root / "native/lite-native.js").read_text(encoding="utf-8"))
+replace("function applePreferred(){return el('applePreference').checked}", "function applePreferred(){return true}")
+replace("node('h3',episodeNames[id]||'Available streams',batch);",
+        "node('h3',episodeNames[id]||'Available streams',batch);node('p','',batch).id='nativeSourceStatus';")
+replace("var ok=!el('compat').checked||rows[i].getAttribute('data-incompatible')!=='yes';",
+        "var ok=(el('nativeMkv').checked||rows[i].getAttribute('data-format')!=='mkv')&&"
+        "(!el('compat').checked||rows[i].getAttribute('data-incompatible')!=='yes');")
+replace('No MP4 720p / 1080p sources identified.', 'No compatible sources up to 1080p.')
+replace("var reason=ipadCompatibility(st),bad=!!reason;",
+        "var info=nativeSource(st),reason=ipadCompatibility(st),bad=!!reason&&reason!=='MKV support is off';")
+replace("row.className='source';", "row.className='source';row.setAttribute('data-format',info.format);")
+pattern = r"(label.match(/\b(?:1080p|720p|2160p|480p)\b/i)||[])[0]"
+if html.count(pattern) != 2:
+    raise ValueError("Expected two quality labels")
+html = html.replace(pattern + '||"Other"', "(info.height?info.height+'p':'Other')")
+html = html.replace(pattern + "||'Source'", "(info.height?info.height+'p':'Source')")
+replace("'MP4 · HD · codecs unverified'", "(info.format?info.format.toUpperCase()+' · ':'')+'Codec unverified'")
+replace('function startSource(automatic){loadSubtitleSources(m.type||type,id,st);',
+        "function startSource(automatic){if(info.format==='mkv'&&!el('nativeMkv').checked)return;")
+replace("playingRecord.target=resumeAt;playingRecord.awaitResume", "playingRecord.target=resumeAt;playingRecord.automatic=automatic;playingRecord.awaitResume")
+replace_span("el('play').click();if(!custom&&playingRecord.awaitResume)",
+             "}if(!bad&&/^(1080p|720p)$/i.test(quality)",
+             "nativePlay(playingRecord,info,m.name||m.id);")
+replace("if(!bad&&/^(1080p|720p)$/i.test(quality)&&", "if(!bad&&")
+replace("quality:quality,score:(quality.toLowerCase()==='1080p'?1000:0)", "quality:quality,format:info.format,score:(info.height===1080?1000:info.height/10)")
+replace("autoChoices.sort(function(a,b){return b.score-a.score});",
+        "autoChoices=autoChoices.filter(function(c){return c.format!=='mkv'||el('nativeMkv').checked});"
+        "autoChoices.sort(function(a,b){return b.score-a.score});")
+replace_span("if(v.error){attempt();return}if(!v.paused&&v.readyState>=2&&!rec.awaitResume)",
+             "autoTimer=setTimeout(check,500)}autoTimer",
+             "if(rec.native.phase==='failed'){attempt();return}if(rec.native.phase!=='loading')return;")
+replace("el('retrySources').hidden=false}return}var c=autoChoices.shift();",
+        "el('retrySources').hidden=false;el('backPlayer').click();"
+        "el('nativeSourceStatus').textContent='Auto Play could not start a source. Choose another source.'}return}var c=autoChoices.shift();")
+replace_span("download.onclick=function(){saveDownload(m.name||m.id,st.url);", ";if(m.quickResume&&!chosen",
+             """download.hidden=info.format!=='mp4'&&info.format!=='mkv';
+download.onclick=function(){
+  nativeSend('add',{url:st.url,format:info.format,title:(m.name||m.id)+(episodeNames[id]?' · '+episodeNames[id]:''),
+    item:m.id,video:id,mediaType:m.type||type,poster:m.poster||'',provider:a.name||'',owner:nativeOwner});
+  autoCancelled=true;
+  if(modal)modal.hidden=true;
+  openNativeDownloads();
+}""")
+
+def progress_code(start, end, edit):
+    first = html.index(start)
+    last = html.index(end, first)
+    old = html[first:last]
+    replace(old, edit(old))
+
+
+progress_code("function saveLocal()", "el('saveProgress').onclick", lambda s:
+    s.replace("!playingRecord||", "!playingRecord||!playingRecord.item||", 1)
+     .replace("v.getAttribute('src')!==playingRecord.url||v.readyState<1||v.seeking",
+              "!playbackMatches()||(!playingRecord.native&&(v.readyState<1||v.seeking))")
+     .replace("v.currentTime", "playbackTime()"))
+progress_code("function syncProgress(auto)", "v.addEventListener('seeked',saveLocal)", lambda s:
+    s.replace("!playingRecord||", "!playingRecord||!playingRecord.item||", 1)
+     .replace("v.getAttribute('src')!==playingRecord.url", "!playbackMatches()", 1)
+     .replace("!isFinite(v.duration)||v.currentTime<1", "!(playbackDuration()>0)||playbackTime()<1", 1)
+     .replace("Math.round(v.currentTime*1000),duration=Math.round(v.duration*1000)",
+              "Math.round(playbackTime()*1000),duration=Math.round(playbackDuration()*1000)", 1))
+replace("prev.item===m.id&&isFinite(v.duration)&&v.duration>0&&v.currentTime>=v.duration-15",
+        "prev.item===m.id&&playbackDuration()>0&&playbackTime()>=playbackDuration()-15")
+
+target = Path(sys.argv[1])
+target.parent.mkdir(parents=True, exist_ok=True)
+target.write_text(html, encoding="utf-8")

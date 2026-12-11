@@ -1,45 +1,182 @@
 #import <UIKit/UIKit.h>
 #import <WebKit/WebKit.h>
-@interface App : UIResponder <UIApplicationDelegate, WKScriptMessageHandler>
+#import "SLDownloads.h"
+#import "SLPlayer.h"
+
+static NSString *String(id value) {
+    return [value isKindOfClass:NSString.class] ? value : @"";
+}
+
+static double Number(id value) {
+    return [value isKindOfClass:NSNumber.class] ? [value doubleValue] : 0;
+}
+
+static NSURL *HTTPSURL(id value) {
+    NSURL *url = [NSURL URLWithString:String(value)];
+    return [url.scheme.lowercaseString isEqual:@"https"] && url.host.length && !url.user &&
+        !url.password && (!url.port || [url.port isEqual:@443]) ? url : nil;
+}
+
+@interface App : UIResponder <UIApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate, NSURLSessionTaskDelegate>
 @property(nonatomic,strong) UIWindow *window;
+@property(nonatomic,strong) WKWebView *web;
+@property(nonatomic,strong) NSURL *shellURL;
+@property(nonatomic,strong) SLDownloads *downloads;
+@property(nonatomic,strong) NSURLSession *accounts;
 @end
+
 @implementation App
+- (BOOL)isShell:(NSURL *)url {
+    NSURLComponents *parts = [NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO];
+    parts.fragment = nil;
+    parts.query = nil;
+    return parts.URL.isFileURL && [parts.URL.path isEqual:self.shellURL.path];
+}
+
+- (void)send:(NSString *)method arguments:(NSArray *)arguments {
+    if (![self isShell:self.web.URL]) return;
+    NSData *data = [NSJSONSerialization dataWithJSONObject:arguments options:0 error:NULL];
+    NSString *json = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+    if (!json) return;
+    json = [[json stringByReplacingOccurrencesOfString:@"\u2028" withString:@"\\u2028"]
+            stringByReplacingOccurrencesOfString:@"\u2029" withString:@"\\u2029"];
+    NSString *script = [NSString stringWithFormat:@"window.%@ && window.%@.apply(null,%@)", method, method, json];
+    [self.web evaluateJavaScript:script completionHandler:nil];
+}
+
+- (void)accountRequest:(NSDictionary *)payload {
+    NSString *identifier = String(payload[@"id"]), *body = String(payload[@"body"]);
+    NSURL *url = HTTPSURL(payload[@"url"]);
+    if (!identifier.length || ![url.host isEqual:@"api.strem.io"] ||
+        ![url.path hasPrefix:@"/api/"] || body.length > 2000000) return;
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
+    request.HTTPMethod = @"POST";
+    request.timeoutInterval = 20;
+    [request setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
+    request.HTTPBody = [body dataUsingEncoding:NSUTF8StringEncoding];
+    [[[self accounts] dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        NSString *raw = data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : @"";
+        NSInteger status = [response isKindOfClass:NSHTTPURLResponse.class] ? [(NSHTTPURLResponse *)response statusCode] : 0;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self send:@"__nativeReply" arguments:@[identifier, @(status), raw ?: @"", error.localizedDescription ?: @""]];
+        });
+    }] resume];
+}
+
+- (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task willPerformHTTPRedirection:(NSHTTPURLResponse *)response
+        newRequest:(NSURLRequest *)request completionHandler:(void (^)(NSURLRequest *))completionHandler {
+    completionHandler(nil);
+}
+
+- (NSDictionary *)media:(NSDictionary *)payload {
+    return @{@"title": String(payload[@"title"]), @"format": String(payload[@"format"]),
+             @"item": String(payload[@"item"]), @"video": String(payload[@"video"]),
+             @"mediaType": String(payload[@"mediaType"]), @"poster": String(payload[@"poster"]),
+             @"provider": String(payload[@"provider"]), @"owner": String(payload[@"owner"])};
+}
+
+- (void)play:(NSDictionary *)payload {
+    NSString *token = String(payload[@"token"]), *identifier = String(payload[@"id"]);
+    NSDictionary *offline = identifier.length ? [self.downloads completed:identifier] : nil;
+    NSDictionary *media = offline ?: [self media:payload];
+    NSURL *url = identifier.length ? (offline ? [self.downloads fileFor:identifier] : nil) : HTTPSURL(payload[@"url"]);
+    NSString *format = media[@"format"];
+    UIViewController *root = self.window.rootViewController;
+    if (!url || root.presentedViewController ||
+        ([format isEqual:@"mkv"] && ![payload[@"mkv"] isEqual:@YES])) {
+        [self send:@"liteNativePlayback" arguments:@[token, @"failed", @0, @0]];
+        return;
+    }
+    double offset = Number(payload[@"offset"]);
+    if (offline) {
+        offset = Number(offline[@"offset"]);
+        [self send:@"liteNativeOffline" arguments:@[token, offline]];
+    }
+    SLPlayer *player = [[SLPlayer alloc] initWithURL:url format:format title:media[@"title"] offset:offset
+        report:^(NSString *event, double time, double duration) {
+            if (offline && ([event isEqual:@"closed"] || [event isEqual:@"ended"]) && time > 0)
+                [self.downloads savePosition:[event isEqual:@"ended"] ? 0 : time identifier:identifier];
+            [self send:@"liteNativePlayback" arguments:@[token, event, @(time), @(duration)]];
+        }];
+    [root presentViewController:player animated:YES completion:nil];
+}
+
 - (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)message {
- if (![message.name isEqualToString:@"stremioAPI"] || !message.frameInfo.isMainFrame) return;
- WKSecurityOrigin *origin=message.frameInfo.securityOrigin;
- if (![origin.protocol isEqualToString:@"https"] || ![origin.host isEqualToString:@"piyushsolanki3000-debug.github.io"]) return;
- if (![message.body isKindOfClass:NSDictionary.class]) return;
- NSDictionary *b=message.body; NSString *rid=b[@"id"], *url=b[@"url"], *body=b[@"body"];
- if (![rid isKindOfClass:NSString.class] || ![url isKindOfClass:NSString.class] || ![body isKindOfClass:NSString.class]) return;
- NSURL *u=[NSURL URLWithString:url];
- if (![u.scheme isEqualToString:@"https"] || ![u.host isEqualToString:@"api.strem.io"] || ![u.path hasPrefix:@"/api/"] || u.user || u.password || u.port || body.length>2000000) return;
- NSMutableURLRequest *req=[NSMutableURLRequest requestWithURL:u]; req.HTTPMethod=@"POST"; req.timeoutInterval=20;
- [req setValue:@"application/json" forHTTPHeaderField:@"Content-Type"]; req.HTTPBody=[body dataUsingEncoding:NSUTF8StringEncoding];
- WKWebView *web=message.webView;
- [[[NSURLSession sharedSession] dataTaskWithRequest:req completionHandler:^(NSData *data, NSURLResponse *response, NSError *error){
- NSString *raw=data?[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]:@"";
- NSInteger status=[response isKindOfClass:NSHTTPURLResponse.class]?[(NSHTTPURLResponse *)response statusCode]:0;
- NSArray *args=@[rid,@(status),raw?:@"",error?error.localizedDescription:@""];
- NSData *json=[NSJSONSerialization dataWithJSONObject:args options:0 error:nil];
- NSString *arg=[[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding];
- dispatch_async(dispatch_get_main_queue(),^{if(arg && [web.URL.host isEqualToString:@"piyushsolanki3000-debug.github.io"]) [web evaluateJavaScript:[NSString stringWithFormat:@"window.__nativeReply && window.__nativeReply.apply(null,%@)",arg] completionHandler:nil];});
- }] resume];
+    if (!message.frameInfo.isMainFrame || ![self isShell:message.frameInfo.request.URL] ||
+        ![self isShell:self.web.URL] || ![message.body isKindOfClass:NSDictionary.class]) return;
+    NSDictionary *body = message.body;
+    if ([message.name isEqual:@"stremioAPI"]) {
+        [self accountRequest:body];
+        return;
+    }
+    NSString *action = String(body[@"action"]);
+    if ([action isEqual:@"list"]) [self.downloads sendSnapshot];
+    else if ([action isEqual:@"play"]) [self play:body];
+    else if ([action isEqual:@"add"]) {
+        NSDictionary *media = [self media:body];
+        NSURL *url = HTTPSURL(body[@"url"]);
+        if (url && ([media[@"format"] isEqual:@"mp4"] ||
+            ([media[@"format"] isEqual:@"mkv"] && [body[@"mkv"] isEqual:@YES])))
+            [self.downloads add:media URL:url];
+    } else {
+        [self.downloads action:action identifier:String(body[@"id"])];
+    }
+}
+
+- (void)webView:(WKWebView *)webView decidePolicyForNavigationAction:(WKNavigationAction *)navigation
+        decisionHandler:(void (^)(WKNavigationActionPolicy))decisionHandler {
+    NSURL *url = navigation.request.URL;
+    if ([self isShell:url] && navigation.targetFrame.isMainFrame) {
+        decisionHandler(WKNavigationActionPolicyAllow);
+        return;
+    }
+    decisionHandler(WKNavigationActionPolicyCancel);
+    if (navigation.navigationType == WKNavigationTypeLinkActivated && HTTPSURL(url.absoluteString))
+        [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
 }
 
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {
- self.window=[[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
- UIViewController *vc=[UIViewController new]; vc.view.backgroundColor=UIColor.blackColor;
- WKWebViewConfiguration *config=[WKWebViewConfiguration new]; config.allowsInlineMediaPlayback=YES;
- NSString *bridge=@"(function(){var X=window.XMLHttpRequest,p={},n=0;window.__nativeReply=function(id,status,raw,error){var x=p[id];if(!x)return;delete p[id];x.status=status;x.responseText=raw;x.readyState=4;if(error){if(x.onerror)x.onerror();}else if(x.onload)x.onload();};function W(){this.real=new X();}W.prototype.open=function(m,u,a){this.native=m==='POST'&&/^https:\\/\\/api\\.strem\\.io\\/api\\//.test(u);this.url=u;if(!this.native)this.real.open(m,u,a);};W.prototype.setRequestHeader=function(k,v){if(!this.native)this.real.setRequestHeader(k,v);};W.prototype.send=function(b){var x=this;if(this.native){var id=String(++n);p[id]=x;window.webkit.messageHandlers.stremioAPI.postMessage({id:id,url:this.url,body:b});return;}var r=this.real;['onload','onerror','ontimeout','onreadystatechange','onprogress','onabort'].forEach(function(k){r[k]=function(e){if(x[k])x[k](e);};});r.timeout=this.timeout||0;if(this.responseType)r.responseType=this.responseType;r.send(b);};W.prototype.abort=function(){this.real.abort();};['status','responseText','readyState','response','statusText'].forEach(function(k){Object.defineProperty(W.prototype,k,{get:function(){return this.native?this['_'+k]:this.real[k];},set:function(v){this['_'+k]=v;}});});W.prototype.getResponseHeader=function(k){return this.native?null:this.real.getResponseHeader(k);};W.prototype.getAllResponseHeaders=function(){return this.native?'':this.real.getAllResponseHeaders();};window.XMLHttpRequest=W;})();";
- [config.userContentController addScriptMessageHandler:self name:@"stremioAPI"];
- [config.userContentController addUserScript:[[WKUserScript alloc] initWithSource:bridge injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
- WKWebView *web=[[WKWebView alloc] initWithFrame:CGRectZero configuration:config];
- web.translatesAutoresizingMaskIntoConstraints=NO; web.backgroundColor=UIColor.blackColor; web.opaque=NO;
- [vc.view addSubview:web]; UILayoutGuide *safe=vc.view.safeAreaLayoutGuide;
- [NSLayoutConstraint activateConstraints:@[[web.topAnchor constraintEqualToAnchor:safe.topAnchor],[web.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],[web.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],[web.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor]]];
- self.window.rootViewController=vc; [self.window makeKeyAndVisible];
- [web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://piyushsolanki3000-debug.github.io/stremio-web/lite/"]]];
- return YES;
+    NSBundle *bundle = NSBundle.mainBundle;
+    self.shellURL = [bundle URLForResource:@"index" withExtension:@"html" subdirectory:@"Lite"];
+    self.accounts = [NSURLSession sessionWithConfiguration:NSURLSessionConfiguration.ephemeralSessionConfiguration delegate:self delegateQueue:nil];
+    self.downloads = [SLDownloads new];
+    __weak App *weakSelf = self;
+    self.downloads.changed = ^(NSArray *items) { [weakSelf send:@"liteNativeDownloads" arguments:@[items]]; };
+
+    self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
+    UIViewController *root = [UIViewController new];
+    root.view.backgroundColor = UIColor.blackColor;
+    WKWebViewConfiguration *config = [WKWebViewConfiguration new];
+    config.allowsInlineMediaPlayback = YES;
+    for (NSString *name in @[@"stremioAPI", @"stremioMedia"])
+        [config.userContentController addScriptMessageHandler:self name:name];
+    NSURL *bridge = [bundle URLForResource:@"account-bridge" withExtension:@"js"];
+    NSString *source = [NSString stringWithContentsOfURL:bridge encoding:NSUTF8StringEncoding error:NULL];
+    [config.userContentController addUserScript:[[WKUserScript alloc] initWithSource:source
+        injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
+
+    self.web = [[WKWebView alloc] initWithFrame:CGRectZero configuration:config];
+    self.web.navigationDelegate = self;
+    self.web.translatesAutoresizingMaskIntoConstraints = NO;
+    self.web.backgroundColor = [UIColor colorWithWhite:0.067 alpha:1];
+    self.web.opaque = NO;
+    [root.view addSubview:self.web];
+    UILayoutGuide *safe = root.view.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [self.web.topAnchor constraintEqualToAnchor:safe.topAnchor],
+        [self.web.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],
+        [self.web.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
+        [self.web.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor]
+    ]];
+    self.window.rootViewController = root;
+    [self.window makeKeyAndVisible];
+    [self.web loadFileURL:self.shellURL allowingReadAccessToURL:[self.shellURL URLByDeletingLastPathComponent]];
+    return YES;
 }
 @end
-int main(int argc,char **argv){@autoreleasepool{return UIApplicationMain(argc,argv,nil,NSStringFromClass(App.class));}}
+
+int main(int argc, char **argv) {
+    @autoreleasepool {
+        return UIApplicationMain(argc, argv, nil, NSStringFromClass(App.class));
+    }
+}
