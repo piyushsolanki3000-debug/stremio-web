@@ -170,7 +170,6 @@ html.litePreparing #litePlayerStatus{visibility:hidden!important}
 #litePlayerPanel .liteSubtitleStep button { min-width:44px; min-height:40px; margin:0; font-size:20px; color:#fff; background:#242424!important; }
 #litePlayerPanel .liteSubtitleStep output { min-width:60px; text-align:center; font-size:14px; }
 #litePlayerPanel .liteSubtitleStep #liteAutoSyncToggle { margin-right:8px; }
-#litePlayerPanel .liteSubtitleStep #liteAutoSyncToggle + button { font-size:14px; padding:6px 10px; }
 #litePlayerPanel #liteAutoSyncStatus { font-size:13px; color:#bbb; margin:6px 0; }
 #litePlayerPanel #liteAutoSyncStatus:empty { display:none; }
 #litePlayerPanel .liteSubtitleAppearance { margin-top:18px; }
@@ -385,7 +384,7 @@ function liteSampleCurrentAudio(record, time, done) {
 
 function liteRunAutoSync(manual) {
   var record=playingRecord, track=cues;
-  if(!manual&&!liteAutoSyncEnabled())return;
+  if(!liteAutoSyncEnabled())return;
   if(!record||record.awaitResume||v.readyState<2||v.paused||!track.length) {
     if(manual)liteAutoSyncStatus('Play the video with a subtitle track selected.');
     return;
@@ -398,7 +397,7 @@ function liteRunAutoSync(manual) {
   var pending=true;
   var cancel=liteSampleCurrentAudio(record,v.currentTime,function(start,levels){
     pending=false;
-    if(liteSyncAttempt!==attempt||(!manual&&!liteAutoSyncEnabled())||playingRecord!==record||cues!==track)return;
+    if(liteSyncAttempt!==attempt||!liteAutoSyncEnabled()||playingRecord!==record||cues!==track)return;
     liteSyncCancel=null;
     if(!levels.length) {
       liteAutoSyncStatus('Audio unavailable for this stream. You can adjust the delay manually.');
@@ -419,7 +418,7 @@ function liteRunAutoSync(manual) {
 }
 
 el('subtitleAutoSyncSetting').checked=liteAutoSyncEnabled();
-el('subtitleAutoSyncSetting').onchange=function(){liteSetAutoSync(this.checked)};
+el('subtitleAutoSyncSetting').onchange=function(){liteSetAutoSync(this.checked);if(this.checked)liteRunAutoSync(true)};
 v.addEventListener('seeking',liteStopAutoSync);
 v.addEventListener('pause',liteStopAutoSync);
 
@@ -597,9 +596,7 @@ el('liteSubs').onclick=function() {
   enabled.type='checkbox';
   enabled.id='liteAutoSyncToggle';
   enabled.checked=liteAutoSyncEnabled();
-  var sync=node('button','Sync now',syncControls);
   enabled.onchange=function(){liteSetAutoSync(enabled.checked);if(enabled.checked)liteRunAutoSync(true)};
-  sync.onclick=function(){liteRunAutoSync(true)};
   node('p',liteSyncMessage,panel).id='liteAutoSyncStatus';
 
   var appearance=node('details','',panel);
