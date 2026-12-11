@@ -75,7 +75,9 @@ static NSURL *HTTPSURL(id value) {
     return @{@"title": String(payload[@"title"]), @"format": String(payload[@"format"]),
              @"item": String(payload[@"item"]), @"video": String(payload[@"video"]),
              @"mediaType": String(payload[@"mediaType"]), @"poster": String(payload[@"poster"]),
-             @"provider": String(payload[@"provider"]), @"owner": String(payload[@"owner"])};
+             @"provider": String(payload[@"provider"]), @"owner": String(payload[@"owner"]),
+             @"name": String(payload[@"name"]), @"year": String(payload[@"year"]),
+             @"genres": String(payload[@"genres"]), @"description": String(payload[@"description"])};
 }
 
 - (void)play:(NSDictionary *)payload {
@@ -138,7 +140,12 @@ static NSURL *HTTPSURL(id value) {
         return;
     }
     NSString *action = String(body[@"action"]);
-    if ([action isEqual:@"list"]) [self.downloads sendSnapshot];
+    if ([action isEqual:@"list"]) {
+        [self.downloads sendSnapshot];
+        [self.downloads refreshArtwork];
+    } else if ([action isEqual:@"metadata"]) {
+        [self.downloads updateMetadata:[self media:body] identifier:String(body[@"id"])];
+    }
     else if ([action isEqual:@"play"]) [self play:body];
     else if ([action isEqual:@"control"]) {
         if (![self.playerToken isEqual:String(body[@"token"])]) return;

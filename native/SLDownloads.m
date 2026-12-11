@@ -1,7 +1,9 @@
 #import "SLDownloads.h"
+#import <ImageIO/ImageIO.h>
 #import <math.h>
 
 @interface SLDownloads () <NSURLSessionDownloadDelegate>
+@property(nonatomic,strong) NSMutableSet<NSString *> *artworkRequests;
 @property(nonatomic,strong) NSURL *directory;
 @property(nonatomic,strong) NSURLSession *session;
 @property(nonatomic,strong) NSMutableArray<NSMutableDictionary *> *items;
@@ -18,6 +20,7 @@
         [_directory setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:NULL];
         _items = [NSMutableArray new];
         _tasks = [NSMutableDictionary new];
+        _artworkRequests = [NSMutableSet new];
         NSArray *saved = [NSArray arrayWithContentsOfURL:[self metadataURL]];
         for (NSDictionary *entry in saved) {
             NSMutableDictionary *item = [entry mutableCopy];
@@ -65,10 +68,12 @@
     if (!self.changed) return;
     NSMutableArray *rows = [NSMutableArray new];
     for (NSDictionary *item in self.items) {
-        [rows addObject:@{@"id": item[@"id"], @"title": item[@"title"],
-                          @"format": item[@"format"], @"state": item[@"state"],
-                          @"bytes": item[@"bytes"], @"total": item[@"total"],
-                          @"error": item[@"error"] ?: @""}];
+        NSMutableDictionary *row = [NSMutableDictionary new];
+        for (NSString *key in @[@"id", @"title", @"format", @"state", @"bytes", @"total", @"error",
+                                @"artwork", @"name", @"year", @"genres", @"description", @"mediaType", @"item", @"video"]) {
+            if (item[key]) row[key] = item[key];
+        }
+        [rows addObject:row];
     }
     self.changed(rows);
 }
@@ -80,6 +85,91 @@
 - (void)commit {
     [self persist];
     [self sendSnapshot];
+}
+
+- (NSURL *)artworkURL:(NSDictionary *)item {
+    NSURL *url = [NSURL URLWithString:item[@"poster"] ?: @""];
+    if ([url.scheme.lowercaseString isEqual:@"https"] && url.host.length && !url.user && !url.password)
+        return url;
+    NSString *identifier = item[@"item"];
+    if (identifier.length && [identifier rangeOfString:@"^tt[0-9]+$" options:NSRegularExpressionSearch].location != NSNotFound)
+        return [NSURL URLWithString:[NSString stringWithFormat:@"https://images.metahub.space/poster/medium/%@/img", identifier]];
+    return nil;
+}
+
+static NSString *ThumbnailDataURL(NSURL *location, NSURLResponse *response) {
+    if (!location || ![response isKindOfClass:NSHTTPURLResponse.class] ||
+        [(NSHTTPURLResponse *)response statusCode] != 200 ||
+        ![response.URL.scheme.lowercaseString isEqual:@"https"]) return nil;
+    NSNumber *size = nil;
+    [location getResourceValue:&size forKey:NSURLFileSizeKey error:NULL];
+    if (size.longLongValue <= 0 || size.longLongValue > 8 * 1024 * 1024) return nil;
+    CGImageSourceRef source = CGImageSourceCreateWithURL((__bridge CFURLRef)location, NULL);
+    if (!source) return nil;
+    NSDictionary *options = @{(__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways:@YES,
+        (__bridge NSString *)kCGImageSourceCreateThumbnailWithTransform:@YES,
+        (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize:@300};
+    CGImageRef image = CGImageSourceCreateThumbnailAtIndex(source,0,(__bridge CFDictionaryRef)options);
+    CFRelease(source);
+    if (!image) return nil;
+    NSMutableData *data = [NSMutableData new];
+    CGImageDestinationRef jpeg = CGImageDestinationCreateWithData((__bridge CFMutableDataRef)data,CFSTR("public.jpeg"),1,NULL);
+    BOOL saved = NO;
+    if (jpeg) {
+        CGImageDestinationAddImage(jpeg,image,(__bridge CFDictionaryRef)
+            @{(__bridge NSString *)kCGImageDestinationLossyCompressionQuality:@0.72});
+        saved = CGImageDestinationFinalize(jpeg);
+        CFRelease(jpeg);
+    }
+    CGImageRelease(image);
+    return saved ? [@"data:image/jpeg;base64," stringByAppendingString:[data base64EncodedStringWithOptions:0]] : nil;
+}
+
+- (void)fetchArtwork:(NSMutableDictionary *)item {
+    if (item[@"artwork"]) return;
+    NSURL *url = [self artworkURL:item];
+    if (!url || [self.artworkRequests containsObject:url.absoluteString]) return;
+    for (NSDictionary *existing in self.items) {
+        if (existing[@"artwork"] && [[self artworkURL:existing] isEqual:url]) {
+            item[@"artwork"] = existing[@"artwork"];
+            [self commit];
+            return;
+        }
+    }
+    [self.artworkRequests addObject:url.absoluteString];
+    NSURLRequest *request = [NSURLRequest requestWithURL:url cachePolicy:NSURLRequestUseProtocolCachePolicy timeoutInterval:15];
+    [[NSURLSession.sharedSession downloadTaskWithRequest:request completionHandler:^(NSURL *location, NSURLResponse *response, NSError *error) {
+        NSString *artwork = error ? nil : ThumbnailDataURL(location,response);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self.artworkRequests removeObject:url.absoluteString];
+            if (!artwork) return;
+            BOOL changed = NO;
+            for (NSMutableDictionary *candidate in self.items) {
+                if (!candidate[@"artwork"] && [[self artworkURL:candidate] isEqual:url]) {
+                    candidate[@"artwork"] = artwork;
+                    changed = YES;
+                }
+            }
+            if (changed) [self commit];
+        });
+    }] resume];
+}
+
+- (void)refreshArtwork {
+    for (NSMutableDictionary *item in self.items) [self fetchArtwork:item];
+}
+
+- (void)updateMetadata:(NSDictionary *)media identifier:(NSString *)identifier {
+    NSMutableDictionary *item = [self item:identifier];
+    if (!item) return;
+    BOOL ready = [item[@"name"] length] > 0;
+    if (!ready) {
+        for (NSString *key in @[@"name", @"year", @"genres", @"description", @"poster"]) {
+            if ([media[key] length] && ![item[key] length]) item[key] = media[key];
+        }
+        [self commit];
+    }
+    [self fetchArtwork:item];
 }
 
 - (void)add:(NSDictionary *)media URL:(NSURL *)url {
@@ -96,6 +186,7 @@
     item[@"total"] = @0;
     [self.items insertObject:item atIndex:0];
     [self enqueue:item];
+    [self fetchArtwork:item];
 }
 
 - (void)enqueue:(NSMutableDictionary *)item {

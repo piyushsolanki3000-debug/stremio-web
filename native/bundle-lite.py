@@ -47,10 +47,8 @@ html.nativePlayback #liteNativeFull { display:none !important; }
 #nativeLoadingTitle { position:fixed; inset:0; top:0; right:0; bottom:0; left:0; z-index:9997; background:#111; display:flex; align-items:center; justify-content:center; padding:68px 24px; pointer-events:none; }
 #nativeLoadingTitle .nativeLoadingCancel { pointer-events:auto; position:absolute; top:16px; right:16px; }
 #nativeLoadingTitle.inPlayer { position:absolute; z-index:2; }
-#nativeLoadingTitle .nativeLoadingPoster { width:24vw; max-width:205px; max-height:100%; object-fit:contain; margin-right:24px; border-radius:8px; }
-#nativeLoadingTitle strong { display:block; font-size:24px; }
-#nativeLoadingTitle .nativeLoadingLogo { display:block; max-width:40vw; max-height:85px; object-fit:contain; }
-#nativeLoadingTitle span { display:block; margin-top:10px; }
+#nativeLoadingTitle .nativeLoadingPoster { width:28%; max-width:220px; max-height:100%; object-fit:contain; border-radius:8px; }
+html.nativePreparing #litePlayerStatus { visibility:hidden!important; }
 body.detailView #detail .heroActions.nativeThreeActions > button.heroResume,
 body.detailView #detail .heroActions.nativeThreeActions > button.heroTrailer,
 body.detailView #detail .heroActions.nativeThreeActions > button.heroDownload {
@@ -74,7 +72,13 @@ body.detailView #detail .heroActions.nativeThreeActions > button.heroDownload sv
 .nativeDownloadDialog .nativeDownloadSource { display:flex; justify-content:space-between; align-items:center; text-align:left; width:calc(100% - 8px); }
 .nativeDownloadDialog .nativeDownloadSize { flex:none; margin-left:12px; color:#ddd; font-variant-numeric:tabular-nums; }
 #nativeDownloads { max-width: 850px; margin: 16px auto; }
-#nativeDownloadRows article { padding: 14px 0; border-bottom: 1px solid #42404a; overflow-wrap:break-word; }
+#nativeDownloadRows article { display:flex; align-items:flex-start; padding: 14px 0; border-bottom: 1px solid #42404a; overflow-wrap:break-word; }
+.nativeDownloadPoster { position:relative; display:flex; align-items:center; justify-content:center; flex:0 0 104px; height:156px; margin-right:16px; border-radius:8px; overflow:hidden; background:#202020; text-align:center; }
+.nativeDownloadPoster img { position:absolute; width:100%; height:100%; object-fit:cover; }
+.nativeDownloadPoster span { padding:8px; font-size:12px; }
+.nativeDownloadDetails { flex:1; min-width:0; }
+.nativeDownloadMeta { color:#ccc; font-size:13px; }
+.nativeDownloadSynopsis { color:#ddd; font-size:14px; }
 #nativeDownloadRows p { margin: 8px 0; }
 #nativeDownloadRows progress { display:block; width:100%; max-width:360px; margin:8px 0; }
 .nativeDownloadActions { display:flex; flex-wrap:wrap; }
@@ -103,7 +107,7 @@ replace("resumeAt=0;show('detail');var d=el('detail');", "resumeAt=0;show('detai
 replace("function show(id){closeCwPopup();", "function show(id){if(id!=='player')hideNativeLoadingArtwork();closeCwPopup();")
 replace("liteEnter(m,episodeNames[id]||'');el('litePlayerStatus').textContent='Finding playable sources…';",
         "liteEnter(m,episodeNames[id]||'');if(!manual&&el('smartAuto').checked)nativeLoadingArtwork(m,true);el('litePlayerStatus').textContent='Finding playable sources…';")
-replace("var meta=r.meta||{};preview.textContent='';", "var meta=r.meta||{};m.poster=meta.poster||m.poster;m.logo=meta.logo||m.logo;preview.textContent='';")
+replace("var meta=r.meta||{};preview.textContent='';", "var meta=r.meta||{};m.poster=meta.poster||m.poster;m.downloadMeta=meta;preview.textContent='';")
 replace("if(e){node('p','Full metadata unavailable;", "if(e){hideNativeLoadingArtwork();node('p','Full metadata unavailable;")
 replace("fallback.onclick=function(){streams(m.resumeVideo)}}return", "fallback.onclick=function(){streams(m.resumeVideo)};if(m.quickResume&&el('smartAuto').checked)fallback.click()}return")
 replace("el('litePlayerStatus').textContent='Choose a source';liteShowSources()", "hideNativeLoadingArtwork();el('litePlayerStatus').textContent='Choose a source';liteShowSources()")
@@ -187,8 +191,18 @@ replace_span("if(v.error){attempt();return}if(!v.paused&&v.readyState>=2&&!rec.a
 replace_span("download.onclick=function(){saveDownload(m.name||m.id,st.url);", ";if(m.quickResume&&!chosen",
              """download.hidden=info.format!=='mp4'&&info.format!=='mkv';
 download.onclick=function(){
-  nativeSend('add',{url:st.url,format:info.format,title:(m.name||m.id)+(episodeNames[id]?' · '+episodeNames[id]:''),
-    item:m.id,video:id,mediaType:m.type||type,poster:m.poster||'',provider:a.name||'',owner:nativeOwner});
+  var meta=m.downloadMeta||m;
+  var episode=(meta.videos||[]).filter(function(video){return video.id===id;})[0];
+  var payload=nativeDownloadMetadata(m,meta,episode);
+  payload.url=st.url;
+  payload.format=info.format;
+  payload.title=payload.name+(episodeNames[id]?' · '+episodeNames[id]:'');
+  payload.item=m.id;
+  payload.video=id;
+  payload.mediaType=m.type||type;
+  payload.provider=a.name||'';
+  payload.owner=nativeOwner;
+  nativeSend('add',payload);
   autoCancelled=true;
   if(modal)modal.hidden=true;
   openNativeDownloads();

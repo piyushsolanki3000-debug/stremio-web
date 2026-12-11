@@ -218,7 +218,20 @@ window.liteNativeOffline = function(token, item) {
   rec.account = auth;
 };
 
+function nativeDownloadMetadata(m, meta, episode) {
+  var genres = meta.genres || m.genres || '';
+  return {
+    name:meta.name || m.name || m.id,
+    poster:meta.poster || m.poster || '',
+    year:String(meta.releaseInfo || meta.year || m.year || ''),
+    genres:Array.isArray(genres) ? genres.join(' · ') : String(genres),
+    description:episode && episode.overview || meta.description || m.description || ''
+  };
+}
+
+var nativeMetadataRequests = Object.create(null);
 function openNativeDownloads() {
+  nativeMetadataRequests = Object.create(null);
   show('nativeDownloads');
   nativeSend('list');
 }
@@ -232,20 +245,45 @@ window.liteNativeDownloads = function(items) {
   }
   items.forEach(function(item) {
     var row = node('article', '', root);
-    node('strong', item.title, row);
+    var artwork = node('div', '', row);
+    artwork.className = 'nativeDownloadPoster';
+    if (item.artwork) {
+      var cover = node('img', '', artwork);
+      cover.alt = '';
+      cover.src = item.artwork;
+    } else node('span', item.name || item.title, artwork);
+    var details = node('div', '', row);
+    details.className = 'nativeDownloadDetails';
+    node('strong', item.title, details);
+    var caption = [item.mediaType === 'series' ? 'Episode' : 'Movie',item.year,item.genres,
+      item.format && item.format.toUpperCase()].filter(Boolean).join(' · ');
+    node('p',caption,details).className = 'nativeDownloadMeta';
+    if (item.description) node('p',item.description,details).className = 'nativeDownloadSynopsis';
+    if (!item.name && item.item && !el('nativeDownloads').hidden && !nativeMetadataRequests[item.id]) {
+      nativeMetadataRequests[item.id] = true;
+      var media = {id:item.item,type:item.mediaType, name:item.title};
+      getMeta(media,function(err,result) {
+        if (err || !result || !result.meta) return;
+        var meta = result.meta;
+        var episode = (meta.videos || []).filter(function(video) { return video.id === item.video; })[0];
+        var update = nativeDownloadMetadata(media,meta,episode);
+        update.id = item.id;
+        nativeSend('metadata',update);
+      });
+    }
     var labels = {queued:'Queued', downloading:'Downloading', pausing:'Pausing', paused:'Paused',
       failed:'Download failed', complete:'Ready offline'};
     var percent = item.total > 0 ? Math.min(100, Math.floor(100 * item.bytes / item.total)) : null;
     var amount = item.state === 'complete' ? '' :
       ' · ' + (percent === null ? (item.bytes / 1048576).toFixed(1) + ' MB' : percent + '%');
-    node('p', labels[item.state] + amount + (item.error ? ' · ' + item.error : ''), row);
+    node('p', labels[item.state] + amount + (item.error ? ' · ' + item.error : ''), details);
     if (item.state === 'downloading' || item.state === 'pausing') {
-      var progress = node('progress', '', row);
+      var progress = node('progress', '', details);
       progress.setAttribute('aria-label', 'Download progress');
       progress.max = 100;
       if (percent !== null) progress.value = percent;
     }
-    var controls = node('div', '', row);
+    var controls = node('div', '', details);
     controls.className = 'nativeDownloadActions';
     function action(label, command) {
       return node('button', label, controls).onclick = function() {
@@ -265,7 +303,7 @@ window.liteNativeDownloads = function(items) {
         el('nextEpisode').hidden = true;
         liteEnter({name:item.title,type:'movie'}, '');
         el('liteSources').hidden = true;
-        el('litePlayerStatus').textContent = 'Loading download…';
+        nativeLoadingArtwork(item,true);
         document.documentElement.classList.add('nativePlayback');
         nativeSend('play', {token:token, id:item.id});
       };
@@ -299,21 +337,13 @@ function nativeLoadingArtwork(media, inPlayer) {
   if (!nativeLoadingTitle) {
     nativeLoadingTitle = node('div', '', document.body);
     nativeLoadingTitle.id = 'nativeLoadingTitle';
-    nativeLoadingTitle.setAttribute('role', 'status');
+    nativeLoadingTitle.setAttribute('aria-label', 'Preparing playback');
     var cancel = node('button', 'Close', nativeLoadingTitle);
     cancel.className = 'nativeLoadingCancel';
     var poster = node('img', '', nativeLoadingTitle);
     poster.alt = '';
     poster.className = 'nativeLoadingPoster';
-    var heading = node('div', '', nativeLoadingTitle);
-    var logo = node('img', '', heading);
-    logo.alt = '';
-    logo.className = 'nativeLoadingLogo';
-    node('strong', '', heading);
-    node('span', 'Loading video…', heading);
     poster.onerror = function() { poster.hidden = true; };
-    logo.onerror = function() { logo.hidden = true; heading.querySelector('strong').hidden = false; };
-    logo.onload = function() { logo.hidden = false; heading.querySelector('strong').hidden = true; };
   }
   var target = inPlayer ? el('videoWrap') : document.body;
   if (nativeLoadingTitle.parentNode !== target) target.appendChild(nativeLoadingTitle);
@@ -326,24 +356,21 @@ function nativeLoadingArtwork(media, inPlayer) {
     hideNativeLoadingArtwork();
     show(lastBrowse);
   };
-  var title = nativeLoadingTitle.querySelector('strong');
-  title.textContent = media.name || media.id || 'Loading title';
+  document.documentElement.classList.add('nativePreparing');
+  var poster = nativeLoadingTitle.querySelector('img');
   var imdb = /^tt\d+$/.test(media.id || '') ? media.id : '';
-  function setImage(selector, supplied, fallback) {
-    var image = nativeLoadingTitle.querySelector(selector);
-    var url = /^https:\/\//i.test(supplied || '') ? supplied : fallback;
-    if (image.getAttribute('src') === url) return;
-    image.hidden = selector === '.nativeLoadingLogo' || !url;
-    if (selector === '.nativeLoadingLogo') title.hidden = false;
-    if (url) image.src = url;
-    else image.removeAttribute('src');
+  var url = media.artwork || (/^https:\/\//i.test(media.poster || '') ? media.poster :
+    imdb && 'https://images.metahub.space/poster/medium/' + imdb + '/img');
+  if (poster.getAttribute('src') !== url) {
+    poster.hidden = !url;
+    if (url) poster.src = url;
+    else poster.removeAttribute('src');
   }
-  setImage('.nativeLoadingPoster', media.poster, imdb && 'https://images.metahub.space/poster/medium/' + imdb + '/img');
-  setImage('.nativeLoadingLogo', media.logo, imdb && 'https://images.metahub.space/logo/medium/' + imdb + '/img');
 }
 
 function hideNativeLoadingArtwork() {
   if (nativeLoadingTitle) nativeLoadingTitle.hidden = true;
+  document.documentElement.classList.remove('nativePreparing');
 }
 
 function nativeDownloadSize(stream) {
@@ -415,10 +442,17 @@ function nativeDownloadTitle(m, meta, getEpisodes, trigger) {
   closeButton.focus();
 
   function enqueue(episode, source) {
-    nativeSend('add', {url:source.url, format:source.info.format,
-      title:(meta.name || m.name || m.id) + (episode.label ? ' · ' + episode.label : ''),
-      item:m.id, video:episode.id, mediaType:m.type || type, poster:meta.poster || m.poster || '',
-      provider:source.provider, owner:nativeOwner});
+    var video = (meta.videos || []).filter(function(item) { return item.id === episode.id; })[0];
+    var payload = nativeDownloadMetadata(m,meta,video);
+    payload.url = source.url;
+    payload.format = source.info.format;
+    payload.title = payload.name + (episode.label ? ' · ' + episode.label : '');
+    payload.item = m.id;
+    payload.video = episode.id;
+    payload.mediaType = m.type || type;
+    payload.provider = source.provider;
+    payload.owner = nativeOwner;
+    nativeSend('add',payload);
   }
 
   function chooseOne(episode) {
