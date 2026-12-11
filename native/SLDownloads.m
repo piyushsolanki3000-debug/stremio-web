@@ -32,6 +32,7 @@
             }
         }
         _session = [NSURLSession sessionWithConfiguration:NSURLSessionConfiguration.defaultSessionConfiguration delegate:self delegateQueue:NSOperationQueue.mainQueue];
+        [self startQueued];
     }
     return self;
 }
@@ -94,7 +95,21 @@
     item[@"bytes"] = @0;
     item[@"total"] = @0;
     [self.items insertObject:item atIndex:0];
-    [self start:item];
+    [self enqueue:item];
+}
+
+- (void)enqueue:(NSMutableDictionary *)item {
+    item[@"state"] = @"queued";
+    [item removeObjectForKey:@"error"];
+    [self commit];
+    [self startQueued];
+}
+
+- (void)startQueued {
+    for (NSMutableDictionary *item in self.items.reverseObjectEnumerator) {
+        if (self.tasks.count >= 2) break;
+        if ([item[@"state"] isEqual:@"queued"]) [self start:item];
+    }
 }
 
 - (void)start:(NSMutableDictionary *)item {
@@ -133,10 +148,11 @@
                     item[@"bytes"] = @0;
                 }
                 [self commit];
+                [self startQueued];
             });
         }];
     } else if ([action isEqual:@"resume"] && ([state isEqual:@"paused"] || [state isEqual:@"failed"])) {
-        [self start:item];
+        [self enqueue:item];
     } else if (([action isEqual:@"cancel"] && ![state isEqual:@"complete"]) ||
                ([action isEqual:@"delete"] && [state isEqual:@"complete"])) {
         [self.tasks removeObjectForKey:identifier];
@@ -145,6 +161,7 @@
         [NSFileManager.defaultManager removeItemAtURL:[self resumeURL:identifier] error:NULL];
         [self.items removeObjectIdenticalTo:item];
         [self commit];
+        [self startQueued];
     }
 }
 
@@ -200,6 +217,7 @@
     [self.tasks removeObjectForKey:identifier];
     [NSFileManager.defaultManager removeItemAtURL:[self resumeURL:identifier] error:NULL];
     [self commit];
+    [self startQueued];
 }
 
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error {
@@ -214,5 +232,6 @@
     item[@"state"] = @"failed";
     item[@"error"] = @"Download interrupted";
     [self commit];
+    [self startQueued];
 }
 @end

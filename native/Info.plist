@@ -5,9 +5,13 @@
 <key>CFBundleExecutable</key><string>StremioLite</string>
 <key>CFBundleName</key><string>Stremio Lite</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>5</string>
+<key>CFBundleVersion</key><string>6</string>
 <key>CFBundleShortVersionString</key><string>0.3</string>
 <key>MinimumOSVersion</key><string>12.0</string>
+<key>CFBundleIcons~ipad</key><dict><key>CFBundlePrimaryIcon</key><dict>
+<key>CFBundleIconFiles</key><array><string>AppIcon76</string><string>AppIcon83.5</string></array>
+<key>UIPrerenderedIcon</key><true/>
+</dict></dict>
 <key>UIDeviceFamily</key><array><integer>2</integer></array>
 <key>UILaunchStoryboardName</key><string>LaunchScreen</string>
 <key>UISupportedInterfaceOrientations~ipad</key><array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationPortraitUpsideDown</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>

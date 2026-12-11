@@ -7,6 +7,9 @@ mkdir -p "$APP"
 python3 native/bundle-lite.py "$APP/Lite/index.html"
 cp native/Info.plist native/account-bridge.js native/StremIOS-LICENSE.txt Resources/ThirdPartyNotices.txt "$APP/"
 cp LICENSE.md "$APP/Stremio-Web-LICENSE.md"
+sips -z 76 76 native/AppIcon.png --out "$APP/AppIcon76.png"
+sips -z 152 152 native/AppIcon.png --out "$APP/AppIcon76@2x.png"
+sips -z 167 167 native/AppIcon.png --out "$APP/AppIcon83.5@2x.png"
 xcrun --sdk iphoneos ibtool --minimum-deployment-target 12.0 --target-device ipad \
   --compile "$APP/LaunchScreen.storyboardc" native/LaunchScreen.storyboard
 xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=12.0 \

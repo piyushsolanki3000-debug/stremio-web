@@ -147,6 +147,7 @@ window.liteNativePlayback = function(token, event, time, duration) {
   state.duration = duration;
   if (event === 'ready') {
     state.phase = 'ready';
+    hideNativeLoadingArtwork();
     rec.awaitResume = false;
     el('resumeTap').hidden = true;
     el('videoWrap').classList.remove('resumeLoading');
@@ -162,6 +163,7 @@ window.liteNativePlayback = function(token, event, time, duration) {
       show('nativeDownloads');
       el('nativeDownloadStatus').textContent = 'This download could not play.';
     } else if (!rec.automatic) {
+      hideNativeLoadingArtwork();
       el('litePlayerStatus').textContent = 'Playback failed. Choose another source.';
       liteShowSources();
     }
@@ -231,7 +233,7 @@ window.liteNativeDownloads = function(items) {
   items.forEach(function(item) {
     var row = node('article', '', root);
     node('strong', item.title, row);
-    var labels = {downloading:'Downloading', pausing:'Pausing', paused:'Paused',
+    var labels = {queued:'Queued', downloading:'Downloading', pausing:'Pausing', paused:'Paused',
       failed:'Download failed', complete:'Ready offline'};
     var percent = item.total > 0 ? Math.min(100, Math.floor(100 * item.bytes / item.total)) : null;
     var amount = item.state === 'complete' ? '' :
@@ -290,3 +292,181 @@ el('nativeMkv').onchange = function() {
 };
 el('nativeDownloadsNav').onclick = el('nativeOfflineNav').onclick = openNativeDownloads;
 el('nativeDownloadBack').onclick = function() { show(auth ? 'homePanel' : 'signInPanel'); };
+
+var nativeLoadingTitle;
+
+function nativeLoadingArtwork(media, inPlayer) {
+  if (!nativeLoadingTitle) {
+    nativeLoadingTitle = node('div', '', document.body);
+    nativeLoadingTitle.id = 'nativeLoadingTitle';
+    nativeLoadingTitle.setAttribute('role', 'status');
+    var cancel = node('button', 'Close', nativeLoadingTitle);
+    cancel.className = 'nativeLoadingCancel';
+    var poster = node('img', '', nativeLoadingTitle);
+    poster.alt = '';
+    poster.className = 'nativeLoadingPoster';
+    var heading = node('div', '', nativeLoadingTitle);
+    var logo = node('img', '', heading);
+    logo.alt = '';
+    logo.className = 'nativeLoadingLogo';
+    node('strong', '', heading);
+    node('span', 'Loading video…', heading);
+    poster.onerror = function() { poster.hidden = true; };
+    logo.onerror = function() { logo.hidden = true; heading.querySelector('strong').hidden = false; };
+    logo.onload = function() { logo.hidden = false; heading.querySelector('strong').hidden = true; };
+  }
+  var target = inPlayer ? el('videoWrap') : document.body;
+  if (nativeLoadingTitle.parentNode !== target) target.appendChild(nativeLoadingTitle);
+  nativeLoadingTitle.classList.toggle('inPlayer', inPlayer);
+  nativeLoadingTitle.hidden = false;
+  var cancel = nativeLoadingTitle.querySelector('button');
+  cancel.hidden = inPlayer;
+  cancel.onclick = function() {
+    media.quickResume = false;
+    hideNativeLoadingArtwork();
+    show(lastBrowse);
+  };
+  var title = nativeLoadingTitle.querySelector('strong');
+  title.textContent = media.name || media.id || 'Loading title';
+  var imdb = /^tt\d+$/.test(media.id || '') ? media.id : '';
+  function setImage(selector, supplied, fallback) {
+    var image = nativeLoadingTitle.querySelector(selector);
+    var url = /^https:\/\//i.test(supplied || '') ? supplied : fallback;
+    if (image.getAttribute('src') === url) return;
+    image.hidden = selector === '.nativeLoadingLogo' || !url;
+    if (selector === '.nativeLoadingLogo') title.hidden = false;
+    if (url) image.src = url;
+    else image.removeAttribute('src');
+  }
+  setImage('.nativeLoadingPoster', media.poster, imdb && 'https://images.metahub.space/poster/medium/' + imdb + '/img');
+  setImage('.nativeLoadingLogo', media.logo, imdb && 'https://images.metahub.space/logo/medium/' + imdb + '/img');
+}
+
+function hideNativeLoadingArtwork() {
+  if (nativeLoadingTitle) nativeLoadingTitle.hidden = true;
+}
+
+function nativeDownloadSources(m, video, done) {
+  var mediaType = m.type || type;
+  var providers = addons.filter(function(a) { return supports(a, 'stream', mediaType, video); });
+  var remaining = providers.length;
+  var sources = [];
+  var seen = Object.create(null);
+  if (!remaining) { done(sources); return; }
+  providers.forEach(function(a) {
+    request(resourceUrl(a,'stream',mediaType,video), function(err, result) {
+      if (!err && result && Array.isArray(result.streams)) result.streams.forEach(function(st, index) {
+        if (!st || !/^https:\/\//i.test(st.url || '')) return;
+        var info = nativeSource(st), problem = ipadCompatibility(st);
+        if (info.format !== 'mp4' && info.format !== 'mkv') return;
+        if (problem && (el('compat').checked || problem === 'MKV support is off')) return;
+        if (seen[st.url]) return;
+        seen[st.url] = true;
+        sources.push({url:st.url, info:info, provider:a.name || 'Streaming source',
+          score:nativeSourceRank(st,info,a.name || 'Streaming source',index),
+          size:([st.name,st.title,st.description].join(' ').match(/\b\d+(?:\.\d+)?\s*(?:GB|MB)\b/i) || [])[0]});
+      });
+      if (!--remaining) {
+        sources.sort(function(a,b) { return b.score-a.score; });
+        done(sources);
+      }
+    });
+  });
+}
+
+function nativeDownloadTitle(m, meta, getEpisodes) {
+  var dialog = node('div', '', document.body);
+  dialog.className = 'nativeDownloadDialog';
+  dialog.setAttribute('role', 'dialog');
+  dialog.setAttribute('aria-modal', 'true');
+  dialog.setAttribute('aria-label', 'Download');
+  var panel = node('div', '', dialog);
+  var closeButton = node('button', 'Close', panel);
+  var contents = node('div', '', panel);
+  var alive = true;
+  function close() {
+    alive = false;
+    dialog.parentNode.removeChild(dialog);
+  }
+  closeButton.onclick = close;
+  dialog.onkeydown = function(e) { if (e.key === 'Escape') close(); };
+  closeButton.focus();
+
+  function enqueue(episode, source) {
+    nativeSend('add', {url:source.url, format:source.info.format,
+      title:(meta.name || m.name || m.id) + (episode.label ? ' · ' + episode.label : ''),
+      item:m.id, video:episode.id, mediaType:m.type || type, poster:meta.poster || m.poster || '',
+      provider:source.provider, owner:nativeOwner});
+  }
+
+  function chooseOne(episode) {
+    contents.textContent = '';
+    node('h2', episode.label || 'Select download source', contents);
+    var status = node('p', 'Finding downloadable sources…', contents);
+    nativeDownloadSources(m, episode.id, function(sources) {
+      if (!alive) return;
+      status.textContent = sources.length ? '' : 'No downloadable MP4 or MKV sources found.';
+      sources.forEach(function(source) {
+        var label = [source.info.height ? source.info.height + 'p' : '', source.info.format.toUpperCase(),
+          source.size,source.provider].filter(Boolean).join(' · ');
+        node('button',label,contents).onclick = function() {
+          enqueue(episode,source);
+          close();
+          openNativeDownloads();
+        };
+      });
+    });
+  }
+
+  if (!getEpisodes) {
+    chooseOne({id:m.id});
+    return;
+  }
+
+  var episodes = getEpisodes();
+  node('h2', 'Download episodes', contents);
+  var current = node('button', episodes.current ? 'Current episode · ' + episodes.current.label : 'Current episode unavailable', contents);
+  current.disabled = !episodes.current;
+  current.onclick = function() { chooseOne(episodes.current); };
+
+  var unwatched = episodes.unwatched;
+  var season = node('button', 'Download all unwatched in this season (' + unwatched.length + ')', contents);
+  season.disabled = !unwatched.length;
+  if (episodes.historyError) node('p','Watched history is unavailable. You can download the current episode.',contents);
+  season.onclick = function() {
+    contents.textContent = '';
+    var status = node('p','Finding the best compatible source for each episode…',contents);
+    var choices = [], missing = [], index = 0;
+    function next() {
+      if (!alive) return;
+      if (index === unwatched.length) {
+        status.textContent = choices.length + ' episode(s) ready to queue.';
+        if (missing.length) node('p','No compatible download for: ' + missing.join(', '),contents);
+        if (!choices.length) return;
+        node('button','Queue ' + choices.length + ' download(s)',contents).onclick = function() {
+          choices.forEach(function(choice) { enqueue(choice.episode,choice.source); });
+          close();
+          openNativeDownloads();
+        };
+        return;
+      }
+      var episode = unwatched[index++];
+      status.textContent = 'Checking episode ' + index + ' of ' + unwatched.length + '…';
+      nativeDownloadSources(m,episode.id,function(sources) {
+        if (sources.length) choices.push({episode:episode,source:sources[0]});
+        else missing.push(episode.label);
+        next();
+      });
+    }
+    next();
+  };
+}
+
+function nativeDownloadAction(actions, m, meta, getEpisodes) {
+  if (!actions || actions.querySelector('.heroDownload')) return;
+  var button = node('button','Download',actions);
+  button.className = 'heroSecondary heroDownload';
+  var trailer = actions.querySelector('.heroTrailer');
+  if (trailer) actions.insertBefore(button,trailer);
+  button.onclick = function() { nativeDownloadTitle(m,meta,getEpisodes); };
+}
