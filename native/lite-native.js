@@ -193,7 +193,12 @@ window.liteNativePlayback = function(token, event, time, duration) {
   }
   function done() {
     if (playingRecord !== rec) return;
-    if (rec.offline) { show('nativeDownloads'); return; }
+    if (rec.offline) {
+      if (event === 'ended' && rec.nextDownloaded && (rec.skipToNext || el('autoNext').checked))
+        playNativeDownload(rec.nextDownloaded);
+      else show('nativeDownloads');
+      return;
+    }
     if (event === 'ended' && el('autoNext').checked && nextVideos[rec.video])
       el('nextEpisode').click();
     else if (event === 'ended' && rec.titleMeta) litePostPlay(rec);
@@ -230,35 +235,74 @@ function nativeDownloadMetadata(m, meta, episode) {
 }
 
 var nativeMetadataRequests = Object.create(null);
+var nativeDownloadItems = [];
+var nativeDownloadGroup = '';
+
+function nativeDownloadKey(item) {
+  return item.mediaType === 'series' && item.item ? 'series:' + item.item : 'file:' + item.id;
+}
+
+function nativeDownloadName(item) {
+  return item.name || (item.mediaType === 'series' ? item.title.split(' · ')[0] : item.title);
+}
+
+function nativeEpisodeNumbers(item) {
+  var match = /:(\d+):(\d+)$/.exec(item.video || '') || /\bS(\d+)\s+E(\d+)\b/i.exec(item.title || '');
+  return match ? [Number(match[1]),Number(match[2])] : [Infinity,Infinity];
+}
+
+function nativeDownloadArtwork(item, parent) {
+  if (item.artwork) {
+    var image = node('img','',parent);
+    image.alt = nativeDownloadName(item);
+    image.src = item.artwork;
+  } else node('span',nativeDownloadName(item),parent).className='nativeDownloadPlaceholder';
+}
+
+function nativeNextDownloaded(item) {
+  if (item.mediaType !== 'series' || !item.item) return null;
+  var numbers = nativeEpisodeNumbers(item);
+  if (!isFinite(numbers[0])) return null;
+  return nativeDownloadItems.filter(function(candidate) {
+    if (candidate.item !== item.item || candidate.state !== 'complete' ||
+        (candidate.format === 'mkv' && !el('nativeMkv').checked)) return false;
+    var next = nativeEpisodeNumbers(candidate);
+    return next[0] === numbers[0] && next[1] === numbers[1]+1;
+  })[0] || null;
+}
+
+function playNativeDownload(item) {
+  saveLocal();
+  el('nativeDownloadStatus').textContent = '';
+  var token = String(++nativeToken);
+  playingRecord = {offline:true, started:Date.now(), awaitResume:true,
+    segments:litePlaybackSegments(item.segments), nextDownloaded:nativeNextDownloaded(item),
+    finishOffline:function(){nativeControl('finish');},
+    native:{token:token, phase:'loading', time:0, duration:0, paused:false}};
+  show('player');
+  el('nextEpisode').hidden = true;
+  liteEnter({name:item.title,type:'movie'}, '');
+  el('liteSources').hidden = true;
+  liteShowLoadingArt(item);
+  document.documentElement.classList.add('nativePlayback');
+  nativeSend('play', {token:token, id:item.id});
+}
+
 function openNativeDownloads() {
   nativeMetadataRequests = Object.create(null);
+  nativeDownloadGroup = '';
   show('nativeDownloads');
   nativeSend('list');
 }
 
 window.liteNativeDownloads = function(items) {
-  var root = el('nativeDownloadRows');
-  root.textContent = '';
-  if (!items.length) {
-    node('p', 'No downloads yet.', root);
-    return;
-  }
-  items.forEach(function(item) {
-    var row = node('article', '', root);
-    var artwork = node('div', '', row);
-    artwork.className = 'nativeDownloadPoster';
-    if (item.artwork) {
-      var cover = node('img', '', artwork);
-      cover.alt = '';
-      cover.src = item.artwork;
-    } else node('span', item.name || item.title, artwork);
-    var details = node('div', '', row);
-    details.className = 'nativeDownloadDetails';
-    node('strong', item.title, details);
-    var caption = [item.mediaType === 'series' ? 'Episode' : 'Movie',item.year,item.genres,
-      item.format && item.format.toUpperCase()].filter(Boolean).join(' · ');
-    node('p',caption,details).className = 'nativeDownloadMeta';
-    if (item.description) node('p',item.description,details).className = 'nativeDownloadSynopsis';
+  nativeDownloadItems = items;
+  renderNativeDownloads();
+};
+
+function renderNativeDownloads() {
+  var items = nativeDownloadItems;
+  if (!el('nativeDownloads').hidden) items.forEach(function(item) {
     if (!item.name && item.item && !el('nativeDownloads').hidden && !nativeMetadataRequests[item.id]) {
       nativeMetadataRequests[item.id] = true;
       var media = {id:item.item,type:item.mediaType, name:item.title};
@@ -271,6 +315,55 @@ window.liteNativeDownloads = function(items) {
         nativeSend('metadata',update);
       });
     }
+  });
+  var groups = Object.create(null);
+  items.forEach(function(item) {
+    var key = nativeDownloadKey(item);
+    if (!groups[key]) groups[key] = [];
+    groups[key].push(item);
+  });
+  var selected = groups[nativeDownloadGroup];
+  if (!selected) nativeDownloadGroup = '';
+  el('nativeDownloadHeading').textContent = selected ? nativeDownloadName(selected[0]) : 'Downloads';
+  var root = el('nativeDownloadRows');
+  root.textContent = '';
+  if (!items.length) {
+    node('p', 'No downloads yet.', root);
+    return;
+  }
+  if (!selected) {
+    var grid=node('div','',root);
+    grid.className='nativeDownloadGrid';
+    Object.keys(groups).forEach(function(key) {
+      var group=groups[key];
+      var first=group.filter(function(item){return item.artwork})[0]||group[0];
+      var tile=node('button','',grid);
+      tile.className='tile nativeDownloadTile';
+      nativeDownloadArtwork(first,tile);
+      node('strong',nativeDownloadName(first),tile);
+      if (first.mediaType==='series') {
+        var ready=group.filter(function(item){return item.state==='complete'}).length;
+        node('small',ready+' downloaded'+(ready<group.length?' · '+(group.length-ready)+' pending':''),tile);
+      } else node('small',first.state==='complete'?'Ready offline':'View download',tile);
+      tile.onclick=function(){nativeDownloadGroup=key;renderNativeDownloads();window.scrollTo(0,0)};
+    });
+    return;
+  }
+  selected.slice().sort(function(a,b) {
+    var x=nativeEpisodeNumbers(a), y=nativeEpisodeNumbers(b);
+    return x[0]-y[0] || x[1]-y[1];
+  }).forEach(function(item) {
+    var row = node('article', '', root);
+    var artwork = node('div', '', row);
+    artwork.className = 'nativeDownloadPoster';
+    nativeDownloadArtwork(item,artwork);
+    var details = node('div', '', row);
+    details.className = 'nativeDownloadDetails';
+    node('strong', item.title, details);
+    var caption = [item.mediaType === 'series' ? 'Episode' : 'Movie',item.year,item.genres,
+      item.format && item.format.toUpperCase()].filter(Boolean).join(' · ');
+    node('p',caption,details).className = 'nativeDownloadMeta';
+    if (item.description) node('p',item.description,details).className = 'nativeDownloadSynopsis';
     var labels = {queued:'Queued', downloading:'Downloading', pausing:'Pausing', paused:'Paused',
       failed:'Download failed', complete:'Ready offline'};
     var percent = item.total > 0 ? Math.min(100, Math.floor(100 * item.bytes / item.total)) : null;
@@ -293,20 +386,7 @@ window.liteNativeDownloads = function(items) {
     if (item.state === 'complete') {
       var play = node('button', 'Play offline', controls);
       play.disabled = item.format === 'mkv' && !el('nativeMkv').checked;
-      play.onclick = function() {
-        saveLocal();
-        el('nativeDownloadStatus').textContent = '';
-        var token = String(++nativeToken);
-        playingRecord = {offline:true, started:Date.now(), awaitResume:true,
-          native:{token:token, phase:'loading', time:0, duration:0, paused:false}};
-        show('player');
-        el('nextEpisode').hidden = true;
-        liteEnter({name:item.title,type:'movie'}, '');
-        el('liteSources').hidden = true;
-        liteShowLoadingArt(item);
-        document.documentElement.classList.add('nativePlayback');
-        nativeSend('play', {token:token, id:item.id});
-      };
+      play.onclick = function() { playNativeDownload(item); };
       if (play.disabled) {
         node('button', 'Enable MKV support', controls).onclick = function() {
           el('nativeMkv').checked = true;
@@ -320,7 +400,7 @@ window.liteNativeDownloads = function(items) {
       action('Cancel', 'cancel');
     }
   });
-};
+}
 
 el('nativeMkv').checked = localStorage.getItem('liteNativeMkv') !== 'off';
 el('nativeMkv').onchange = function() {
@@ -329,7 +409,13 @@ el('nativeMkv').onchange = function() {
   nativeSend('list');
 };
 el('nativeDownloadsNav').onclick = el('nativeOfflineNav').onclick = openNativeDownloads;
-el('nativeDownloadBack').onclick = function() { show(auth ? 'homePanel' : 'signInPanel'); };
+el('nativeDownloadBack').onclick = function() {
+  if (nativeDownloadGroup) {
+    nativeDownloadGroup = '';
+    renderNativeDownloads();
+    window.scrollTo(0,0);
+  } else show(auth ? 'homePanel' : 'signInPanel');
+};
 
 function nativeDownloadSize(stream) {
   var hints = stream.behaviorHints || {};
@@ -367,7 +453,7 @@ function nativeDownloadSources(m, video, done) {
         seen[st.url] = true;
         sources.push({url:st.url, info:info, provider:a.name || 'Streaming source',
           score:nativeSourceRank(st,info,a.name || 'Streaming source',index),
-          size:nativeDownloadSize(st)});
+          size:nativeDownloadSize(st),segments:liteRawPlaybackSegments(st,null,null)});
       });
       if (!--remaining) {
         sources.sort(function(a,b) { return b.score-a.score; });
@@ -409,6 +495,7 @@ function nativeDownloadTitle(m, meta, getEpisodes, trigger) {
     payload.video = episode.id;
     payload.mediaType = m.type || type;
     payload.provider = source.provider;
+    payload.segments = JSON.stringify(liteRawPlaybackSegments(null,video,null) || source.segments || {});
     payload.owner = nativeOwner;
     nativeSend('add',payload);
   }

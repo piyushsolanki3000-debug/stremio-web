@@ -8,6 +8,7 @@
                     report:(void (^)(NSString *event, double time, double duration))report;
 - (void)start;
 - (void)close;
+- (void)finish:(NSString *)event;
 - (void)setPlaybackPaused:(BOOL)paused;
 - (void)seekTo:(double)time;
 @end

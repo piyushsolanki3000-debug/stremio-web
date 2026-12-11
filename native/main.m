@@ -77,7 +77,8 @@ static NSURL *HTTPSURL(id value) {
              @"mediaType": String(payload[@"mediaType"]), @"poster": String(payload[@"poster"]),
              @"provider": String(payload[@"provider"]), @"owner": String(payload[@"owner"]),
              @"name": String(payload[@"name"]), @"year": String(payload[@"year"]),
-             @"genres": String(payload[@"genres"]), @"description": String(payload[@"description"])};
+             @"genres": String(payload[@"genres"]), @"description": String(payload[@"description"]),
+             @"segments": String(payload[@"segments"])};
 }
 
 - (void)play:(NSDictionary *)payload {
@@ -151,6 +152,7 @@ static NSURL *HTTPSURL(id value) {
         if (![self.playerToken isEqual:String(body[@"token"])]) return;
         NSString *command = String(body[@"command"]);
         if ([command isEqual:@"close"]) [self.player close];
+        else if ([command isEqual:@"finish"]) [self.player finish:@"ended"];
         else if ([command isEqual:@"pause"]) [self.player setPlaybackPaused:YES];
         else if ([command isEqual:@"resume"]) [self.player setPlaybackPaused:NO];
         else if ([command isEqual:@"seek"]) [self.player seekTo:Number(body[@"time"])];

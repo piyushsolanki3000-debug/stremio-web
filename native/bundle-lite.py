@@ -24,7 +24,7 @@ replace('</nav><section id="signInPanel"',
         '<button id="nativeDownloadsNav" aria-label="Downloads"><svg viewBox="0 0 24 24" fill="none" '
         'stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 18v3h16v-3"/>'
         '</svg><span>Downloads</span></button></nav><section id="nativeDownloads" hidden>'
-        '<button id="nativeDownloadBack">Back</button><h2>Downloads</h2>'
+        '<button id="nativeDownloadBack">Back</button><h2 id="nativeDownloadHeading">Downloads</h2>'
         '<p id="nativeDownloadStatus" role="status"></p><div id="nativeDownloadRows"></div></section>'
         '<section id="signInPanel"')
 replace('<button id="login">Sign in</button>',
@@ -36,7 +36,7 @@ replace('> MP4 · 720p / 1080p</label>', '> Smart compatibility · up to 1080p</
 replace_span('<details><summary>Download manager', '</details><label>Preferred provider',
              '<details hidden><summary>Download manager</summary><div id="downloadList"></div>')
 version = plistlib.loads((root / 'native/Info.plist').read_bytes())['CFBundleShortVersionString']
-replace('Version 152 · Legacy iPad edition', f'Version {version} · Native iPad edition')
+replace('Version 153 · Legacy iPad edition', f'Version {version} · Native iPad edition')
 replace('</head>', '''<style>
 body.liteBoot:after { display:none !important; }
 body.liteBoot { overflow:auto !important; }
@@ -69,6 +69,13 @@ body.detailView #detail .heroActions.nativeThreeActions > button.heroDownload sv
 .nativeDownloadDialog .nativeDownloadSource { display:flex; justify-content:space-between; align-items:center; text-align:left; width:calc(100% - 8px); }
 .nativeDownloadDialog .nativeDownloadSize { flex:none; margin-left:12px; color:#ddd; font-variant-numeric:tabular-nums; }
 #nativeDownloads { max-width: 850px; margin: 16px auto; }
+#nativeDownloads .nativeDownloadGrid { display:flex; flex-wrap:wrap; align-items:flex-start; margin:0 -5px; }
+#nativeDownloads .nativeDownloadTile { display:block; flex:0 0 126px; width:126px; margin:5px 5px 10px; padding:0; border:0; background:transparent; text-align:left; }
+#nativeDownloads .nativeDownloadTile img,#nativeDownloads .nativeDownloadTile .liteArtFrame,#nativeDownloads .nativeDownloadTile .nativeDownloadPlaceholder { display:block; width:126px; height:189px; object-fit:contain; background:#191919; border-radius:10px; }
+#nativeDownloads .nativeDownloadTile strong,#nativeDownloads .nativeDownloadTile small { display:block; margin-top:4px; }
+#nativeDownloads .nativeDownloadTile small { color:#bbb; }
+#nativeDownloads .nativeDownloadPlaceholder { box-sizing:border-box; padding:12px; }
+@media(max-width:600px){#nativeDownloads .nativeDownloadTile { flex-basis:108px; width:108px; }#nativeDownloads .nativeDownloadTile img,#nativeDownloads .nativeDownloadTile .liteArtFrame,#nativeDownloads .nativeDownloadTile .nativeDownloadPlaceholder { width:108px; height:162px; }}
 #nativeDownloadRows article { display:flex; align-items:flex-start; padding: 14px 0; border-bottom: 1px solid #42404a; overflow-wrap:break-word; }
 .nativeDownloadPoster { position:relative; display:flex; align-items:center; justify-content:center; flex:0 0 104px; height:156px; margin-right:16px; border-radius:8px; overflow:hidden; background:#202020; text-align:center; }
 .nativeDownloadPoster img { position:absolute; width:100%; height:100%; object-fit:cover; }
@@ -161,8 +168,8 @@ replace_span("el('play').onclick=function(){var u=el('url').value.trim();",
   }
 }""")
 replace("playingRecord.target=resumeAt;playingRecord.awaitResume", "playingRecord.target=resumeAt;playingRecord.automatic=automatic;playingRecord.awaitResume")
-replace("function startLitePlayback(record, source, media) {\n  el('play').click();\n}",
-        "function startLitePlayback(record, source, media) { nativePlay(record,nativeSource(source),media.name||media.id); }")
+replace("function startLitePlayback(record, source, media) {\n  liteConfigurePlaybackSegments(record,source,media);\n  el('play').click();\n}",
+        "function startLitePlayback(record, source, media) { liteConfigurePlaybackSegments(record,source,media);nativePlay(record,nativeSource(source),media.name||media.id); }")
 replace("if(!bad&&/^(1080p|720p)$/i.test(quality)&&", "if(!bad&&")
 replace("quality:quality,score:(quality.toLowerCase()==='1080p'?1000:0)+Number(row.getAttribute('data-score'))",
         "quality:quality,format:info.format,score:Number(row.getAttribute('data-score'))")
@@ -185,6 +192,7 @@ download.onclick=function(){
   payload.video=id;
   payload.mediaType=m.type||type;
   payload.provider=a.name||'';
+  payload.segments=JSON.stringify(liteRawPlaybackSegments(st,episode,meta)||{});
   payload.owner=nativeOwner;
   nativeSend('add',payload);
   autoCancelled=true;
