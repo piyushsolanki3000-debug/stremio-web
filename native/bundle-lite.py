@@ -46,10 +46,10 @@ html.nativePlayback body.cleanPlayer #player,
 html.nativePlayback body.cleanPlayer #player #videoWrap.expanded { background:transparent !important; }
 html.nativePlayback #video { opacity:0; }
 html.nativePlayback #liteNativeFull { display:none !important; }
-#nativeLoadingTitle { position:fixed; inset:0; top:0; right:0; bottom:0; left:0; z-index:9997; background:#111; display:flex; align-items:center; justify-content:center; padding:68px 24px; pointer-events:none; }
-#nativeLoadingTitle .nativeLoadingCancel { pointer-events:auto; position:absolute; top:16px; right:16px; }
+#nativeLoadingTitle { position:fixed; top:0; right:0; bottom:0; left:0; z-index:9997; background:#000; pointer-events:none; }
+#nativeLoadingTitle .nativeLoadingCancel { pointer-events:auto; position:absolute; z-index:1; top:16px; right:16px; }
 #nativeLoadingTitle.inPlayer { position:absolute; z-index:2; }
-#nativeLoadingTitle .nativeLoadingPoster { width:28%; max-width:220px; max-height:100%; object-fit:contain; border-radius:8px; }
+#nativeLoadingTitle .nativeLoadingBackdrop { display:block; width:100%; height:100%; object-fit:cover; object-position:center; }
 html.nativePreparing #litePlayerStatus { visibility:hidden!important; }
 body.detailView #detail .heroActions.nativeThreeActions > button.heroResume,
 body.detailView #detail .heroActions.nativeThreeActions > button.heroTrailer,
@@ -104,12 +104,13 @@ replace_span('function ipadCompatibility(st)', 'function displayTitle',
 replace("show(stay?'settings':'homePanel');el('library').click()", "if(el('nativeDownloads').hidden)show(stay?'settings':'homePanel');el('library').click()")
 replace("auth=null;liteBootDone();show('signInPanel');account('Your session expired.",
         "auth=null;nativeOwner='';liteBootDone();if(el('nativeDownloads').hidden)show('signInPanel');account('Your session expired.")
-replace("name:m.name,resumeVideo:m.state.video_id,quickResume:true", "name:m.name,poster:m.poster,logo:m.logo,resumeVideo:m.state.video_id,quickResume:true")
+replace("name:m.name,resumeVideo:m.state.video_id,quickResume:true", "name:m.name,poster:m.poster,loadingBackdrop:im.naturalWidth>im.naturalHeight?im.src:'',resumeVideo:m.state.video_id,quickResume:true")
 replace("resumeAt=0;show('detail');var d=el('detail');", "resumeAt=0;show('detail');if(m.quickResume&&el('smartAuto').checked)nativeLoadingArtwork(m,false);var d=el('detail');")
 replace("function show(id){closeCwPopup();", "function show(id){if(id!=='player')hideNativeLoadingArtwork();closeCwPopup();")
 replace("liteEnter(m,episodeNames[id]||'');el('litePlayerStatus').textContent='Finding playable sources…';",
         "liteEnter(m,episodeNames[id]||'');if(!manual&&el('smartAuto').checked)nativeLoadingArtwork(m,true);el('litePlayerStatus').textContent='Finding playable sources…';")
-replace("var meta=r.meta||{};preview.textContent='';", "var meta=r.meta||{};m.poster=meta.poster||m.poster;m.downloadMeta=meta;preview.textContent='';")
+replace("var meta=r.meta||{};preview.textContent='';", "var meta=r.meta||{};m.poster=meta.poster||m.poster;m.background=meta.background||m.background;m.downloadMeta=meta;preview.textContent='';")
+replace("art.src=candidate.src;art.hidden=false", "art.src=candidate.src;art.hidden=false;m.loadingBackdrop=candidate.src")
 replace("if(e){node('p','Full metadata unavailable;", "if(e){hideNativeLoadingArtwork();node('p','Full metadata unavailable;")
 replace("fallback.onclick=function(){streams(m.resumeVideo)}}return", "fallback.onclick=function(){streams(m.resumeVideo)};if(m.quickResume&&el('smartAuto').checked)fallback.click()}return")
 replace("el('litePlayerStatus').textContent='Choose a source';liteShowSources()", "hideNativeLoadingArtwork();el('litePlayerStatus').textContent='Choose a source';liteShowSources()")

@@ -342,8 +342,7 @@ function nativeLoadingArtwork(media, inPlayer) {
     cancel.className = 'nativeLoadingCancel';
     var poster = node('img', '', nativeLoadingTitle);
     poster.alt = '';
-    poster.className = 'nativeLoadingPoster';
-    poster.onerror = function() { poster.hidden = true; };
+    poster.className = 'nativeLoadingBackdrop';
   }
   var target = inPlayer ? el('videoWrap') : document.body;
   if (nativeLoadingTitle.parentNode !== target) target.appendChild(nativeLoadingTitle);
@@ -357,15 +356,27 @@ function nativeLoadingArtwork(media, inPlayer) {
     show(lastBrowse);
   };
   document.documentElement.classList.add('nativePreparing');
-  var poster = nativeLoadingTitle.querySelector('img');
+  var image = nativeLoadingTitle.querySelector('img');
   var imdb = /^tt\d+$/.test(media.id || '') ? media.id : '';
-  var url = media.artwork || (/^https:\/\//i.test(media.poster || '') ? media.poster :
-    imdb && 'https://images.metahub.space/poster/medium/' + imdb + '/img');
-  if (poster.getAttribute('src') !== url) {
-    poster.hidden = !url;
-    if (url) poster.src = url;
-    else poster.removeAttribute('src');
+  var backdrop = imdb && 'https://images.metahub.space/background/medium/' + imdb + '/img';
+  var poster = imdb && 'https://images.metahub.space/poster/medium/' + imdb + '/img';
+  var candidates = [media.loadingBackdrop, media.background, backdrop, media.artwork, media.poster, poster]
+    .filter(function(url,index,all) {
+      return typeof url === 'string' && all.indexOf(url) === index &&
+        (/^https:\/\//i.test(url) || /^data:image\/jpeg;base64,/.test(url));
+    });
+  var key = JSON.stringify(candidates);
+  if (image.getAttribute('data-sources') === key && !image.hidden) return;
+  image.setAttribute('data-sources',key);
+  var index = 0;
+  function next() {
+    image.hidden = true;
+    if (index < candidates.length) image.src = candidates[index++];
+    else image.removeAttribute('src');
   }
+  image.onload = function() { image.hidden = false; };
+  image.onerror = next;
+  next();
 }
 
 function hideNativeLoadingArtwork() {
