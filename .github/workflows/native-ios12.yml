@@ -25,3 +25,13 @@ jobs:
           name: StremioLite-V0.3-iOS12
           path: StremioLite-V0.3.ipa
           if-no-files-found: error
+      - name: Download the uploaded IPA
+        uses: actions/download-artifact@v4
+        with:
+          name: StremioLite-V0.3-iOS12
+          path: downloaded-ipa
+      - name: Verify the downloaded IPA
+        run: |
+          cmp StremioLite-V0.3.ipa downloaded-ipa/StremioLite-V0.3.ipa
+          unzip -tq downloaded-ipa/StremioLite-V0.3.ipa
+          shasum -a 256 downloaded-ipa/StremioLite-V0.3.ipa
