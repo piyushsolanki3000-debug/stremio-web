@@ -99,8 +99,6 @@ if html.count(pattern) != 2:
 html = html.replace(pattern + '||"Other"', "(info.height?info.height+'p':'Other')")
 html = html.replace(pattern + "||'Source'", "(info.height?info.height+'p':'Source')")
 replace("'MP4 · HD · codecs unverified'", "(info.format?info.format.toUpperCase()+' · ':'')+'Codec unverified'")
-replace('function startSource(automatic){loadSubtitleSources(m.type||type,id,st);',
-        "function startSource(automatic){if(info.format==='mkv'&&!el('nativeMkv').checked)return;")
 replace_span("el('play').onclick=function(){var u=el('url').value.trim();",
              ";el('copy').onclick", r"""el('play').onclick=function(){
   var url=el('url').value.trim();
