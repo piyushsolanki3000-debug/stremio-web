@@ -36,6 +36,8 @@ replace_span('<details><summary>Download manager', '</details><label>Preferred p
              '<details hidden><summary>Download manager</summary><div id="downloadList"></div>')
 replace('Version 145 · Legacy iPad edition', 'Version 0.3 · Native iPad edition')
 replace('</head>', '''<style>
+body.liteBoot:after { display:none !important; }
+body.liteBoot { overflow:auto !important; }
 body > nav #homeSearchToggle { min-height: 56px !important; }
 #nativeDownloads { max-width: 850px; margin: 16px auto; }
 #nativeDownloadRows article { padding: 14px 0; border-bottom: 1px solid #42404a; overflow-wrap:break-word; }
@@ -55,6 +57,8 @@ replace("session++;auth=null;addons=[];libraryItems=[]", "session++;auth=null;na
 replace_span('function ipadCompatibility(st)', 'function displayTitle',
              (root / "native/lite-native.js").read_text(encoding="utf-8"))
 replace("show(stay?'settings':'homePanel');el('library').click()", "if(el('nativeDownloads').hidden)show(stay?'settings':'homePanel');el('library').click()")
+replace("auth=null;liteBootDone();show('signInPanel');account('Your session expired.",
+        "auth=null;nativeOwner='';liteBootDone();if(el('nativeDownloads').hidden)show('signInPanel');account('Your session expired.")
 replace("function applePreferred(){return el('applePreference').checked}", "function applePreferred(){return true}")
 replace("node('h3',episodeNames[id]||'Available streams',batch);",
         "node('h3',episodeNames[id]||'Available streams',batch);node('p','',batch).id='nativeSourceStatus';")

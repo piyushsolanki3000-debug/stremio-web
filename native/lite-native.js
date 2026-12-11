@@ -77,10 +77,10 @@ window.liteNativePlayback = function(token, event, time, duration) {
   if (event === 'failed') {
     state.phase = 'failed';
     if (rec.offline) el('nativeDownloadStatus').textContent = 'This download could not play.';
-    else if (!rec.automatic) {
+    else if (!rec.automatic && el('nativeSourceStatus')) {
       el('backPlayer').click();
       el('nativeSourceStatus').textContent = 'Playback failed. Choose another source.';
-    }
+    } else if (!rec.automatic) el('playstatus').textContent = 'Playback failed.';
     return;
   }
   if (event === 'progress') {
@@ -175,7 +175,12 @@ window.liteNativeDownloads = function(items) {
           native:{token:token, phase:'loading', time:0, duration:0}};
         nativeSend('play', {token:token, id:item.id});
       };
-      if (play.disabled) node('small', 'Enable MKV support in Playback settings.', row);
+      if (play.disabled) {
+        node('button', 'Enable MKV support', controls).onclick = function() {
+          el('nativeMkv').checked = true;
+          el('nativeMkv').onchange();
+        };
+      }
       action('Delete', 'delete');
     } else {
       if (item.state === 'downloading') action('Pause', 'pause');

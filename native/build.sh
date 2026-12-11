@@ -7,8 +7,13 @@ mkdir -p "$APP"
 python3 native/bundle-lite.py "$APP/Lite/index.html"
 cp native/Info.plist native/account-bridge.js native/StremIOS-LICENSE.txt Resources/ThirdPartyNotices.txt "$APP/"
 cp LICENSE.md "$APP/Stremio-Web-LICENSE.md"
-xcrun --sdk iphoneos ibtool --minimum-deployment-target 12.0 --target-device ipad   --compile "$APP/LaunchScreen.storyboardc" native/LaunchScreen.storyboard
-xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=12.0   -fobjc-arc -Werror=unguarded-availability -framework UIKit -framework WebKit   -framework CoreGraphics -framework AVFoundation -framework AVKit   -F "$(dirname "$VLC")" -framework MobileVLCKit -Wl,-rpath,@executable_path/Frameworks   native/main.m native/SLPlayer.m native/SLDownloads.m native/MSPlaybackPolicy.c -o "$APP/StremioLite"
+xcrun --sdk iphoneos ibtool --minimum-deployment-target 12.0 --target-device ipad \
+  --compile "$APP/LaunchScreen.storyboardc" native/LaunchScreen.storyboard
+xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=12.0 \
+  -fobjc-arc -Werror=unguarded-availability -framework UIKit -framework WebKit \
+  -framework CoreGraphics -framework AVFoundation -framework AVKit -framework CoreMedia \
+  -F "$(dirname "$VLC")" -framework MobileVLCKit -Wl,-rpath,@executable_path/Frameworks \
+  native/main.m native/SLPlayer.m native/SLDownloads.m native/MSPlaybackPolicy.c -o "$APP/StremioLite"
 sh native/embed-vlckit.sh "$VLC" "$APP"
 plutil -lint "$APP/Info.plist"
 test "$(plutil -extract MinimumOSVersion raw "$APP/Info.plist")" = 12.0
