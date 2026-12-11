@@ -47,7 +47,7 @@ replace('> MP4 · 720p / 1080p</label>', '> Smart compatibility · up to 1080p</
 replace_span('<details><summary>Download manager', '</details><label>Preferred provider',
              '<details hidden><summary>Download manager</summary><div id="downloadList"></div>')
 version = plistlib.loads((root / 'native/Info.plist').read_bytes())['CFBundleShortVersionString']
-replace('Version 155 · Legacy iPad edition', f'Version {version} · Native iPad edition')
+replace('Version 156 · Legacy iPad edition', f'Version {version} · Native iPad edition')
 replace('</head>', '''<style>
 body.liteBoot:after { display:none !important; }
 body.liteBoot { overflow:auto !important; }
