@@ -29,9 +29,16 @@
                 if (![self resumeData:item[@"id"]]) item[@"bytes"] = @0;
             }
             [_items addObject:item];
-            if ([item[@"state"] isEqual:@"complete"] && ![files fileExistsAtPath:[self fileFor:item[@"id"]].path]) {
-                item[@"state"] = @"failed";
-                item[@"bytes"] = @0;
+            if ([item[@"state"] isEqual:@"complete"]) {
+                NSURL *localFile = [self fileFor:item[@"id"]];
+                if (![files fileExistsAtPath:localFile.path]) {
+                    item[@"state"] = @"failed";
+                    item[@"bytes"] = @0;
+                } else if (!item[@"downloadedAt"]) {
+                    NSDate *modified = nil;
+                    [localFile getResourceValue:&modified forKey:NSURLContentModificationDateKey error:NULL];
+                    if (modified) item[@"downloadedAt"] = @(modified.timeIntervalSince1970);
+                }
             }
         }
         _session = [NSURLSession sessionWithConfiguration:NSURLSessionConfiguration.defaultSessionConfiguration delegate:self delegateQueue:NSOperationQueue.mainQueue];
@@ -70,7 +77,7 @@
     for (NSDictionary *item in self.items) {
         NSMutableDictionary *row = [NSMutableDictionary new];
         for (NSString *key in @[@"id", @"title", @"format", @"state", @"bytes", @"total", @"error",
-                                @"artwork", @"name", @"year", @"genres", @"description", @"mediaType", @"item", @"video", @"segments"]) {
+                                @"artwork", @"name", @"year", @"genres", @"description", @"mediaType", @"item", @"video", @"segments", @"downloadedAt", @"offset"]) {
             if (item[key]) row[key] = item[key];
         }
         [rows addObject:row];
@@ -299,6 +306,7 @@ static NSString *ThumbnailDataURL(NSURL *location, NSURLResponse *response) {
         ![contentType containsString:@"mpegurl"] &&
         [NSFileManager.defaultManager moveItemAtURL:location toURL:[self fileFor:identifier] error:&error]) {
         item[@"state"] = @"complete";
+        item[@"downloadedAt"] = @(NSDate.date.timeIntervalSince1970);
         item[@"bytes"] = size;
         item[@"total"] = size;
     } else {

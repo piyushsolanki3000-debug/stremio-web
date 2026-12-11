@@ -1,5 +1,6 @@
 """Generate the bundled iOS page from the hosted Lite source without modifying it."""
 import plistlib
+import re
 import sys
 from pathlib import Path
 
@@ -20,11 +21,21 @@ def replace_span(start, end, new):
     replace(html[first:last], new)
 
 
+library_toolbar = html[html.index('<div class="libraryTop">'):html.index('<select id="libraryKind"')]
+library_ids = {'libMovies':'nativeDownloadMovies','libTV':'nativeDownloadTV',
+               'libSearchToggle':'nativeDownloadSearchToggle','librarySort':'nativeDownloadSort',
+               'libSearchRow':'nativeDownloadSearchRow','libraryQuery':'nativeDownloadQuery'}
+for old, new in library_ids.items():
+    library_toolbar = library_toolbar.replace(f'id="{old}"', f'id="{new}"')
+library_toolbar = library_toolbar.replace('Search library','Search downloads').replace('Sort library','Sort downloads')
+
 replace('</nav><section id="signInPanel"',
         '<button id="nativeDownloadsNav" aria-label="Downloads"><svg viewBox="0 0 24 24" fill="none" '
         'stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 18v3h16v-3"/>'
         '</svg><span>Downloads</span></button></nav><section id="nativeDownloads" hidden>'
-        '<button id="nativeDownloadBack">Back</button><h2 id="nativeDownloadHeading">Downloads</h2>'
+        '<div id="nativeDownloadToolbar">' + library_toolbar + '</div>'
+        '<div id="nativeDownloadDetailHeader" hidden><h2 id="nativeDownloadHeading"></h2>'
+        '<button id="nativeDownloadBack" aria-label="Close downloaded title">×</button></div>'
         '<p id="nativeDownloadStatus" role="status"></p><div id="nativeDownloadRows"></div></section>'
         '<section id="signInPanel"')
 replace('<button id="login">Sign in</button>',
@@ -68,7 +79,11 @@ body.detailView #detail .heroActions.nativeThreeActions > button.heroDownload sv
 .nativeDownloadDialog button { margin:4px; }
 .nativeDownloadDialog .nativeDownloadSource { display:flex; justify-content:space-between; align-items:center; text-align:left; width:calc(100% - 8px); }
 .nativeDownloadDialog .nativeDownloadSize { flex:none; margin-left:12px; color:#ddd; font-variant-numeric:tabular-nums; }
-#nativeDownloads { max-width: 850px; margin: 16px auto; }
+#nativeDownloads { padding:0!important; margin:0!important; min-height:0!important; background:#000!important; border:0; }
+#nativeDownloadDetailHeader { display:flex; align-items:center; justify-content:space-between; }
+#nativeDownloadDetailHeader h2 { margin:12px 0; }
+#nativeDownloadBack { border:0; border-radius:50%; width:40px; height:40px; padding:0; font-size:24px; }
+.nativeDownloadTimestamp { color:#aaa; font-size:13px; }
 #nativeDownloads .nativeDownloadGrid { display:flex; flex-wrap:wrap; align-items:flex-start; margin:0 -5px; }
 #nativeDownloads .nativeDownloadTile { display:block; flex:0 0 126px; width:126px; margin:5px 5px 10px; padding:0; border:0; background:transparent; text-align:left; }
 #nativeDownloads .nativeDownloadTile img,#nativeDownloads .nativeDownloadTile .liteArtFrame,#nativeDownloads .nativeDownloadTile .nativeDownloadPlaceholder { display:block; width:126px; height:189px; object-fit:contain; background:#191919; border-radius:10px; }
@@ -94,6 +109,24 @@ body.detailView #detail .relatedSection .relatedList .relatedCard img{box-sizing
 body.detailView #detail .relatedSection .relatedList .relatedCard strong{height:2.6em!important;min-height:2.6em!important}
 @media(max-width:600px){body.detailView #detail .relatedSection .relatedList .relatedCard{flex-basis:112px!important;width:112px!important;min-width:112px!important;max-width:112px!important}body.detailView #detail .relatedSection .relatedList .relatedCard img{width:112px!important;min-width:112px!important;max-width:112px!important;height:168px!important;min-height:168px!important;max-height:168px!important}}
 </style></head>''')
+def copy_library_toolbar_styles(match):
+    css = match.group(0)
+    rules = re.findall(r'(#libPanel\s+[^{}]*?)\{([^{}]*)\}', css)
+    copies = []
+    for selector, declarations in rules:
+        if not any(marker in selector for marker in ('.libraryTop','.librarySwitch','.librarySort',
+                                                       '#libSearch','#librarySort','#libraryQuery')):
+            continue
+        if '#libraryKind' in selector:
+            continue
+        selector = selector.replace('#libPanel','#nativeDownloads')
+        for old,new in library_ids.items():
+            selector = selector.replace('#'+old,'#'+new)
+        copies.append(selector+'{'+declarations+'}')
+    return css[:-8]+'\n'.join(copies)+css[-8:]
+
+html = re.sub(r'<style(?:\s[^>]*)?>[\s\S]*?</style>', copy_library_toolbar_styles, html)
+
 replace("if(!auth&&id!=='signInPanel')", "if(!auth&&id!=='signInPanel'&&id!=='nativeDownloads'&&!(id==='player'&&playingRecord&&playingRecord.offline))")
 replace("settings:'settingsNav'};['homeNav'", "settings:'settingsNav',nativeDownloads:'nativeDownloadsNav'};['nativeDownloadsNav','homeNav'")
 replace("'cwPanel','discover','detail','player'].forEach", "'cwPanel','discover','detail','player','nativeDownloads'].forEach")

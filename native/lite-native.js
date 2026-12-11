@@ -196,7 +196,7 @@ window.liteNativePlayback = function(token, event, time, duration) {
     if (rec.offline) {
       if (event === 'ended' && rec.nextDownloaded && (rec.skipToNext || el('autoNext').checked))
         playNativeDownload(rec.nextDownloaded);
-      else show('nativeDownloads');
+      else {show('nativeDownloads');nativeSend('list');}
       return;
     }
     if (event === 'ended' && el('autoNext').checked && nextVideos[rec.video])
@@ -238,6 +238,7 @@ function nativeDownloadMetadata(m, meta, episode) {
 var nativeMetadataRequests = Object.create(null);
 var nativeDownloadItems = [];
 var nativeDownloadGroup = '';
+var nativeDownloadKind = '';
 
 function nativeDownloadKey(item) {
   return item.mediaType === 'series' && item.item ? 'series:' + item.item : 'file:' + item.id;
@@ -293,6 +294,7 @@ function openNativeDownloads() {
   nativeMetadataRequests = Object.create(null);
   nativeDownloadGroup = '';
   show('nativeDownloads');
+  renderNativeDownloads();
   nativeSend('list');
 }
 
@@ -325,7 +327,9 @@ function renderNativeDownloads() {
   });
   var selected = groups[nativeDownloadGroup];
   if (!selected) nativeDownloadGroup = '';
-  el('nativeDownloadHeading').textContent = selected ? nativeDownloadName(selected[0]) : 'Downloads';
+  el('nativeDownloadToolbar').hidden = !!selected;
+  el('nativeDownloadDetailHeader').hidden = !selected;
+  el('nativeDownloadHeading').textContent = selected ? nativeDownloadName(selected[0]) : '';
   var root = el('nativeDownloadRows');
   root.textContent = '';
   if (!items.length) {
@@ -333,9 +337,22 @@ function renderNativeDownloads() {
     return;
   }
   if (!selected) {
+    var kind = nativeDownloadKind || (items.some(function(item){return item.mediaType!=='series'})?'movie':'series');
+    el('nativeDownloadMovies').classList.toggle('selected',kind==='movie');
+    el('nativeDownloadTV').classList.toggle('selected',kind==='series');
     var grid=node('div','',root);
     grid.className='nativeDownloadGrid';
-    Object.keys(groups).forEach(function(key) {
+    var query=el('nativeDownloadQuery').value.trim().toLowerCase();
+    var keys=Object.keys(groups).filter(function(key) {
+      var item=groups[key][0];
+      return (item.mediaType==='series'?'series':'movie')===kind &&
+        nativeDownloadName(item).toLowerCase().indexOf(query)>=0;
+    });
+    if (el('nativeDownloadSort').value==='name') keys.sort(function(a,b) {
+      return nativeDownloadName(groups[a][0]).localeCompare(nativeDownloadName(groups[b][0]));
+    });
+    if (!keys.length) node('p','No matching downloads.',grid);
+    keys.forEach(function(key) {
       var group=groups[key];
       var first=group.filter(function(item){return item.artwork})[0]||group[0];
       var tile=node('button','',grid);
@@ -365,6 +382,15 @@ function renderNativeDownloads() {
       item.format && item.format.toUpperCase()].filter(Boolean).join(' · ');
     node('p',caption,details).className = 'nativeDownloadMeta';
     if (item.description) node('p',item.description,details).className = 'nativeDownloadSynopsis';
+    if (item.state === 'complete') {
+      var timestamps = [];
+      if (item.downloadedAt>0) timestamps.push('Downloaded '+new Date(item.downloadedAt*1000).toLocaleString());
+      if (item.offset>0) {
+        var time = Math.floor(item.offset);
+        timestamps.push('Resume at '+Math.floor(time/60)+':'+('0'+time%60).slice(-2));
+      }
+      if (timestamps.length) node('p',timestamps.join(' · '),details).className='nativeDownloadTimestamp';
+    }
     var labels = {queued:'Queued', downloading:'Downloading', pausing:'Pausing', paused:'Paused',
       failed:'Download failed', complete:'Ready offline'};
     var percent = item.total > 0 ? Math.min(100, Math.floor(100 * item.bytes / item.total)) : null;
@@ -411,11 +437,19 @@ el('nativeMkv').onchange = function() {
 };
 el('nativeDownloadsNav').onclick = el('nativeOfflineNav').onclick = openNativeDownloads;
 el('nativeDownloadBack').onclick = function() {
-  if (nativeDownloadGroup) {
-    nativeDownloadGroup = '';
-    renderNativeDownloads();
-    window.scrollTo(0,0);
-  } else show(auth ? 'homePanel' : 'signInPanel');
+  nativeDownloadGroup = '';
+  renderNativeDownloads();
+  window.scrollTo(0,0);
+};
+el('nativeDownloadMovies').onclick = function(){nativeDownloadKind='movie';renderNativeDownloads()};
+el('nativeDownloadTV').onclick = function(){nativeDownloadKind='series';renderNativeDownloads()};
+el('nativeDownloadQuery').oninput = el('nativeDownloadSort').onchange = renderNativeDownloads;
+el('nativeDownloadSearchToggle').onclick = function() {
+  var row=el('nativeDownloadSearchRow');
+  row.hidden=!row.hidden;
+  this.setAttribute('aria-expanded',String(!row.hidden));
+  if(!row.hidden)el('nativeDownloadQuery').focus();
+  else {el('nativeDownloadQuery').value='';renderNativeDownloads()}
 };
 
 function nativeDownloadSize(stream) {
