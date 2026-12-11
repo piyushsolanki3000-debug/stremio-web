@@ -51,6 +51,11 @@ html.nativePlayback #liteNativeFull { display:none !important; }
 .nativeDownloadActions { display:flex; flex-wrap:wrap; }
 body #signInPanel #nativeOfflineNav { display:block; width:100%; margin:8px 0 0; }
 #nativeSourceStatus:empty, #nativeDownloadStatus:empty { display:none; }
+/* V147 related posters: explicit legacy Safari dimensions and specificity */
+body.detailView #detail .relatedSection .relatedList .relatedCard{box-sizing:border-box!important;flex:0 0 132px!important;width:132px!important;min-width:132px!important;max-width:132px!important;padding:0!important;align-self:flex-start!important}
+body.detailView #detail .relatedSection .relatedList .relatedCard img{box-sizing:border-box!important;display:block!important;width:132px!important;min-width:132px!important;max-width:132px!important;height:198px!important;min-height:198px!important;max-height:198px!important;object-fit:cover!important;object-position:center!important;margin:0!important;border-radius:7px!important}
+body.detailView #detail .relatedSection .relatedList .relatedCard strong{height:2.6em!important;min-height:2.6em!important}
+@media(max-width:600px){body.detailView #detail .relatedSection .relatedList .relatedCard{flex-basis:112px!important;width:112px!important;min-width:112px!important;max-width:112px!important}body.detailView #detail .relatedSection .relatedList .relatedCard img{width:112px!important;min-width:112px!important;max-width:112px!important;height:168px!important;min-height:168px!important;max-height:168px!important}}
 </style></head>''')
 replace("if(!auth&&id!=='signInPanel')", "if(!auth&&id!=='signInPanel'&&id!=='nativeDownloads'&&!(id==='player'&&playingRecord&&playingRecord.offline))")
 replace("settings:'settingsNav'};['homeNav'", "settings:'settingsNav',nativeDownloads:'nativeDownloadsNav'};['nativeDownloadsNav','homeNav'")
