@@ -596,7 +596,13 @@ function tmdbCategoryOptions(){
     ['Upcoming','movie/upcoming']
   ];
 }
-function refreshCatalogs(){var pick=el('catalogPick'),old=catalogKey;catalogChoices=[];pick.textContent='';function add(provider,c,roots){if(c.type!==type||!c.id)return;var key=provider.name+'|'+c.id; if(catalogChoices.some(function(x){return x.key===key}))return;catalogChoices.push({key:key,c:c,provider:provider,roots:roots});var o=node('option',(c.name||c.id),pick);o.value=key}
+// TMDB watch provider IDs for the India catalog.
+var indiaStreamingServices=[
+  [8,'Netflix'],[175,'Netflix Kids'],[119,'Amazon Prime Video'],
+  [2336,'Hotstar'],[232,'ZEE5'],[237,'SonyLIV'],
+  [561,'Lionsgate Play'],[11,'MUBI'],[350,'Apple TV+']
+];
+function refreshCatalogs(){var pick=el('catalogPick'),old=catalogKey;catalogChoices=[];pick.textContent='';function add(provider,c,roots,group){if(c.type!==type||!c.id)return;var key=provider.name+'|'+c.id; if(catalogChoices.some(function(x){return x.key===key}))return;catalogChoices.push({key:key,c:c,provider:provider,roots:roots});var o=node('option',(c.name||c.id),group||pick);o.value=key}
 if(tmdbKey()){
   tmdbCategoryOptions().forEach(function(option,index){
     add({name:'TMDB',url:''},{type:type,id:'category-'+index,name:option[0],path:option[1]},null);
@@ -609,10 +615,18 @@ addons.forEach(function(provider){
     /streaming\s*catalog|watch\s*provider|streaming\s*service/i.test(provider.name||''))return;
   (manifest.catalogs||[]).forEach(function(catalog){
     if(hiddenCategory([catalog.name,catalog.id].join(' '))||
-      /^(netflix|hbo max|max|disney\+|prime video|amazon prime video|apple tv\+|apple tv)$/i.test(String(catalog.name||catalog.id).trim()))return;
+      /^(netflix|hbo max|max|disney\+|prime video|amazon prime(?: video)?|netflix kids|(?:jio)?hotstar|zee5|sony\s*liv|lionsgate play|mubi|apple tv store|apple tv rent|apple tv\+|apple tv)$/i.test(String(catalog.name||catalog.id).trim()))return;
     add(provider,catalog,null);
   });
 });
+if(tmdbKey()){
+  var group=node('optgroup','',pick);
+  group.label='Streaming services · India';
+  var genreExtra=[{name:'genre',options:Object.keys(serviceGenres())}];
+  indiaStreamingServices.forEach(function(service){
+    add({name:'TMDB',url:''},{type:type,id:'service-'+service[0],name:service[1],service:service[0],extra:genreExtra},null,group);
+  });
+}
 var requestedType=type,requestedKey=tmdbKey(),generation=++providerCatalogGeneration;
 if(requestedKey)tmdb('genre/'+(type==='series'?'tv':'movie')+'/list',function(error,data){
   if(error||generation!==providerCatalogGeneration||requestedType!==type||requestedKey!==tmdbKey()||
@@ -620,7 +634,7 @@ if(requestedKey)tmdb('genre/'+(type==='series'?'tv':'movie')+'/list',function(er
   tmdbGenreLists[requestedType]=data.genres;
   if(currentCatalog()&&currentCatalog().c.path)updateGenres();
 });
-tmdb('watch/providers/'+(type==='series'?'tv':'movie')+'?watch_region=IN',function(err,data){if(generation!==providerCatalogGeneration||requestedType!==type||requestedKey!==tmdbKey())return;if(err||!data||!Array.isArray(data.results))return;var selected=pick.value,seen={};var group=node('optgroup','',pick);group.label='Streaming services · India';data.results.slice().sort(function(a,b){return (a.display_priority||0)-(b.display_priority||0)||String(a.provider_name).localeCompare(String(b.provider_name))}).forEach(function(p){var name=String(p.provider_name||'').trim(),normalized=name.toLowerCase();if(!name||!p.provider_id||seen[normalized])return;seen[normalized]=true;var c={type:type,id:'service-'+p.provider_id,name:name,service:p.provider_id,extra:[{name:'genre',options:Object.keys(serviceGenres())}]},key='TMDB|'+c.id;catalogChoices.push({key:key,c:c,provider:{name:'TMDB',url:''},roots:null});var o=node('option',name,group);o.value=key});if(selected)pick.value=selected;if(old&&old.indexOf('TMDB|service-')===0&&selected===catalogKey&&pick.value!==old&&catalogChoices.some(function(x){return x.key===old})){pick.value=old;catalogKey=old;updateGenres();load('')}});pick.value=old;if(!pick.value)pick.selectedIndex=0;catalogKey=pick.value;updateGenres()}
+pick.value=old;if(!pick.value)pick.selectedIndex=0;catalogKey=pick.value;updateGenres()}
 var iArtworkBudget=12;var homeGeneration=0,homeProgressBusy=false;
 function refreshHomeProgress(){if(!auth||homeProgressBusy)return;homeProgressBusy=true;var key=auth;api('datastoreGet',{authKey:key,collection:'libraryItem',ids:[],all:true},function(e,rows){homeProgressBusy=false;if(key!==auth)return;if(!e&&Array.isArray(rows)){libraryItems=rows;renderContinue();if(!el('cwPanel').hidden)renderCwVertical();el('cloudDot').textContent='☁ Up to date'}else el('cloudDot').textContent='☁ Offline'})}
 var homeShelfNames=[],catalogDraft=null;function drawCatalogManager(){var out=el('catalogManageList');out.textContent='';catalogDraft.order.forEach(function(t,i){var row=node('div','',out);row.className='catalogManageRow';var label=node('label','',row),check=node('input','',label);check.type='checkbox';check.checked=catalogDraft.hidden.indexOf(t)<0;node('span',t,label);check.onchange=function(){catalogDraft.hidden=catalogDraft.hidden.filter(function(x){return x!==t});if(!check.checked)catalogDraft.hidden.push(t)};[-1,1].forEach(function(step){var b=node('button',step<0?'↑':'↓',row);b.disabled=i+step<0||i+step>=catalogDraft.order.length;b.setAttribute('aria-label',step<0?'Move up':'Move down');b.onclick=function(){var a=catalogDraft.order;a[i]=a[i+step];a[i+step]=t;drawCatalogManager()}})})}function closeCatalogManager(){el('catalogOverlay').hidden=true;catalogDraft=null}el('catalogManage').onclick=function(){var names=homeShelfNames.slice(),order=pref('shelfOrder',[]).filter(function(t){return names.indexOf(t)>=0});names.forEach(function(t){if(order.indexOf(t)<0)order.push(t)});catalogDraft={order:order,hidden:pref('hiddenShelves',[]).slice()};drawCatalogManager();el('catalogOverlay').hidden=false};el('catalogClose').onclick=closeCatalogManager;el('catalogOverlay').onclick=function(e){if(e.target===this)closeCatalogManager()};el('catalogReset').onclick=function(){catalogDraft={order:homeShelfNames.slice(),hidden:[]};drawCatalogManager()};el('catalogApply').onclick=function(){if(!catalogDraft)return;putPref('shelfOrder',catalogDraft.order);putPref('hiddenShelves',catalogDraft.hidden);closeCatalogManager();buildHome()};function homePosterTile(parent,media){
