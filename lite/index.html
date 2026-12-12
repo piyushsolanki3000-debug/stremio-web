@@ -280,7 +280,18 @@ body.liteCustom #liteTopTools #liteClose svg{width:24px;height:24px}
 #litePanelContent .litePostInfo .liteTrack{display:block;height:3px;background:#555;margin:6px 0 0}
 #litePanelContent .litePostInfo .liteTrack span{display:block;height:100%;background:#fafafa}
 #litePanelContent .litePostHome{margin-top:12px}
-#discover .discoverMore{min-height:40px;margin:0 0 5px;padding:6px 14px;background:#202020;color:#fff;border:1px solid #414141;border-radius:8px}
+#discover .discoverMore{
+  flex:0 0 44px;align-self:center;width:44px;height:50px;margin:0 4px 0 0;padding:0;
+  display:flex;align-items:center;justify-content:center;scroll-snap-align:start;
+  background:#1b1b1b;color:#fff;border:1px solid #3b3b3b;border-radius:10px
+}
+#discover .discoverMore[hidden]{display:none!important}
+#discover .discoverMore:before{
+  content:'';width:10px;height:10px;margin-left:-3px;
+  border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg)
+}
+#discover .discoverMore:focus{outline:2px solid #eee;outline-offset:2px}
+#discover .discoverMore:disabled{opacity:.55}
 </style><style>
 .liteTrailerPopup{position:fixed;z-index:11000;top:0;right:0;bottom:0;left:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.84);padding:12px}
 .liteTrailerDialog{width:100%;max-width:850px;background:#111;color:#fff;border:1px solid #3b3b3b;border-radius:12px;overflow:hidden}
@@ -589,9 +600,11 @@ function loadDiscoverHighlights(){
   }
   function feed(section,path,process,empty){
     var page=1, shown=0, seen=Object.create(null), rail=section.querySelector('.discoverRail');
-    var more=node('button','Show more',section);
+    var more=node('button','',rail);
     more.className='discoverMore';
     more.type='button';
+    more.setAttribute('aria-label','Show more');
+    more.title='Show more '+section.querySelector('h2').textContent.toLowerCase();
     more.hidden=true;
     function load(){
       more.disabled=true;
@@ -602,7 +615,7 @@ function loadDiscoverHighlights(){
         if(error||!Array.isArray(data&&data.results)){
           more.hidden=false;
           more.disabled=false;
-          more.textContent='Retry';
+          more.setAttribute('aria-label','Retry loading more');
           message(section,'Could not load this TMDB list.');
           return;
         }
@@ -614,13 +627,14 @@ function loadDiscoverHighlights(){
         });
         process(rows,function(count){
           if(!fresh())return;
+          rail.appendChild(more);
           if(page>1&&count&&rail.children[shown]){
             rail.scrollLeft+=rail.children[shown].getBoundingClientRect().left-rail.getBoundingClientRect().left;
           }
           shown+=count;
           more.hidden=page>=Math.min(Number(data.total_pages)||1,500);
           more.disabled=false;
-          more.textContent='Show more';
+          more.setAttribute('aria-label','Show more');
           message(section,count?'':more.hidden?(shown?'':empty):'No matches on this page. Show more to keep browsing.');
           page++;
         });
