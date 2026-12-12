@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-11T06:13:29Z",
+  "license": "ODbL-1.0",
+  "license_url": "https://opendatacommons.org/licenses/odbl/1-0/",
+  "attribution": "Contains data from IntroDB (introdb.app), available under the ODbL.",
+  "files": [
+    {
+      "name": "segments.csv.gz",
+      "rows": 164844,
+      "bytes": 1654687,
+      "sha256": "0a0c9d0fbea3510ee0460481df0284335c48d22df439c6c74b29c6dd86e66477"
+    },
+    {
+      "name": "segmentless.csv.gz",
+      "rows": 4175,
+      "bytes": 27787,
+      "sha256": "01c83057b1a26b4591ed8fd8f954256a1cb2f847ee283b1159dc050039e81dd4"
+    }
+  ]
+}
