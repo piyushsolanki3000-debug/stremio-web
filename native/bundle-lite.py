@@ -56,7 +56,6 @@ html.nativePlayback, html.nativePlayback body.cleanPlayer,
 html.nativePlayback body.cleanPlayer #player,
 html.nativePlayback body.cleanPlayer #player #videoWrap.expanded { background:transparent !important; }
 html.nativePlayback #video { opacity:0; }
-html.nativePlayback #liteNativeFull { display:none !important; }
 body.detailView #detail .heroActions.nativeThreeActions > button.heroResume,
 body.detailView #detail .heroActions.nativeThreeActions > button.heroTrailer,
 body.detailView #detail .heroActions.nativeThreeActions > button.heroDownload {
@@ -139,19 +138,9 @@ replace_span('function ipadCompatibility(st)', 'function displayTitle',
 replace("show(stay?'settings':'homePanel');el('library').click()", "if(el('nativeDownloads').hidden)show(stay?'settings':'homePanel');el('library').click()")
 replace("auth=null;liteBootDone();show('signInPanel');account('Your session expired.",
         "auth=null;nativeOwner='';liteBootDone();if(el('nativeDownloads').hidden)show('signInPanel');account('Your session expired.")
-replace("m.background=meta.background||m.background;preview.textContent='';", "m.background=meta.background||m.background;m.downloadMeta=meta;preview.textContent='';")
+replace("m.background=meta.background||m.background;if(quickStart&&!el('liteLoadingArt').hidden)liteShowLoadingArt(m);preview.textContent='';", "m.background=meta.background||m.background;m.downloadMeta=meta;if(quickStart&&!el('liteLoadingArt').hidden)liteShowLoadingArt(m);preview.textContent='';")
 replace("if(m.quickResume&&el('smartAuto').checked)play.click()", "nativeDownloadAction(actions,m,m);if(m.quickResume&&el('smartAuto').checked)play.click()")
-replace("var seasonBulk=node('button','Mark season watched',bulkBar);",
-        """var episodeDownload=node('button','Download episode',bulkBar);
-episodeDownload.onclick=function(){
-  var selection=Object.keys(picked);
-  if(selection.length!==1)return;
-  var id=selection[0];
-  nativeDownloadTitle(m,meta,null,episodeDownload,{id:id,label:episodeNames[id]||id});
-};
-var seasonBulk=node('button','Mark season watched',bulkBar);""")
-replace("b.disabled=!!historyError||!Object.keys(picked).length",
-        "b.disabled=b===episodeDownload?Object.keys(picked).length!==1:!!historyError||!Object.keys(picked).length")
+replace("liteDownloadEpisode(m,meta,episodeDownload,", "nativeDownloadTitle(m,meta,null,episodeDownload,")
 replace("var saved=videos.filter(function(v){return v.id===m.resumeVideo})[0];",
         """nativeDownloadAction(actions,m,meta,function(){
   var targets=seasonTargets();
@@ -168,16 +157,8 @@ replace("if(custom&&!fresh){saveLocal();v.pause();",
 replace("function startSource(automatic){loadSubtitleSources(m.type||type,id,st);",
         "function startSource(automatic){if(info.format==='mkv'&&!el('nativeMkv').checked)return;loadSubtitleSources(m.type||type,id,st);closeNativePlayback();")
 replace("el('backPlayer').onclick=function(){saveLocal();el('video').pause();exitExpanded();show('detail');var batch=el('detail').querySelector('.streamBatch');if(batch){var popup=el('detail').querySelector('.sourceModal');if(popup)popup.hidden=false;else batch.scrollIntoView()}}",
-        "el('backPlayer').onclick=function(){saveLocal();syncProgress(true);closeNativePlayback();liteClosePanel();exitExpanded();show(playingRecord&&playingRecord.offline?'nativeDownloads':'detail')}")
+        "el('backPlayer').onclick=function(){saveLocal();syncProgress(true);v.pause();closeNativePlayback();liteClosePanel();exitExpanded();show(playingRecord&&playingRecord.offline?'nativeDownloads':'detail')}")
 replace("el('retrySources').onclick=function(){el('backPlayer').click()}", "el('retrySources').onclick=function(){el('liteSources').click()}")
-replace("liteClosePanel();row.querySelector('button').click()}});",
-        """liteClosePanel();row.querySelector('button').click()};
-var download=row.querySelector('.sourceDownload');
-if(download&&!download.hidden){
-  node('button','Download · '+row.querySelector('strong').textContent,g).onclick=function(){
-    saveLocal();closeNativePlayback();liteClosePanel();download.click();
-  };
-}});""")
 replace("var ok=!el('compat').checked||rows[i].getAttribute('data-incompatible')!=='yes';",
         "var ok=(el('nativeMkv').checked||rows[i].getAttribute('data-format')!=='mkv')&&"
         "(!el('compat').checked||rows[i].getAttribute('data-incompatible')!=='yes');")
@@ -212,7 +193,7 @@ replace_span("el('play').onclick=function(){var u=el('url').value.trim();",
   }
 }""")
 replace("playingRecord.target=resumeAt;playingRecord.awaitResume", "playingRecord.target=resumeAt;playingRecord.automatic=automatic;playingRecord.awaitResume")
-replace_span("function liteSampleCurrentAudio(record, time, done) {", "function liteRunAutoSync(manual)",
+replace_span("function liteSampleCurrentAudio(record, time, done) {", "function liteEmbeddedSubtitleOffset(time,track)",
              "function liteSampleCurrentAudio(record, time, done) { return sampleNativeSubtitleAudio(done); }\n\n")
 replace("function startLitePlayback(record, source, media) {\n  liteConfigurePlaybackSegments(record,source,media);\n  el('play').click();\n}",
         "function startLitePlayback(record, source, media) { liteConfigurePlaybackSegments(record,source,media);nativePlay(record,nativeSource(source),media.name||media.id); }")

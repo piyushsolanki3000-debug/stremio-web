@@ -38,7 +38,11 @@ static void SLTapProcess(MTAudioProcessingTapRef tap, CMItemCount frames,
     unsigned bins = atomic_load_explicit(&state->bins, memory_order_relaxed);
     if (bins >= SLSampleBins || !*received || !buffers->mNumberBuffers) return;
     AudioStreamBasicDescription format = state->format;
-    AudioBuffer buffer = buffers->mBuffers[0];
+    // Prefer the centre channel for surround dialogue. Otherwise sample stereo or mono.
+    BOOL planar = (format.mFormatFlags & kAudioFormatFlagIsNonInterleaved) != 0;
+    unsigned center = format.mChannelsPerFrame >= 3 ? 2 : 0;
+    unsigned bufferIndex = planar && center < buffers->mNumberBuffers ? center : 0;
+    AudioBuffer buffer = buffers->mBuffers[bufferIndex];
     BOOL floats = format.mBitsPerChannel == 32 && (format.mFormatFlags & kAudioFormatFlagIsFloat);
     BOOL ints = format.mBitsPerChannel == 16 && (format.mFormatFlags & kAudioFormatFlagIsSignedInteger);
     if (format.mFormatID != kAudioFormatLinearPCM || (!floats && !ints) || !buffer.mData ||
@@ -52,7 +56,7 @@ static void SLTapProcess(MTAudioProcessingTapRef tap, CMItemCount frames,
         if (isfinite(start) && start >= 0) state->start = start;
     }
     for (unsigned frame = 0; frame < count && bins < SLSampleBins; ++frame) {
-        unsigned index = frame * channels;
+        unsigned index = frame * channels + (center < channels ? center : 0);
         double value = floats ? ((const float *)buffer.mData)[index] :
                                ((const int16_t *)buffer.mData)[index] / 32768.0;
         state->energy += value * value;

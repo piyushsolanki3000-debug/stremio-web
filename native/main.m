@@ -26,6 +26,8 @@ static NSURL *HTTPSURL(id value) {
 @property(nonatomic,strong) NSURL *shellURL;
 @property(nonatomic,strong) SLDownloads *downloads;
 @property(nonatomic,strong) NSURLSession *accounts;
+@property(nonatomic,strong) WKWebView *traktWeb;
+@property(nonatomic,strong) UINavigationController *traktNavigation;
 @end
 
 @implementation App
@@ -50,13 +52,27 @@ static NSURL *HTTPSURL(id value) {
 - (void)accountRequest:(NSDictionary *)payload {
     NSString *identifier = String(payload[@"id"]), *body = String(payload[@"body"]);
     NSURL *url = HTTPSURL(payload[@"url"]);
-    if (!identifier.length || ![url.host isEqual:@"api.strem.io"] ||
-        ![url.path hasPrefix:@"/api/"] || body.length > 2000000) return;
+    NSString *method = String(payload[@"method"]);
+    BOOL stremio = [url.host isEqual:@"api.strem.io"] && [url.path hasPrefix:@"/api/"];
+    BOOL trakt = [url.host isEqual:@"api.trakt.tv"] &&
+        ([url.path hasPrefix:@"/sync/"] || [url.path isEqual:@"/users/settings"] ||
+         [url.path isEqual:@"/oauth/token"] || [url.path isEqual:@"/scrobble/pause"]);
+    if (!identifier.length || (!stremio && !trakt) || body.length > 2000000 ||
+        (trakt && ![method isEqual:@"GET"] && ![method isEqual:@"POST"])) return;
     NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
-    request.HTTPMethod = @"POST";
+    request.HTTPMethod = stremio ? @"POST" : method;
     request.timeoutInterval = 20;
     [request setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
-    request.HTTPBody = [body dataUsingEncoding:NSUTF8StringEncoding];
+    if ([request.HTTPMethod isEqual:@"POST"]) request.HTTPBody = [body dataUsingEncoding:NSUTF8StringEncoding];
+    if (trakt) {
+        NSDictionary *headers = [payload[@"headers"] isKindOfClass:NSDictionary.class] ? payload[@"headers"] : @{};
+        for (NSString *field in @[@"trakt-api-version", @"trakt-api-key", @"Authorization"]) {
+            NSString *value = String(headers[field]);
+            if (value.length && value.length <= 4096 &&
+                [value rangeOfCharacterFromSet:NSCharacterSet.newlineCharacterSet].location == NSNotFound)
+                [request setValue:value forHTTPHeaderField:field];
+        }
+    }
     [[[self accounts] dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
         NSString *raw = data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : @"";
         NSInteger status = [response isKindOfClass:NSHTTPURLResponse.class] ? [(NSHTTPURLResponse *)response statusCode] : 0;
@@ -132,6 +148,39 @@ static NSURL *HTTPSURL(id value) {
     [player start];
 }
 
+- (void)dismissTrakt {
+    UINavigationController *navigation = self.traktNavigation;
+    self.traktWeb.navigationDelegate = nil;
+    [self.traktWeb stopLoading];
+    self.traktWeb = nil;
+    self.traktNavigation = nil;
+    [navigation dismissViewControllerAnimated:YES completion:nil];
+}
+
+- (void)cancelTrakt {
+    [self dismissTrakt];
+    [self send:@"liteTraktCallback" arguments:@[@""]];
+}
+
+- (void)connectTrakt:(NSURL *)url {
+    if (![url.host isEqual:@"trakt.tv"] || ![url.path isEqual:@"/oauth/authorize"] ||
+        self.traktNavigation || self.window.rootViewController.presentedViewController) return;
+    WKWebViewConfiguration *configuration = [WKWebViewConfiguration new];
+    configuration.websiteDataStore = WKWebsiteDataStore.nonPersistentDataStore;
+    self.traktWeb = [[WKWebView alloc] initWithFrame:CGRectZero configuration:configuration];
+    self.traktWeb.navigationDelegate = self;
+    UIViewController *controller = [UIViewController new];
+    controller.view = self.traktWeb;
+    controller.title = @"Connect Trakt";
+    controller.navigationItem.rightBarButtonItem =
+        [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone
+                                                     target:self action:@selector(cancelTrakt)];
+    self.traktNavigation = [[UINavigationController alloc] initWithRootViewController:controller];
+    self.traktNavigation.modalPresentationStyle = UIModalPresentationFullScreen;
+    [self.window.rootViewController presentViewController:self.traktNavigation animated:YES completion:nil];
+    [self.traktWeb loadRequest:[NSURLRequest requestWithURL:url]];
+}
+
 - (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)message {
     if (message.webView != self.web || !message.frameInfo.isMainFrame ||
         ![self isShell:self.web.URL] || ![message.body isKindOfClass:NSDictionary.class]) return;
@@ -141,7 +190,9 @@ static NSURL *HTTPSURL(id value) {
         return;
     }
     NSString *action = String(body[@"action"]);
-    if ([action isEqual:@"list"]) {
+    if ([action isEqual:@"connectTrakt"]) {
+        [self connectTrakt:HTTPSURL(body[@"url"])];
+    } else if ([action isEqual:@"list"]) {
         [self.downloads sendSnapshot];
         [self.downloads refreshArtwork];
     } else if ([action isEqual:@"metadata"]) {
@@ -179,6 +230,20 @@ static NSURL *HTTPSURL(id value) {
 - (void)webView:(WKWebView *)webView decidePolicyForNavigationAction:(WKNavigationAction *)navigation
         decisionHandler:(void (^)(WKNavigationActionPolicy))decisionHandler {
     NSURL *url = navigation.request.URL;
+    if (webView == self.traktWeb) {
+        NSURL *secure = HTTPSURL(url.absoluteString);
+        BOOL callback = [secure.host isEqual:@"piyushsolanki3000-debug.github.io"] &&
+            [secure.path isEqual:@"/stremio-web/lite/index.html"] && navigation.targetFrame.isMainFrame;
+        if (callback) {
+            decisionHandler(WKNavigationActionPolicyCancel);
+            [self dismissTrakt];
+            [self send:@"liteTraktCallback" arguments:@[secure.query ?: @""]];
+            return;
+        }
+        BOOL trakt = [secure.host isEqual:@"trakt.tv"] || [secure.host isEqual:@"www.trakt.tv"];
+        decisionHandler(trakt ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
+        return;
+    }
     if ([self isShell:url] && navigation.targetFrame.isMainFrame) {
         decisionHandler(WKNavigationActionPolicyAllow);
         return;

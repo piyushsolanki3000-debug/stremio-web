@@ -120,6 +120,7 @@
     self.vlc.libraryInstance.loggers = nil;
     self.vlc.drawable = video;
     self.vlc.media = [VLCMedia mediaWithURL:self.url];
+    if (!self.url.isFileURL) [self.vlc.media addOption:@":network-caching=2000"];
     self.vlc.audio.muted = self.offset > 0;
     [self.vlc play];
 
@@ -218,12 +219,15 @@
         if (self.apple && time <= 0) return;
         self.ready = YES;
         if (self.paused) [self setPlaybackPaused:YES];
+        self.savedTime = time;
+        self.savedDuration = duration;
         self.report(@"ready", time, duration);
     }
     if (self.vlc && self.vlc.state == VLCMediaPlayerStateEnded) {
         [self finish:@"ended"];
         return;
     }
+    if (time == self.savedTime && duration == self.savedDuration) return;
     self.savedTime = time;
     self.savedDuration = duration;
     self.report(@"progress", time, duration);

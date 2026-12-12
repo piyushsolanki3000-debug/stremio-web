@@ -325,7 +325,7 @@ function openNativeDownloads() {
 
 window.liteNativeDownloads = function(items) {
   nativeDownloadItems = items;
-  renderNativeDownloads();
+  if (!el('nativeDownloads').hidden) renderNativeDownloads();
 };
 
 function renderNativeDownloads() {
