@@ -1414,7 +1414,7 @@ function litePostPlay(rec){
       status.textContent='Similar titles unavailable.';
       valid.forEach(function(item){
         var button=addCard(related,{name:item.title||item.name,poster:tmdbImage(item.poster_path,'w342'),backdrop:tmdbImage(item.backdrop_path,'w300'),
-          label:kind==='tv'?'TV show':'Movie',action:'View title'},function(){
+          label:kind==='tv'?'TV show':'Movie',action:'Play next'},function(){
           button.disabled=true;
           tmdb(kind+'/'+item.id+'/external_ids',function(err,ids){
             if(!active())return;
@@ -1422,7 +1422,9 @@ function litePostPlay(rec){
             if(err||!ids||!/^tt[0-9]+$/.test(ids.imdb_id||'')){
               status.hidden=false;status.textContent='Title details unavailable.';return;
             }
-            detail({id:ids.imdb_id,type:rec.mediaType,name:item.title||item.name,poster:tmdbImage(item.poster_path,'w342')});
+            var next={id:ids.imdb_id,type:rec.mediaType,name:item.title||item.name,poster:tmdbImage(item.poster_path,'w342'),quickResume:true};
+            if(kind==='tv')next.resumeVideo=next.id+':1:1';
+            detail(next);
           });
         });
       });
