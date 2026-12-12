@@ -625,8 +625,10 @@ function updateGenres(){
       .map(function(genre){return [genre.id,genre.name]});
   }else{
     var extra=catalog&&extras(catalog.c).filter(function(entry){return entry.name==='genre'})[0];
-    if(extra&&catalog.roots&&!extra.options)
+    if(extra&&catalog.roots&&!extra.options){
       extra.options=['Action','Adventure','Animation','Comedy','Crime','Documentary','Drama','Family','Fantasy','History','Horror','Mystery','Romance','Sci-Fi','Thriller','War','Western'];
+      if(type==='movie')extra.options.splice(extra.options.indexOf('Mystery'),0,'Music');
+    }
     genreOptions=(extra&&extra.options||[]).map(function(name){return [name,name]});
   }
   if(genreOptions.length){
