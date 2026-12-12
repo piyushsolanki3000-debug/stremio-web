@@ -79,6 +79,7 @@
     self.started = [NSDate date];
     self.apple = [AVPlayerViewController new];
     self.apple.showsPlaybackControls = NO;
+    self.apple.videoGravity = AVLayerVideoGravityResizeAspect;
     self.apple.player = [AVPlayer playerWithURL:self.url];
     [self addChildViewController:self.apple];
     self.apple.view.frame = self.surface.bounds;

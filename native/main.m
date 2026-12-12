@@ -135,14 +135,14 @@ static NSURL *HTTPSURL(id value) {
         }];
     self.player = player;
     [root addChildViewController:player];
-    player.view.frame = self.web.frame;
+    player.view.frame = root.view.bounds;
     player.view.translatesAutoresizingMaskIntoConstraints = NO;
     [root.view insertSubview:player.view belowSubview:self.web];
     [NSLayoutConstraint activateConstraints:@[
-        [player.view.topAnchor constraintEqualToAnchor:self.web.topAnchor],
-        [player.view.bottomAnchor constraintEqualToAnchor:self.web.bottomAnchor],
-        [player.view.leadingAnchor constraintEqualToAnchor:self.web.leadingAnchor],
-        [player.view.trailingAnchor constraintEqualToAnchor:self.web.trailingAnchor]
+        [player.view.topAnchor constraintEqualToAnchor:root.view.topAnchor],
+        [player.view.bottomAnchor constraintEqualToAnchor:root.view.bottomAnchor],
+        [player.view.leadingAnchor constraintEqualToAnchor:root.view.leadingAnchor],
+        [player.view.trailingAnchor constraintEqualToAnchor:root.view.trailingAnchor]
     ]];
     [player didMoveToParentViewController:root];
     [player start];
