@@ -11,6 +11,8 @@
 - (void)finish:(NSString *)event;
 - (void)setPlaybackPaused:(BOOL)paused;
 - (void)seekTo:(double)time;
+- (NSArray<NSDictionary *> *)embeddedSubtitleTracks;
+- (void)selectEmbeddedSubtitle:(NSInteger)identifier;
 - (void)sampleAudio:(void (^)(double start, NSArray<NSNumber *> *levels))result;
 - (void)cancelAudioSample;
 @end

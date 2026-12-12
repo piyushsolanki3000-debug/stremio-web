@@ -206,7 +206,11 @@ static NSURL *HTTPSURL(id value) {
         else if ([command isEqual:@"finish"]) [self.player finish:@"ended"];
         else if ([command isEqual:@"pause"]) [self.player setPlaybackPaused:YES];
         else if ([command isEqual:@"resume"]) [self.player setPlaybackPaused:NO];
-        else if ([command isEqual:@"sampleAudio"]) {
+        else if ([command isEqual:@"embeddedSubtitles"]) {
+            [self send:@"liteNativeEmbeddedSubtitles" arguments:@[self.playerToken, [self.player embeddedSubtitleTracks] ?: @[]]];
+        } else if ([command isEqual:@"selectEmbeddedSubtitle"] && [body[@"track"] isKindOfClass:NSNumber.class]) {
+            [self.player selectEmbeddedSubtitle:[body[@"track"] integerValue]];
+        } else if ([command isEqual:@"sampleAudio"]) {
             NSString *token = self.playerToken;
             NSString *request = String(body[@"request"]);
             [self.player sampleAudio:^(double start, NSArray<NSNumber *> *levels) {

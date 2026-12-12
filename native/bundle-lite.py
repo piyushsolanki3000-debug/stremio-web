@@ -193,6 +193,8 @@ replace_span("el('play').onclick=function(){var u=el('url').value.trim();",
   }
 }""")
 replace("playingRecord.target=resumeAt;playingRecord.awaitResume", "playingRecord.target=resumeAt;playingRecord.automatic=automatic;playingRecord.awaitResume")
+replace("function liteDisableEmbedded() {}", "")
+replace("function liteAddEmbeddedSelector(panel, row) {}", "")
 replace_span("function liteSampleCurrentAudio(record, time, done) {", "function liteEmbeddedSubtitleOffset(time,track)",
              "function liteSampleCurrentAudio(record, time, done) { return sampleNativeSubtitleAudio(done); }\n\n")
 replace("function startLitePlayback(record, source, media) {\n  liteConfigurePlaybackSegments(record,source,media);\n  el('play').click();\n}",

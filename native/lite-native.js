@@ -64,6 +64,47 @@ function ipadCompatibility(st) {
   return '';
 }
 
+function liteDisableEmbedded() {
+  var state=playingRecord&&playingRecord.native;
+  if(!state||state.embeddedSubtitle==null)return;
+  state.embeddedSubtitle=null;
+  nativeSend('control',{command:'selectEmbeddedSubtitle',token:state.token,track:-1});
+  var select=el('liteEmbeddedSubtitleSelect');
+  if(select)select.value='-1';
+}
+
+function liteAddEmbeddedSelector(panel,row) {
+  var state=playingRecord&&playingRecord.native;
+  if(!state||state.phase!=='ready')return;
+  var line=row(panel,'Embedded track','liteEmbeddedSubtitleSelect');
+  line.hidden=true;
+  var select=node('select','',line);
+  select.id='liteEmbeddedSubtitleSelect';
+  select.onchange=function(){
+    if(!playingRecord||playingRecord.native!==state)return;
+    var track=Number(select.value);
+    if(track<0){liteDisableEmbedded();return}
+    el('subtitleSelect').value='';
+    el('subtitleUrl').value='';
+    fetchSubs('',true);
+    liteAutoSyncStatus('Using timing from the video file.');
+    state.embeddedSubtitle=track;
+    nativeSend('control',{command:'selectEmbeddedSubtitle',token:state.token,track:track});
+  };
+  nativeControl('embeddedSubtitles');
+}
+
+window.liteNativeEmbeddedSubtitles=function(token,tracks){
+  var state=playingRecord&&playingRecord.native;
+  var select=el('liteEmbeddedSubtitleSelect');
+  if(!state||state.token!==token||!select||!Array.isArray(tracks))return;
+  select.textContent='';
+  node('option','Off',select).value='-1';
+  tracks.forEach(function(track){node('option',track.name,select).value=String(track.id)});
+  select.value=state.embeddedSubtitle==null?'-1':String(state.embeddedSubtitle);
+  select.parentNode.hidden=!tracks.length;
+};
+
 var nativeAudioSample;
 var nativeAudioSerial = 0;
 

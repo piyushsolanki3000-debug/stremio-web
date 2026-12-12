@@ -144,6 +144,34 @@
     else if (self.apple) [self.apple.player seekToTime:CMTimeMakeWithSeconds(target, 1000)];
 }
 
+- (NSArray<NSDictionary *> *)embeddedSubtitleTracks {
+    if (!self.ready || !self.vlc) return @[];
+    NSArray *indexes = self.vlc.videoSubTitlesIndexes;
+    NSArray *names = self.vlc.videoSubTitlesNames;
+    NSMutableArray<NSDictionary *> *tracks = [NSMutableArray array];
+    for (NSUInteger i = 0; i < MIN(indexes.count, (NSUInteger)200); i++) {
+        NSNumber *identifier = [indexes[i] isKindOfClass:NSNumber.class] ? indexes[i] : nil;
+        if (!identifier || identifier.integerValue < 0) continue;
+        NSString *name = i < names.count && [names[i] isKindOfClass:NSString.class] ? names[i] : @"";
+        [tracks addObject:@{@"id":identifier, @"name":name.length ? name : @"Subtitle track"}];
+    }
+    return tracks;
+}
+
+- (void)selectEmbeddedSubtitle:(NSInteger)identifier {
+    if (!self.ready || !self.vlc) return;
+    if (identifier == -1) {
+        self.vlc.currentVideoSubTitleIndex = -1;
+        return;
+    }
+    for (NSDictionary *track in [self embeddedSubtitleTracks]) {
+        if ([track[@"id"] integerValue] == identifier) {
+            self.vlc.currentVideoSubTitleIndex = (int)identifier;
+            return;
+        }
+    }
+}
+
 - (void)sampleAudio:(SLAudioSampleResult)result {
     if (!self.ready || !self.apple.player.currentItem || self.paused) {
         result(0,@[]);
@@ -218,6 +246,7 @@
         }
         if (self.apple && time <= 0) return;
         self.ready = YES;
+        [self selectEmbeddedSubtitle:-1];
         if (self.paused) [self setPlaybackPaused:YES];
         self.savedTime = time;
         self.savedDuration = duration;
