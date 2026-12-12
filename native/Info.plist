@@ -5,8 +5,8 @@
 <key>CFBundleExecutable</key><string>StremioLite</string>
 <key>CFBundleName</key><string>Stremio Lite</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>23</string>
-<key>CFBundleShortVersionString</key><string>0.3.17</string>
+<key>CFBundleVersion</key><string>24</string>
+<key>CFBundleShortVersionString</key><string>0.3.18</string>
 <key>MinimumOSVersion</key><string>12.0</string>
 <key>CFBundleIcons~ipad</key><dict><key>CFBundlePrimaryIcon</key><dict>
 <key>CFBundleIconFiles</key><array><string>AppIcon76</string><string>AppIcon83.5</string></array>

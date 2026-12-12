@@ -252,6 +252,17 @@ static NSURL *HTTPSURL(id value) {
         decisionHandler(WKNavigationActionPolicyAllow);
         return;
     }
+    if (navigation.targetFrame && !navigation.targetFrame.isMainFrame) {
+        NSURL *secure = HTTPSURL(url.absoluteString);
+        BOOL trailer = [secure.host isEqual:@"piyushsolanki3000-debug.github.io"] &&
+            [secure.path isEqual:@"/stremio-web/lite/trailer.html"];
+        BOOL embed = ([secure.host isEqual:@"www.youtube-nocookie.com"] ||
+                      [secure.host isEqual:@"www.youtube.com"]) && [secure.path hasPrefix:@"/embed/"];
+        if (trailer || embed) {
+            decisionHandler(WKNavigationActionPolicyAllow);
+            return;
+        }
+    }
     decisionHandler(WKNavigationActionPolicyCancel);
     if (navigation.navigationType == WKNavigationTypeLinkActivated && HTTPSURL(url.absoluteString))
         [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
