@@ -722,13 +722,18 @@ function nativeDownloadAction(actions, m, meta, getEpisodes) {
    function pct(v) { return typeof v==='number' && v>=0 ? Math.round(v*100)+'%' : 'Unavailable'; }
    function num(v) { return typeof v==='number' && isFinite(v) && v>=0 ? v.toFixed(1) : 'Unavailable'; }
    var c=report.current||{};
-   var seconds=0,drain=0;
+   var seconds=0,drain=0,controlled=0;
+   function usable(s){
+     return s.start && s.end && s.seconds>0 && s.start.charging===1 && s.end.charging===1 &&
+       s.start.battery>=0 && s.end.battery>=0 && s.start.battery>=s.end.battery;
+   }
    (report.sessions||[]).forEach(function(s){
-     if(s.valid && s.version===report.version && s.seconds>=600 && isFinite(s.percentPerHour)){
-       seconds+=s.seconds;drain+=s.percentPerHour*s.seconds/3600;
+     if(s.version===report.version && usable(s)){
+       seconds+=s.seconds;drain+=(s.start.battery-s.end.battery)*100;
+       if(s.valid)controlled+=s.seconds;
      }
    });
-   var rate=seconds>=1800?drain*3600/seconds:null;
+   var rate=seconds>=600 && drain>0?drain*3600/seconds:null;
    var graph=node('div','',out);
    graph.style.cssText='padding:12px 0;margin-bottom:12px;border-bottom:1px solid #444';
    node('h3','Battery consumption per hour',graph);
@@ -742,7 +747,7 @@ function nativeDownloadAction(actions, m, meta, getEpisodes) {
      node('p','Improvement vs original: '+((20-rate)/20*100).toFixed(1)+'%',graph);
      if(rate>0)node('p','Estimated full battery playback: '+(100/rate).toFixed(1)+' hours',graph);
    }
-   node('p','Based on '+Math.round(seconds/60)+' eligible minutes in retained sessions. Minimum 30 minutes; 60–90 minutes recommended. Updates after playback and on opening Settings.',graph);
+   node('p','Based on '+Math.round(seconds/60)+' observed minutes ('+Math.round(controlled/60)+' strict benchmark minutes). Everyday estimate includes interrupted sessions; charging between samples cannot be ruled out. Minimum 10 combined minutes and measurable drain. Updates after playback and on opening Settings.',graph);
    line(out,'Device',report.device+' · iOS '+report.os+' · v'+report.version);
    line(out,'Battery',pct(c.battery));
    line(out,'Power state', ['Unknown','Unplugged','Charging','Full'][c.charging]||'Unknown');
@@ -752,7 +757,7 @@ function nativeDownloadAction(actions, m, meta, getEpisodes) {
    line(out,'Session history',(report.sessions||[]).length+' / 20');
    (report.sessions||[]).forEach(function(s,i){
      var d=node('details','',out);
-     node('summary',new Date(s.date*1000).toLocaleString()+' · '+(s.engine.engine||'Unknown')+' · '+(s.valid?num(s.percentPerHour)+'%/hr':'Not comparable'),d);
+     node('summary',new Date(s.date*1000).toLocaleString()+' · '+(s.engine.engine||'Unknown')+' · '+(usable(s)?num((s.start.battery-s.end.battery)*360000/s.seconds)+'%/hr'+(s.valid?'':' (everyday estimate)'):'Not comparable'),d);
      line(d,'Session elapsed',num(s.seconds/60)+' min');
      line(d,'Battery',pct(s.start.battery)+' → '+pct(s.end.battery));
      line(d,'Engine',s.engine.engine||'Unknown');
@@ -766,7 +771,7 @@ function nativeDownloadAction(actions, m, meta, getEpisodes) {
      line(d,'Brightness',pct(s.start.brightness)+' → '+pct(s.end.brightness));
      line(d,'Thermal state (start/end)',s.start.thermal+' / '+s.end.thermal);
      line(d,'End reason',s.result);
-     if(!s.valid) node('p','Rate omitted: short session, charging, pause, background interruption or unavailable battery reading.',d);
+     if(!s.valid) node('p',usable(s)?'Included in everyday estimate; excluded from strict benchmark: '+(s.seconds<600?'short session':s.interrupted?'interruption recorded':'other eligibility condition'):'Excluded: charging at endpoint, missing reading, battery gain or invalid duration.',d);
    });
    el('batteryStatus').textContent='Battery readings are device-wide and coarse. Use unplugged sessions of 60–90 minutes for comparison.';
  };
