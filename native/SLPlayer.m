@@ -3,6 +3,7 @@
 #import "SLAudioSampler.h"
 #import "MSPlaybackPolicy.h"
 #import <AVKit/AVKit.h>
+#import <VideoToolbox/VideoToolbox.h>
 #import <MobileVLCKit/MobileVLCKit.h>
 #import <math.h>
 
@@ -14,7 +15,8 @@
 @property(nonatomic,strong) NSString *format;
 @property double offset;
 @property(copy) void (^report)(NSString *, double, double);
-@property(nonatomic,strong) AVPlayerViewController *apple;
+@property(nonatomic,strong) AVPlayer *apple;
+@property(nonatomic,strong) AVPlayerLayer *appleLayer;
 @property(nonatomic,strong) VLCMediaPlayer *vlc;
 @property(nonatomic,strong) UIView *surface;
 @property BOOL resumeRequested;
@@ -95,6 +97,10 @@
     self.surface.bounds = CGRectMake(0, 0, portrait ? size.height : size.width, portrait ? size.width : size.height);
     self.surface.center = CGPointMake(size.width / 2, size.height / 2);
     self.surface.transform = portrait ? CGAffineTransformMakeRotation(M_PI_2) : CGAffineTransformIdentity;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    self.appleLayer.frame = self.surface.bounds;
+    [CATransaction commit];
 }
 
 - (void)start {
@@ -119,18 +125,14 @@
 
 - (void)startApple {
     self.started = [NSDate date];
-    self.apple = [AVPlayerViewController new];
-    self.apple.showsPlaybackControls = NO;
-    self.apple.videoGravity = AVLayerVideoGravityResizeAspect;
-    self.apple.player = [AVPlayer playerWithURL:self.url];
-    [self addChildViewController:self.apple];
-    self.apple.view.frame = self.surface.bounds;
-    self.apple.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    [self.surface addSubview:self.apple.view];
-    [self.apple didMoveToParentViewController:self];
+    self.apple = [AVPlayer playerWithURL:self.url];
+    self.appleLayer = [AVPlayerLayer playerLayerWithPlayer:self.apple];
+    self.appleLayer.videoGravity = AVLayerVideoGravityResizeAspect;
+    self.appleLayer.frame = self.surface.bounds;
+    [self.surface.layer addSublayer:self.appleLayer];
     __weak SLPlayer *weakSelf = self;
     self.appleEnded = [NSNotificationCenter.defaultCenter addObserverForName:AVPlayerItemDidPlayToEndTimeNotification
-        object:self.apple.player.currentItem queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+        object:self.apple.currentItem queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             SLPlayer *player = weakSelf;
             if (!player) return;
             [player tick];
@@ -138,7 +140,7 @@
         }];
     if (self.offset <= 0) {
         self.applePositioned = YES;
-        [self.apple.player play];
+        [self.apple play];
     }
 }
 
@@ -146,10 +148,10 @@
     [self cancelAudioSample];
     if (self.appleEnded) [NSNotificationCenter.defaultCenter removeObserver:self.appleEnded];
     self.appleEnded = nil;
-    [self.apple.player pause];
-    [self.apple willMoveToParentViewController:nil];
-    [self.apple.view removeFromSuperview];
-    [self.apple removeFromParentViewController];
+    [self.apple pause];
+    self.appleLayer.player = nil;
+    [self.appleLayer removeFromSuperlayer];
+    self.appleLayer = nil;
     self.apple = nil;
 }
 
@@ -176,10 +178,10 @@
     else [self scheduleTick:0.4];
     if (paused) {
         [self.vlc pause];
-        [self.apple.player pause];
+        [self.apple pause];
     } else {
         [self.vlc play];
-        [self.apple.player play];
+        [self.apple play];
     }
 }
 
@@ -212,7 +214,7 @@
         return;
     }
     self.seekExpires = NSProcessInfo.processInfo.systemUptime + 10;
-    AVPlayer *engine = self.apple.player;
+    AVPlayer *engine = self.apple;
     [engine.currentItem cancelPendingSeeks];
     __weak SLPlayer *weakSelf = self;
     [engine seekToTime:CMTimeMakeWithSeconds(self.seekTarget, 1000)
@@ -278,12 +280,12 @@
 - (void)loadAudioTracks:(void (^)(NSArray<NSDictionary *> *))completion {
     if (!self.ready || self.closed) { completion(@[]); return; }
     if (self.vlc) { completion([self vlcAudioTracks]); return; }
-    AVPlayerItem *item = self.apple.player.currentItem;
+    AVPlayerItem *item = self.apple.currentItem;
     if (!item) { completion(@[]); return; }
     AVAsset *asset = item.asset;
     [asset loadValuesAsynchronouslyForKeys:@[@"availableMediaCharacteristicsWithMediaSelectionOptions"] completionHandler:^{
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (self.closed || item != self.apple.player.currentItem) { completion(@[]); return; }
+            if (self.closed || item != self.apple.currentItem) { completion(@[]); return; }
             AVMediaSelectionGroup *group = [asset mediaSelectionGroupForMediaCharacteristic:AVMediaCharacteristicAudible];
             if (!group) { completion(@[]); return; }
             AVMediaSelectionOption *selected = [item.currentMediaSelection selectedMediaOptionInMediaSelectionGroup:group];
@@ -308,7 +310,7 @@
         }
         return;
     }
-    AVPlayerItem *item = self.apple.player.currentItem;
+    AVPlayerItem *item = self.apple.currentItem;
     AVMediaSelectionGroup *group = [item.asset mediaSelectionGroupForMediaCharacteristic:AVMediaCharacteristicAudible];
     if ((NSUInteger)identifier >= group.options.count) return;
     [self cancelAudioSample];
@@ -316,12 +318,12 @@
 }
 
 - (void)sampleAudio:(SLAudioSampleResult)result {
-    if (!self.ready || !self.apple.player.currentItem || self.paused) {
+    if (!self.ready || !self.apple.currentItem || self.paused) {
         result(0,@[]);
         return;
     }
     if (!self.audioSampler) self.audioSampler = [SLAudioSampler new];
-    [self.audioSampler startWithItem:self.apple.player.currentItem result:result];
+    [self.audioSampler startWithItem:self.apple.currentItem result:result];
 }
 
 - (void)cancelAudioSample {
@@ -329,11 +331,11 @@
 }
 
 - (void)tick {
-    double time = self.vlc ? self.vlc.time.value.doubleValue / 1000 : CMTimeGetSeconds(self.apple.player.currentTime);
-    double duration = self.vlc ? self.vlc.media.length.value.doubleValue / 1000 : CMTimeGetSeconds(self.apple.player.currentItem.duration);
+    double time = self.vlc ? self.vlc.time.value.doubleValue / 1000 : CMTimeGetSeconds(self.apple.currentTime);
+    double duration = self.vlc ? self.vlc.media.length.value.doubleValue / 1000 : CMTimeGetSeconds(self.apple.currentItem.duration);
     BOOL expired = -self.started.timeIntervalSinceNow > 18;
     BOOL failed = self.vlc ? self.vlc.state == VLCMediaPlayerStateError :
-        self.apple.player.currentItem.status == AVPlayerItemStatusFailed;
+        self.apple.currentItem.status == AVPlayerItemStatusFailed;
     if (failed || (!self.ready && expired)) {
         if (!self.vlc && !self.ready && ![self.format isEqualToString:@"hls"]) {
             self.seeking = NO;
@@ -350,7 +352,7 @@
     if (!self.ready) {
         BOOL output = self.vlc ? self.vlc.hasVideoOut && time > 0 &&
             self.vlc.media.statistics.displayedPictures > 0 :
-            self.apple.player.currentItem.status == AVPlayerItemStatusReadyToPlay;
+            self.apple.currentItem.status == AVPlayerItemStatusReadyToPlay;
         if (!output || self.seeking) return;
         // Wait for seekability and duration before restoring a saved position.
         if (self.offset >= 5 && (!duration || (self.vlc && !self.vlc.isSeekable))) return;
@@ -367,7 +369,7 @@
             } else {
                 self.seeking = YES;
                 __weak SLPlayer *weakSelf = self;
-                [self.apple.player seekToTime:CMTimeMakeWithSeconds(target, 1000) toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero completionHandler:^(BOOL finished) {
+                [self.apple seekToTime:CMTimeMakeWithSeconds(target, 1000) toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero completionHandler:^(BOOL finished) {
                     dispatch_async(dispatch_get_main_queue(), ^{
                         SLPlayer *player = weakSelf;
                         if (!player || player.closed || !player.apple) return;
@@ -375,7 +377,7 @@
                         if (finished) {
                             player.applePositioned = YES;
                             player.offset = 0;
-                            [player.apple.player play];
+                            [player.apple play];
                         }
                     });
                 }];
@@ -385,7 +387,7 @@
         self.vlc.audio.muted = NO;
         if (self.apple && !self.applePositioned) {
             self.applePositioned = YES;
-            [self.apple.player play];
+            [self.apple play];
         }
         if (self.apple && time <= 0) return;
         self.ready = YES;
@@ -459,14 +461,14 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian) {
             break;
         }
     } else if (self.apple) {
-        AVPlayerItemAccessLogEvent *log = self.apple.player.currentItem.accessLog.events.lastObject;
+        AVPlayerItemAccessLogEvent *log = self.apple.currentItem.accessLog.events.lastObject;
         if (log) {
             d[@"droppedFrames"] = @(log.numberOfDroppedVideoFrames);
             if (log.indicatedBitrate > 0) d[@"indicatedBitrate"] = @(log.indicatedBitrate);
         }
-        CGSize size = self.apple.player.currentItem.presentationSize;
+        CGSize size = self.apple.currentItem.presentationSize;
         if (size.width > 0 && size.height > 0) d[@"resolution"] = [NSString stringWithFormat:@"%.0f × %.0f",size.width,size.height];
-        for (AVPlayerItemTrack *itemTrack in self.apple.player.currentItem.tracks) {
+        for (AVPlayerItemTrack *itemTrack in self.apple.currentItem.tracks) {
             AVAssetTrack *track = itemTrack.assetTrack;
             if (![track.mediaType isEqualToString:AVMediaTypeVideo] ||
                 [track statusOfValueForKey:@"formatDescriptions" error:NULL] != AVKeyValueStatusLoaded) continue;
@@ -475,6 +477,11 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian) {
             break;
         }
     }
+    NSString *codec = [d[@"codec"] lowercaseString];
+    if ([codec isEqual:@"h264"] || [codec isEqual:@"avc1"])
+        d[@"hardwareCapability"] = VTIsHardwareDecodeSupported(kCMVideoCodecType_H264) ? @"H.264 hardware supported" : @"H.264 hardware support not reported";
+    else if ([codec isEqual:@"hevc"] || [codec isEqual:@"hvc1"])
+        d[@"hardwareCapability"] = VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC) ? @"HEVC hardware supported" : @"HEVC hardware support not reported";
     return d;
 }
 
@@ -486,7 +493,7 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian) {
     if (self.closed) return;
     // Capture the final native position before tearing down either engine.
     if (self.ready && !self.seekPending && !self.seekConfirmedAt && [event isEqualToString:@"closed"]) {
-        double t = self.vlc ? self.vlc.time.value.doubleValue / 1000 : CMTimeGetSeconds(self.apple.player.currentTime);
+        double t = self.vlc ? self.vlc.time.value.doubleValue / 1000 : CMTimeGetSeconds(self.apple.currentTime);
         if (isfinite(t) && t >= 0) self.savedTime = t;
     }
     if (self.collectBatteryDiagnostics && self.ready) self.finalDiagnostics = [self batteryDiagnostics];

@@ -38,6 +38,8 @@ static NSURL *HTTPSURL(id value) {
 @property double batteryDrain;
 @property BOOL batteryPaused;
 @property BOOL batteryBackground;
+@property NSUInteger batteryBridgeToWeb;
+@property NSUInteger batteryBridgeFromWeb;
 @end
 
 @implementation App
@@ -83,6 +85,16 @@ static NSURL *HTTPSURL(id value) {
     if ([entry[@"valid"] boolValue] && seconds > 0) {
         bucket[@"benchmarkSeconds"] = @(Number(bucket[@"benchmarkSeconds"]) + seconds);
         bucket[@"benchmarkDrain"] = @(Number(bucket[@"benchmarkDrain"]) + drain);
+    }
+    NSString *engine = String(entry[@"engine"][@"engine"]);
+    if (engine.length && ![engine isEqual:@"Unavailable"]) {
+        NSMutableDictionary *engines = [bucket[@"engines"] mutableCopy] ?: [NSMutableDictionary dictionary];
+        NSMutableDictionary *engineBucket = [engines[engine] mutableCopy] ?: [NSMutableDictionary dictionary];
+        engineBucket[@"seconds"] = @(Number(engineBucket[@"seconds"]) + seconds);
+        engineBucket[@"drain"] = @(Number(engineBucket[@"drain"]) + drain);
+        engineBucket[@"sessions"] = @(Number(engineBucket[@"sessions"]) + 1);
+        engines[engine] = engineBucket;
+        bucket[@"engines"] = engines;
     }
     totals[version] = bucket;
 }
@@ -151,6 +163,8 @@ static NSURL *HTTPSURL(id value) {
         self.batteryBackground = UIApplication.sharedApplication.applicationState == UIApplicationStateBackground;
         self.batteryReasons = [NSMutableOrderedSet orderedSet];
         self.batterySeconds = 0;
+        self.batteryBridgeToWeb = 0;
+        self.batteryBridgeFromWeb = 0;
         self.batteryDrain = 0;
         self.batterySession = [[self batterySample] mutableCopy];
         [self restartBatterySegment:self.batterySession];
@@ -166,7 +180,8 @@ static NSURL *HTTPSURL(id value) {
         @"seconds":@(MAX(0, Number(end[@"uptime"]) - Number(start[@"uptime"]))),
         @"observedSeconds":@(self.batterySeconds), @"observedDrain":@(self.batteryDrain),
         @"start":start, @"end":end, @"valid":@(valid), @"reasons":self.batteryReasons.array,
-        @"version":[self batteryVersion], @"result":event, @"engine":[player batteryDiagnostics] ?: @{}} mutableCopy];
+        @"version":[self batteryVersion], @"result":event, @"engine":[player batteryDiagnostics] ?: @{},
+        @"bridgeToWeb":@(self.batteryBridgeToWeb), @"bridgeFromWeb":@(self.batteryBridgeFromWeb)} mutableCopy];
     if (self.batterySeconds > 0) entry[@"percentPerHour"] = @(self.batteryDrain * 3600 / self.batterySeconds);
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
     NSMutableDictionary *totals = [self batteryTotals];
@@ -195,6 +210,7 @@ static NSURL *HTTPSURL(id value) {
     json = [[json stringByReplacingOccurrencesOfString:@"\u2028" withString:@"\\u2028"]
             stringByReplacingOccurrencesOfString:@"\u2029" withString:@"\\u2029"];
     NSString *script = [NSString stringWithFormat:@"window.%@ && window.%@.apply(null,%@)", method, method, json];
+    if (self.batterySession) self.batteryBridgeToWeb++;
     [self.web evaluateJavaScript:script completionHandler:nil];
 }
 
@@ -311,6 +327,31 @@ static NSURL *HTTPSURL(id value) {
     [player start];
 }
 
+- (void)preparePlayback:(NSDictionary *)data {
+    NSString *token = String(data[@"token"]);
+    if (![token hasPrefix:@"prepare-"]) return;
+    [self.player close];
+    [self dismissPlayback];
+    SLPlayer *player = [[SLPlayer alloc] initWithURL:nil format:@"" title:@"" offset:0
+        report:^(NSString *event, double time, double duration) {}];
+    self.player = player;
+    self.playerToken = token;
+    __weak App *weakSelf = self;
+    player.interfaceAction = ^(NSString *name, id value) {
+        App *app = weakSelf;
+        if ([app.playerToken isEqual:token])
+            [app send:@"liteNativeInterfaceAction" arguments:@[token,name,value ?: NSNull.null]];
+    };
+    UIViewController *root = self.window.rootViewController;
+    [root addChildViewController:player];
+    player.view.frame = root.view.bounds;
+    player.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [root.view addSubview:player.view];
+    [player didMoveToParentViewController:root];
+    self.web.hidden = YES;
+    [player updateInterface:data];
+}
+
 - (void)dismissPlayback {
     [self.player detach];
     self.player = nil;
@@ -355,6 +396,7 @@ static NSURL *HTTPSURL(id value) {
     if (message.webView != self.web || !message.frameInfo.isMainFrame ||
         ![self isShell:self.web.URL] || ![message.body isKindOfClass:NSDictionary.class]) return;
     NSDictionary *body = message.body;
+    if (self.batterySession) self.batteryBridgeFromWeb++;
     if ([message.name isEqual:@"stremioAPI"]) {
         [self accountRequest:body];
         return;
@@ -384,6 +426,7 @@ static NSURL *HTTPSURL(id value) {
     } else if ([action isEqual:@"metadata"]) {
         [self.downloads updateMetadata:[self media:body] identifier:String(body[@"id"])];
     }
+    else if ([action isEqual:@"preparePlayback"]) [self preparePlayback:body];
     else if ([action isEqual:@"play"]) [self play:body];
     else if ([action isEqual:@"interface"]) {
         if ([self.playerToken isEqual:String(body[@"token"])]) [self.player updateInterface:body];

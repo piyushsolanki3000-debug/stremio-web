@@ -1,10 +1,26 @@
 #import "SLPlaybackChrome.h"
 #import <MediaPlayer/MediaPlayer.h>
+#import <ImageIO/ImageIO.h>
 #import <math.h>
 
 static NSString *Timestamp(double time) {
     NSInteger seconds = (NSInteger)MAX(0, time);
     return [NSString stringWithFormat:@"%ld:%02ld", (long)(seconds / 60), (long)(seconds % 60)];
+}
+
+static UIImage *Downsample(NSData *data, NSUInteger size) {
+    if (!data.length) return nil;
+    CGImageSourceRef source = CGImageSourceCreateWithData((__bridge CFDataRef)data, NULL);
+    if (!source) return nil;
+    NSDictionary *options=@{(__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways:@YES,
+        (__bridge NSString *)kCGImageSourceCreateThumbnailWithTransform:@YES,
+        (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize:@(size)};
+    CGImageRef thumbnail = CGImageSourceCreateThumbnailAtIndex(source,0,(__bridge CFDictionaryRef)options);
+    CFRelease(source);
+    if (!thumbnail) return nil;
+    UIImage *image = [UIImage imageWithCGImage:thumbnail];
+    CGImageRelease(thumbnail);
+    return image;
 }
 
 @interface SLPlaybackChrome ()
@@ -25,6 +41,9 @@ static NSString *Timestamp(double time) {
 @property(nonatomic,strong) UIView *panel;
 @property(nonatomic,strong) UILabel *panelTitle;
 @property(nonatomic,strong) UITableView *table;
+@property(nonatomic,strong) NSCache<NSString *, UIImage *> *thumbnails;
+@property(nonatomic,strong) NSMutableDictionary<NSString *, NSURLSessionDataTask *> *thumbnailTasks;
+@property NSUInteger menuGeneration;
 @property(nonatomic,copy) NSArray *rows;
 @property(nonatomic,copy) NSDictionary *metadata;
 @property(nonatomic,copy) NSArray *cues;
@@ -54,7 +73,9 @@ static NSString *Timestamp(double time) {
     button.accessibilityIdentifier = action;
     [button setTitle:title forState:UIControlStateNormal];
     [button addTarget:self action:@selector(pressed:) forControlEvents:UIControlEventTouchUpInside];
-    [button.widthAnchor constraintGreaterThanOrEqualToConstant:46].active = YES;
+    NSLayoutConstraint *width = [button.widthAnchor constraintGreaterThanOrEqualToConstant:46];
+    width.priority = UILayoutPriorityDefaultHigh;
+    width.active = YES;
     return button;
 }
 
@@ -145,6 +166,10 @@ static NSString *Timestamp(double time) {
     self.table = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
     self.table.backgroundColor = UIColor.clearColor;
     self.table.separatorColor = [UIColor colorWithWhite:.24 alpha:1];
+    self.table.rowHeight = 57;
+    self.thumbnails = [NSCache new];
+    self.thumbnails.countLimit = 48;
+    self.thumbnailTasks = [NSMutableDictionary dictionary];
     self.table.dataSource = self;
     self.table.delegate = self;
     [self.panel addSubview:self.table];
@@ -191,6 +216,12 @@ static NSString *Timestamp(double time) {
     self.transport.arrangedSubviews.lastObject.hidden = ![metadata[@"hasNext"] boolValue];
     NSString *url = metadata[@"artwork"];
     if (self.loading && url.length && ![url isEqual:self.artworkURL]) {
+        if ([url hasPrefix:@"data:image/jpeg;base64,"] && url.length < 2400000) {
+            self.artworkURL = url;
+            NSData *data = [[NSData alloc] initWithBase64EncodedString:[url substringFromIndex:23] options:0];
+            self.artwork.image = Downsample(data, 1280);
+            return;
+        }
         NSURL *imageURL = [NSURL URLWithString:url];
         if (![imageURL.scheme.lowercaseString isEqual:@"https"] || !imageURL.host.length || imageURL.user || imageURL.password) return;
         self.artworkURL = url;
@@ -198,7 +229,7 @@ static NSString *Timestamp(double time) {
         __weak typeof(self) weakSelf = self;
         self.artworkTask = [NSURLSession.sharedSession dataTaskWithURL:imageURL completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
             if (!data.length || data.length > 8*1024*1024) return;
-            UIImage *image = [UIImage imageWithData:data];
+            UIImage *image = Downsample(data, 1280);
             dispatch_async(dispatch_get_main_queue(), ^{
                 SLPlaybackChrome *view = weakSelf;
                 if (view.loading && [view.artworkURL isEqual:url]) view.artwork.image = image;
@@ -394,6 +425,7 @@ static NSString *Timestamp(double time) {
 }
 
 - (void)showMenu:(NSDictionary *)menu {
+    self.menuGeneration++;
     self.rows = menu[@"rows"];
     self.panelTitle.text = menu[@"title"];
     self.panel.hidden = NO;
@@ -403,6 +435,7 @@ static NSString *Timestamp(double time) {
 }
 
 - (void)clearMenu {
+    self.menuGeneration++;
     self.panel.hidden = YES;
     self.rows = nil;
     [self.table reloadData];
@@ -422,26 +455,36 @@ static NSString *Timestamp(double time) {
     cell.detailTextLabel.text = item[@"detail"];
     cell.detailTextLabel.textColor = UIColor.lightGrayColor;
     cell.imageView.image = nil;
-    NSString *url = item[@"artwork"];
-    NSURL *remote = url.length ? [NSURL URLWithString:url] : nil;
-    if ([remote.scheme.lowercaseString isEqual:@"https"]) {
-        cell.imageView.image = [UIImage new];
-        __weak typeof(self) weakSelf = self;
-        [[NSURLSession.sharedSession dataTaskWithURL:remote completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
-            if (!data.length || data.length>2*1024*1024) return;
-            UIImage *image = [UIImage imageWithData:data];
-            dispatch_async(dispatch_get_main_queue(), ^{
-                SLPlaybackChrome *view = weakSelf;
-                if (image && path.row < view.rows.count && view.rows[path.row]==item &&
-                    [table cellForRowAtIndexPath:path]==cell) {
-                    cell.imageView.image = image;
-                    [cell setNeedsLayout];
-                }
-            });
-        }] resume];
-    }
+    id artwork = item[@"artwork"];
+    NSArray *urls = [artwork isKindOfClass:NSArray.class] ? artwork : artwork ? @[artwork] : @[];
+    [self loadThumbnail:urls index:0 cell:cell path:path];
     return cell;
 }
+- (void)loadThumbnail:(NSArray *)urls index:(NSUInteger)index cell:(UITableViewCell *)cell path:(NSIndexPath *)path {
+    if (index >= urls.count) return;
+    NSString *url = urls[index];
+    NSURL *remote = [NSURL URLWithString:url];
+    if (![remote.scheme.lowercaseString isEqual:@"https"] || !remote.host.length) return;
+    UIImage *cached = [self.thumbnails objectForKey:url];
+    if (cached) {cell.imageView.image=cached;return;}
+    if (self.thumbnailTasks[url]) return;
+    NSUInteger generation = self.menuGeneration;
+    __weak typeof(self) weakSelf = self;
+    NSURLSessionDataTask *task = [NSURLSession.sharedSession dataTaskWithURL:remote completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        UIImage *image = data.length <= 2*1024*1024 ? Downsample(data, 86) : nil;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            SLPlaybackChrome *view = weakSelf;
+            [view.thumbnailTasks removeObjectForKey:url];
+            if (image) [view.thumbnails setObject:image forKey:url];
+            if (view.menuGeneration != generation || view.panel.hidden || [view.table cellForRowAtIndexPath:path]!=cell) return;
+            if (image) {cell.imageView.image=image;[cell setNeedsLayout];}
+            else [view loadThumbnail:urls index:index+1 cell:cell path:path];
+        });
+    }];
+    self.thumbnailTasks[url] = task;
+    [task resume];
+}
+
 - (void)tableView:(UITableView *)table didSelectRowAtIndexPath:(NSIndexPath *)path {
     [table deselectRowAtIndexPath:path animated:NO];
     NSString *identifier = self.rows[path.row][@"id"];
@@ -451,6 +494,7 @@ static NSString *Timestamp(double time) {
 - (void)invalidate {
     [self.hideTimer invalidate];
     [self.artworkTask cancel];
+    for(NSURLSessionDataTask *task in self.thumbnailTasks.allValues)[task cancel];
     self.action = nil;
 }
 @end

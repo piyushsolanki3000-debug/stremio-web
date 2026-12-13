@@ -221,6 +221,7 @@ function bindNativeVideo() {
 
 function nativePlay(rec, info, title) {
   document.documentElement.classList.add('nativePlayback');
+  nativeUIKitPendingState=null;
   rec.nativeTitle=title;
   rec.native = {token: String(++nativeToken), phase:'loading', time:0, duration:0, paused:false};
   nativeSend('play', {token:rec.native.token, url:rec.url, title:title,
@@ -773,6 +774,10 @@ function nativeDownloadAction(actions, m, meta, getEpisodes) {
      var stat=totals[version], everyday=stat.seconds>=600&&stat.drain>0?(stat.drain*3600/stat.seconds).toFixed(1)+'%/hr':'Collecting data';
      var benchmark=stat.benchmarkSeconds>=600&&stat.benchmarkDrain>0?(stat.benchmarkDrain*3600/stat.benchmarkSeconds).toFixed(1)+'%/hr':'Unavailable';
      line(versions,version,stat.sessions+' sessions · '+Math.round(stat.seconds/60)+' min · Everyday '+everyday+' · Controlled '+benchmark);
+     Object.keys(stat.engines||{}).forEach(function(engine){
+       var sample=stat.engines[engine],rate=sample.seconds>=600&&sample.drain>0?(sample.drain*3600/sample.seconds).toFixed(1)+'%/hr':'Collecting data';
+       line(versions,engine,sample.sessions+' sessions · '+Math.round(sample.seconds/60)+' min · '+rate);
+     });
    });
    line(out,'Device',report.device+' · iOS '+report.os+' · v'+report.version);
    line(out,'Battery',pct(c.battery));
@@ -789,6 +794,12 @@ function nativeDownloadAction(actions, m, meta, getEpisodes) {
      line(d,'Battery',pct(s.start.battery)+' → '+pct(s.end.battery));
      line(d,'Engine',s.engine.engine||'Unknown');
      line(d,'Container',s.engine.format||'Unknown');
+     line(d,'Playback interface',s.engine.interface||'Unavailable');
+     line(d,'VideoToolbox capability',s.engine.hardwareCapability||'Unavailable');
+     line(d,'WebKit',s.engine.webKit||'Unavailable');
+     line(d,'WebKit process CPU and memory','Unavailable via public API');
+     line(d,'Bridge messages',s.bridgeToWeb==null?'Unavailable':s.bridgeToWeb+' to WebKit · '+s.bridgeFromWeb+' from WebKit');
+     line(d,'Playback progress messages',s.engine.progressMessages==null?'Unavailable':s.engine.progressMessages);
      line(d,'Hardware decoding',s.engine.hardware||'Unverified');
      line(d,'Resolution',s.engine.resolution||'Unavailable');
      line(d,'Video codec',s.engine.codec||'Unavailable');
@@ -842,9 +853,24 @@ function liteNativeCaptionAt(time) {
 var nativeUIKitMenuObserver, nativeUIKitMenuType, nativeUIKitActions = Object.create(null);
 var nativeUIKitMenuSerial = 0;
 var nativeUIKitOnline = !!window.liteNativeUIKit;
+var nativeUIKitPendingState;
+function nativeUIKitPrepare(media,title){
+  if(!nativeUIKitOnline)return;
+  nativeUIKitPendingState={token:'prepare-'+String(++nativeToken)};
+  document.documentElement.classList.add('nativePlayback');
+  nativeSend('preparePlayback',{token:nativeUIKitPendingState.token,
+    configuration:nativeUIKitConfiguration({mediaType:media.type},title,media)});
+}
+function nativeUIKitDismissPending(){
+  if(!nativeUIKitPendingState)return;
+  nativeSend('dismissPlayback',{token:nativeUIKitPendingState.token});
+  nativeUIKitPendingState=null;
+  nativeUIKitStopMenu();
+  document.documentElement.classList.remove('nativePlayback');
+}
 
 function nativeUIKitPost(payload) {
-  var rec=playingRecord,state=rec&&rec.native;
+  var rec=playingRecord,state=rec&&rec.native||nativeUIKitPendingState;
   if(!nativeUIKitOnline||!state)return;
   payload.token=state.token;
   nativeSend('interface',payload);
@@ -854,7 +880,7 @@ function nativeUIKitConfiguration(rec,title,media) {
   var seg=rec.segments||{}, cat=rec.catalogSegments||{}, next=rec.nextDownloaded||nextVideos[rec.video];
   function pair(values){return values&&values.length===2 ? values.map(function(time){return time/1000}) : []}
   media=media||rec.titleMeta||{};
-  var backdrop=[media.litePreferredBackdrop,media.loadingBackdrop,media.background,media.backdrop,media.poster].filter(function(url){return /^https:\/\//i.test(url||'')})[0];
+  var backdrop=[media.litePreferredBackdrop,media.loadingBackdrop,media.background,media.backdrop,media.artwork,media.poster].filter(function(url){return /^(https:\/\/|data:image\/jpeg;base64,)/i.test(url||'')})[0];
   return {title:title||rec.nativeTitle||media.name||'Video',
     artwork:backdrop ? liteBackdropVersions(backdrop,1024)[0] : '',
     series:rec.mediaType==='series'&&!rec.offline, offline:!!rec.offline, hasNext:!!next,
@@ -974,7 +1000,7 @@ function nativeUIKitEpisodes(season) {
         nativeUIKitStopMenu();nativeUIKitPost({dismissMenu:true});
         if(ep.id!==rec.video)ctx.play(ep.id);
       },'E'+ep.episode+(ep.id===rec.video?' · Now playing':percent?' · '+percent+'% watched':''),
-      liteEpisodeArtwork(ep,ctx.meta,rec.titleMeta||{}));
+      liteEpisodeArtworkCandidates(ep,ctx.meta,rec.titleMeta||{}));
     });
     nativeUIKitPost({menu:{title:title(season),rows:rows}});
   }
@@ -984,6 +1010,13 @@ function nativeUIKitEpisodes(season) {
 
 window.liteNativeInterfaceAction = function(token, action, value) {
   var rec=playingRecord;
+  if(nativeUIKitPendingState&&nativeUIKitPendingState.token===token){
+    if(action==='close'){nativeUIKitDismissPending();el('liteClose').click()}
+    else if(action==='sources'){el('liteSources').click();nativeUIKitMirrorMenu('sources')}
+    else if(action==='dismissMenu'){nativeUIKitStopMenu();liteClosePanel()}
+    else if(action==='select'&&nativeUIKitActions[value])nativeUIKitActions[value]();
+    return;
+  }
   if(!rec||!rec.native||rec.native.token!==token)return;
   if(action==='close'){
     nativeUIKitStopMenu();

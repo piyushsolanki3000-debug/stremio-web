@@ -17,7 +17,7 @@ xcrun --sdk iphoneos ibtool --minimum-deployment-target 12.0 --target-device ipa
   --compile "$APP/LaunchScreen.storyboardc" native/LaunchScreen.storyboard
 xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=12.0 \
   -fobjc-arc -Werror=unguarded-availability -framework UIKit -framework WebKit \
-  -framework CoreGraphics -framework ImageIO -framework AVFoundation -framework AVKit -framework CoreMedia -framework MediaToolbox -framework MediaPlayer \
+  -framework CoreGraphics -framework ImageIO -framework AVFoundation -framework AVKit -framework CoreMedia -framework MediaToolbox -framework MediaPlayer -framework VideoToolbox -framework QuartzCore \
   -F "$(dirname "$VLC")" -framework MobileVLCKit -Wl,-rpath,@executable_path/Frameworks \
   native/main.m native/SLPlayer.m native/SLPlaybackChrome.m native/SLDownloads.m native/SLAudioSampler.m native/MSPlaybackPolicy.c -o "$APP/StremioLite"
 sh native/embed-vlckit.sh "$VLC" "$APP"
