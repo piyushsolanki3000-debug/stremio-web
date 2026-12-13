@@ -178,12 +178,12 @@ replace("function revealControls(){clearTimeout(fullTimer);",
         "function revealControls(){if(el('videoWrap').classList.contains('controlsHidden')&&v.readyState>=2)liteNativeTimeline(v.currentTime);clearTimeout(fullTimer);")
 replace("function applePreferred(){return el('applePreference').checked}", "function applePreferred(){return false}")
 replace("function applePreferred(){return false}", "bindNativeVideo();function applePreferred(){return false}")
-replace("if(custom&&!fresh){saveLocal();v.pause();",
-        "if(custom&&!fresh){saveLocal();closeNativePlayback();v.pause();")
+replace("if(custom&&!fresh){liteCheckpoint();v.pause();",
+        "if(custom&&!fresh){liteCheckpoint();closeNativePlayback();v.pause();")
 replace("function startSource(automatic){loadSubtitleSources(m.type||type,id,st);",
         "function startSource(automatic){if(info.format==='mkv'&&!el('nativeMkv').checked)return;loadSubtitleSources(m.type||type,id,st);closeNativePlayback();")
-replace("el('backPlayer').onclick=function(){saveLocal();el('video').pause();exitExpanded();show('detail');var batch=el('detail').querySelector('.streamBatch');if(batch){var popup=el('detail').querySelector('.sourceModal');if(popup)popup.hidden=false;else batch.scrollIntoView()}}",
-        "el('backPlayer').onclick=function(){saveLocal();syncProgress(true);v.pause();closeNativePlayback();liteClosePanel();exitExpanded();show(playingRecord&&playingRecord.offline?'nativeDownloads':'detail')}")
+replace("el('backPlayer').onclick=function(){liteCheckpoint();el('video').pause();exitExpanded();show('detail');var batch=el('detail').querySelector('.streamBatch');if(batch){var popup=el('detail').querySelector('.sourceModal');if(popup)popup.hidden=false;else batch.scrollIntoView()}}",
+        "el('backPlayer').onclick=function(){liteCheckpoint();v.pause();closeNativePlayback();liteClosePanel();exitExpanded();show(playingRecord&&playingRecord.offline?'nativeDownloads':'detail')}")
 replace("el('retrySources').onclick=function(){el('backPlayer').click()}", "el('retrySources').onclick=function(){el('liteSources').click()}")
 replace("var ok=!el('compat').checked||rows[i].getAttribute('data-incompatible')!=='yes';",
         "var ok=(el('nativeMkv').checked||rows[i].getAttribute('data-format')!=='mkv')&&"
@@ -267,12 +267,12 @@ progress_code("function saveLocal()", "el('saveProgress').onclick", lambda s:
      .replace("v.getAttribute('src')!==playingRecord.url||v.readyState<1||v.seeking",
               "!playbackMatches()||(!playingRecord.native&&(v.readyState<1||v.seeking))")
      .replace("v.currentTime", "playbackTime()"))
-progress_code("function syncProgress(auto)", "v.addEventListener('seeked',saveLocal)", lambda s:
+progress_code("function syncProgress(auto,pending)", "v.addEventListener('seeked',saveLocal)", lambda s:
     s.replace("!playingRecord||", "!playingRecord||!playingRecord.item||", 1)
      .replace("v.getAttribute('src')!==playingRecord.url", "!playbackMatches()", 1)
      .replace("!isFinite(v.duration)||v.currentTime<1", "!(playbackDuration()>0)||playbackTime()<1", 1)
-     .replace("Math.round(v.currentTime*1000),duration=Math.round(v.duration*1000)",
-              "Math.round(playbackTime()*1000),duration=Math.round(playbackDuration()*1000)", 1))
+     .replace("Math.round(v.currentTime*1000)", "Math.round(playbackTime()*1000)", 1)
+     .replace("Math.round(v.duration*1000)", "Math.round(playbackDuration()*1000)", 1))
 replace("prev.item===m.id&&isFinite(v.duration)&&v.duration>0&&v.currentTime>=v.duration-15",
         "prev.item===m.id&&playbackDuration()>0&&playbackTime()>=playbackDuration()-15")
 
