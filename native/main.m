@@ -79,7 +79,7 @@ static NSURL *HTTPSURL(id value) {
         [end[@"charging"] integerValue] == UIDeviceBatteryStateUnplugged && !self.batteryInterrupted && drain >= 0;
     NSMutableDictionary *entry = [@{@"date":@([[NSDate date] timeIntervalSince1970]), @"seconds":@(elapsed),
         @"start":start, @"end":end, @"valid":@(valid), @"interrupted":@(self.batteryInterrupted),
-        @"result":event, @"engine": [player batteryDiagnostics] ?: @{}} mutableCopy];
+        @"version":[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"", @"result":event, @"engine": [player batteryDiagnostics] ?: @{}} mutableCopy];
     if (valid) entry[@"percentPerHour"] = @(drain * 3600 / elapsed);
     NSMutableArray *history = [[NSUserDefaults.standardUserDefaults arrayForKey:@"liteBatterySessions"] mutableCopy] ?: [NSMutableArray array];
     [history insertObject:entry atIndex:0];
