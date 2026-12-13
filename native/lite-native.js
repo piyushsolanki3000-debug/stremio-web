@@ -185,7 +185,15 @@ function bindNativeVideo() {
     if (key === 'currentTime') descriptor.set = function(time) {
       var native = state();
       if (!native) property.set.call(this, time);
-      else if (native.phase === 'ready' && isFinite(time)) nativeControl('seek',time);
+      else if (native.phase === 'ready' && isFinite(time)) {
+        native.seekTarget = Math.max(0,Math.min(native.duration||time,time));
+        native.seekDeadline = Date.now()+4000;
+        nativeControl('seek',native.seekTarget);
+        if(!liteScrubbing) {
+          liteSetSeekPosition(Math.round(native.seekTarget/native.duration*1000));
+          el('clock').textContent=Math.floor(native.seekTarget/60)+':'+('0'+Math.floor(native.seekTarget%60)).slice(-2);
+        }
+      }
     };
     Object.defineProperty(v,key,descriptor);
   });
@@ -260,6 +268,10 @@ window.liteNativePlayback = function(token, event, time, duration) {
     return;
   }
   if (event === 'progress') {
+    if(state.seekDeadline){
+      if(Math.abs(time-state.seekTarget)<=2 || Date.now()>=state.seekDeadline)state.seekDeadline=0;
+      else return;
+    }
     v.ontimeupdate();
     var now = Date.now();
     if (time >= 15 && rec.provider && !rec.providerSaved && rec.account === auth) {
