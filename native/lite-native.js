@@ -721,10 +721,10 @@ function nativeDownloadAction(actions, m, meta, getEpisodes) {
    graph.style.cssText='padding:12px 0;margin-bottom:12px;border-bottom:1px solid #444';
    node('h3','Battery consumption per hour',graph);
    var scale=Math.max(20,rate||0);
-   [['Original Stremio Lite',20],['StremIOS benchmark',12],['Stretch target',10],['Current v'+report.version,rate]].forEach(function(row,i){
+   [['Original Stremio Lite',20],['StremIOS benchmark',12],['Stretch target',10],['Apple rated video playback (up to 10 hours, new battery)',10],['Current v'+report.version,rate]].forEach(function(row,i){
      node('p',row[0]+' · '+(row[1]===null?'Collecting data':row[1].toFixed(1)+'%/hr'),graph);
      var track=node('div','',graph);track.style.cssText='height:14px;background:#303030;border-radius:5px;overflow:hidden';
-     var bar=node('div','',track);bar.style.cssText='height:100%;background:'+['#777','#aaa','#ddd','#fff'][i]+';width:'+(row[1]===null?0:row[1]/scale*100)+'%';
+     var bar=node('div','',track);bar.style.cssText='height:100%;background:'+['#777','#aaa','#ddd','#999','#fff'][i]+';width:'+(row[1]===null?0:row[1]/scale*100)+'%';
    });
    if(rate!==null){
      node('p','Improvement vs original: '+((20-rate)/20*100).toFixed(1)+'%',graph);
