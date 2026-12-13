@@ -368,13 +368,34 @@
     self.report(@"progress", time, duration);
 }
 
+static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian) {
+    char text[5] = {0};
+    for (NSUInteger index = 0; index < 4; index++) {
+        NSUInteger shift = (littleEndian ? index : 3 - index) * 8;
+        unsigned char character = (code >> shift) & 0xff;
+        if (character < 32 || character > 126) return nil;
+        text[index] = character;
+    }
+    return [[NSString stringWithUTF8String:text] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+}
+
 - (NSDictionary *)batteryDiagnostics {
     if (self.finalDiagnostics) return self.finalDiagnostics;
     NSMutableDictionary *d = [@{@"engine": self.vlc ? @"VLC" : (self.apple ? @"AVPlayer" : @"Unavailable"),
         @"hardware": self.vlc ? @"Requested; actual decoder unverified" : @"System managed; actual decoder unverified",
         @"format": self.format ?: @"Unknown"} mutableCopy];
     if (self.vlc) {
-        d[@"displayedPictures"] = @(self.vlc.media.statistics.displayedPictures);
+        VLCMediaStats stats = self.vlc.media.statistics;
+        d[@"displayedPictures"] = @(stats.displayedPictures);
+        d[@"droppedFrames"] = @(stats.lostPictures);
+        CGSize size = self.vlc.videoSize;
+        if (size.width > 0 && size.height > 0) d[@"resolution"] = [NSString stringWithFormat:@"%.0f × %.0f", size.width, size.height];
+        for (NSDictionary *track in self.vlc.media.tracksInformation) {
+            if (![track[VLCMediaTracksInformationType] isEqual:VLCMediaTracksInformationTypeVideo]) continue;
+            NSNumber *codec = track[VLCMediaTracksInformationCodec];
+            if ([codec isKindOfClass:NSNumber.class]) d[@"codec"] = SLCodecLabel(codec.unsignedIntValue, YES);
+            break;
+        }
     } else if (self.apple) {
         AVPlayerItemAccessLogEvent *log = self.apple.player.currentItem.accessLog.events.lastObject;
         if (log) {
@@ -383,6 +404,14 @@
         }
         CGSize size = self.apple.player.currentItem.presentationSize;
         if (size.width > 0 && size.height > 0) d[@"resolution"] = [NSString stringWithFormat:@"%.0f × %.0f",size.width,size.height];
+        for (AVPlayerItemTrack *itemTrack in self.apple.player.currentItem.tracks) {
+            AVAssetTrack *track = itemTrack.assetTrack;
+            if (![track.mediaType isEqualToString:AVMediaTypeVideo] ||
+                [track statusOfValueForKey:@"formatDescriptions" error:NULL] != AVKeyValueStatusLoaded) continue;
+            id description = track.formatDescriptions.firstObject;
+            if (description) d[@"codec"] = SLCodecLabel(CMFormatDescriptionGetMediaSubType((__bridge CMFormatDescriptionRef)description), NO);
+            break;
+        }
     }
     return d;
 }
@@ -398,7 +427,7 @@
         double t = self.vlc ? self.vlc.time.value.doubleValue / 1000 : CMTimeGetSeconds(self.apple.player.currentTime);
         if (isfinite(t) && t >= 0) self.savedTime = t;
     }
-    self.finalDiagnostics = [self batteryDiagnostics];
+    if (self.collectBatteryDiagnostics && self.ready) self.finalDiagnostics = [self batteryDiagnostics];
     self.closed = YES;
     [self.timer invalidate];
     [self removeApple];

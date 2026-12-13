@@ -6,6 +6,7 @@
                      title:(NSString *)title
                     offset:(double)offset
                     report:(void (^)(NSString *event, double time, double duration))report;
+@property(nonatomic) BOOL collectBatteryDiagnostics;
 - (NSDictionary *)batteryDiagnostics;
 - (void)start;
 - (void)close;

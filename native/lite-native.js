@@ -280,7 +280,14 @@ window.liteNativePlayback = function(token, event, time, duration, sequence) {
   }
   if (event === 'progress' || seekResult) {
     v.ontimeupdate();
-    if(seekResult){if(event==='seeked')saveLocal();return}
+    if(seekResult){
+      if(event==='seeked'){
+        if(time<1&&rec.item&&rec.account===auth){
+          try{localStorage.removeItem('liteProgress:'+rec.item+':'+rec.video)}catch(error){}
+        }else saveLocal();
+      }
+      return;
+    }
     var now = Date.now();
     if (time >= 15 && rec.provider && !rec.providerSaved && rec.account === auth) {
       rec.providerSaved = true;

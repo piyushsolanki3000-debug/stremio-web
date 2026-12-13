@@ -278,12 +278,13 @@ static NSURL *HTTPSURL(id value) {
             }
             BOOL ended = [event isEqual:@"ended"];
             BOOL checkpoint = ([event isEqual:@"progress"] || [event isEqual:@"seeked"]) && fabs(time - lastOfflineSave) >= 15;
-            if (offline && (ended || (time > 0 && (checkpoint || [event isEqual:@"closed"])))) {
+            if (offline && (ended || (duration > 0 && (checkpoint || [event isEqual:@"seeked"] || [event isEqual:@"closed"])))) {
                 lastOfflineSave = ended ? 0 : time;
                 [self.downloads savePosition:lastOfflineSave identifier:identifier];
             }
             [self send:@"liteNativePlayback" arguments:@[token, event, @(time), @(duration), @(sequence)]];
         }];
+    player.collectBatteryDiagnostics = [self batteryEnabled];
     self.player = player;
     [root addChildViewController:player];
     player.view.frame = root.view.bounds;
@@ -347,6 +348,7 @@ static NSURL *HTTPSURL(id value) {
         BOOL enabled = [body[@"enabled"] isEqual:@YES];
         [NSUserDefaults.standardUserDefaults setBool:enabled forKey:@"liteBatteryEnabled"];
         UIDevice.currentDevice.batteryMonitoringEnabled = enabled;
+        self.player.collectBatteryDiagnostics = enabled;
         if (!enabled) { self.batterySession = nil; self.batteryToken = nil; self.batterySegmentStart = nil; }
         [self batteryReport];
     } else if ([action isEqual:@"batteryClear"]) {
