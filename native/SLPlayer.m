@@ -504,7 +504,7 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian) {
         [MSVLCRetirement retire:self.vlc completion:nil];
         self.vlc = nil;
     }
-    [AVAudioSession.sharedInstance setActive:NO withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation error:NULL];
+    if (self.started) [AVAudioSession.sharedInstance setActive:NO withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation error:NULL];
     [self.chrome setPlaying:NO];
     [self.chrome setLoading:NO];
     self.report(event, self.savedTime, self.savedDuration);
@@ -515,6 +515,5 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian) {
     [self willMoveToParentViewController:nil];
     [self.view removeFromSuperview];
     [self removeFromParentViewController];
-}
 }
 @end

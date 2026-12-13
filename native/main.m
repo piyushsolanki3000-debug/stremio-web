@@ -271,6 +271,7 @@ static NSURL *HTTPSURL(id value) {
     UIViewController *root = self.window.rootViewController;
     if (!url ||
         ([format isEqual:@"mkv"] && ![payload[@"mkv"] isEqual:@YES])) {
+        if ([self.playerToken hasPrefix:@"prepare-"]) [self dismissPlayback];
         [self send:@"liteNativePlayback" arguments:@[token, @"failed", @0, @0]];
         return;
     }

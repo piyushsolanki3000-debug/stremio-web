@@ -139,12 +139,16 @@ static UIImage *Downsample(NSData *data, NSUInteger size) {
     [self.slider addTarget:self action:@selector(accessibleSeek:) forControlEvents:UIControlEventValueChanged];
     UIView *seekTarget = [UIView new];
     seekTarget.accessibilityElements = @[self.slider];
-    self.slider.userInteractionEnabled = NO;
+    self.slider.userInteractionEnabled = YES;
     [seekTarget addSubview:self.slider];
+    UIView *seekTouch = [UIView new];
+    seekTouch.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    seekTouch.isAccessibilityElement = NO;
+    [seekTarget addSubview:seekTouch];
     UIPanGestureRecognizer *seek = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(seekGesture:)];
-    [seekTarget addGestureRecognizer:seek];
+    [seekTouch addGestureRecognizer:seek];
     UITapGestureRecognizer *seekTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(seekGesture:)];
-    [seekTarget addGestureRecognizer:seekTap];
+    [seekTouch addGestureRecognizer:seekTap];
     [self.controls addSubview:seekTarget];
     self.clock = [self label:14];
     [self.controls addSubview:self.clock];
@@ -198,6 +202,7 @@ static UIImage *Downsample(NSData *data, NSUInteger size) {
     UIView *seekTarget = self.slider.superview;
     seekTarget.frame = CGRectMake(20,h-121,w-40,56);
     self.slider.frame = seekTarget.bounds;
+    seekTarget.subviews.lastObject.frame = seekTarget.bounds;
     self.clock.frame = CGRectMake(22,h-72,110,30);
     self.skipButton.frame = CGRectMake(w-164,h*.67,144,44);
     self.status.frame = CGRectMake(20,(h-40)/2,w-40,40);
@@ -359,6 +364,10 @@ static UIImage *Downsample(NSData *data, NSUInteger size) {
 }
 
 - (void)refreshSkip {
+    if (self.loading || !self.panel.hidden || self.duration <= 0) {
+        self.skipButton.hidden = YES;
+        return;
+    }
     NSArray *intro = [self introMarker];
     if (!self.introSkipped && intro.count==2 && self.time >= [intro[0] doubleValue] &&
         self.time < [intro[1] doubleValue] && [intro[1] doubleValue]<self.duration) {

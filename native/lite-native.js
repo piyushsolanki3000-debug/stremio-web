@@ -160,8 +160,10 @@ function nativeControl(command, time) {
 function closeNativePlayback() {
   liteStopAutoSync();
   if (playingRecord && playingRecord.native) {
-    nativeControl('close');
-    playingRecord.native.phase = 'closed';
+    if(playingRecord.native.phase!=='closed'){
+      nativeControl('close');
+      playingRecord.native.phase = 'closed';
+    }else if(nativeUIKitOnline) nativeSend('dismissPlayback',{token:playingRecord.native.token});
   }
   document.documentElement.classList.remove('nativePlayback');
 }
@@ -250,6 +252,7 @@ window.liteNativePlayback = function(token, event, time, duration, sequence) {
     if(nativeUIKitOnline&&seekResult&&(sequence||0)>(state.seekSequence||0))state.seekSequence=sequence;
     if((sequence||0)!==(state.seekSequence||0)||(!seekResult&&state.seekPending))return;
     if(seekResult){
+      if(nativeUIKitOnline)liteStopAutoSync();
       state.seekPending=false;
       if(event==='seekFailed')el('litePlayerStatus').textContent='Could not seek to that position.';
       else el('litePlayerStatus').textContent='';
@@ -348,6 +351,7 @@ window.liteNativeOffline = function(token, item) {
   rec.item = item.item;
   rec.video = item.video;
   rec.mediaType = item.mediaType;
+  nativeUIKitConfigure();
   rec.account = auth;
 };
 
