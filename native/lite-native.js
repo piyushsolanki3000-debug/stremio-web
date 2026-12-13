@@ -336,7 +336,10 @@ window.liteNativePlayback = function(token, event, time, duration, sequence) {
     liteRefreshDetailPosition(rec,0);
   }
   else {
-    if(!rec.completionQueued&&isFinite(time))liteRefreshDetailPosition(rec,time);
+    if(!rec.completionQueued&&isFinite(time)){
+      liteRefreshDetailPosition(rec,time);
+      if(event==='closed'&&nativeUIKitOnline)nativeUIKitRememberResume(rec,time,duration);
+    }
     if (el('autoSync').checked) syncProgress(true);
     done();
   }
@@ -895,6 +898,20 @@ function nativeUIKitConfiguration(rec,title,media) {
 function nativeUIKitConfigure() {
   if(nativeUIKitOnline&&playingRecord&&playingRecord.native)
     nativeUIKitPost({configuration:nativeUIKitConfiguration(playingRecord)});
+}
+
+function nativeUIKitRememberResume(rec,time,duration){
+  if(!auth||rec.account!==auth||!rec.item||!rec.video||rec.awaitResume||time<1||duration<=0)return;
+  var existing=libraryItems.filter(function(item){return item._id===rec.item})[0];
+  if(existing&&Date.parse(existing._mtime||0)>rec.started)return;
+  var base=existing||temporaryPlaybackItem(rec);
+  var item=Object.assign({},base,{state:Object.assign({},base.state,{video_id:rec.video,
+    timeOffset:Math.round(time*1000),duration:Math.round(duration*1000)}),_mtime:new Date().toISOString()});
+  if(item.removed)item.temp=true;
+  libraryItems=libraryItems.filter(function(entry){return entry._id!==rec.item});
+  libraryItems.push(item);
+  homeProgressEpoch++;
+  renderContinue();
 }
 
 function nativeUIKitCaptions() {

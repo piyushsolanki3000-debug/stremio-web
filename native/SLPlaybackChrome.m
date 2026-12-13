@@ -23,6 +23,16 @@ static UIImage *Downsample(NSData *data, NSUInteger size) {
     return image;
 }
 
+@interface SLPlaybackControls : UIView
+@end
+
+@implementation SLPlaybackControls
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    UIView *target = [super hitTest:point withEvent:event];
+    return target == self ? nil : target;
+}
+@end
+
 @interface SLPlaybackChrome ()
 @property(nonatomic,strong) UIView *canvas;
 @property(nonatomic,strong) UIView *gestureSurface;
@@ -119,15 +129,20 @@ static UIImage *Downsample(NSData *data, NSUInteger size) {
     self.caption = [self label:22];
     self.caption.textAlignment = NSTextAlignmentCenter;
     self.caption.numberOfLines = 0;
+    self.caption.hidden = YES;
     [self.canvas addSubview:self.caption];
-    self.controls = [UIView new];
+    self.controls = [SLPlaybackControls new];
     [self.canvas addSubview:self.controls];
     self.titleLabel = [self label:18];
     [self.controls addSubview:self.titleLabel];
-    self.tools = [self stack:@[[self button:@"CC" action:@"subtitles"], [self button:@"Audio" action:@"audio"],
-        [self button:@"Episodes" action:@"episodes"], [self button:@"Sources" action:@"sources"], [self button:@"×" action:@"close"]]];
+    self.tools = [self stack:@[[self button:@"CC" action:@"subtitles"], [self button:@"♫" action:@"audio"],
+        [self button:@"▤" action:@"episodes"], [self button:@"⋯" action:@"sources"], [self button:@"×" action:@"close"]]];
+    NSArray *labels = @[@"Subtitles",@"Audio tracks",@"Episodes",@"Sources",@"Close player"];
+    for (NSUInteger i=0; i<labels.count; i++) self.tools.arrangedSubviews[i].accessibilityLabel=labels[i];
+    self.tools.distribution = UIStackViewDistributionFillEqually;
     [self.controls addSubview:self.tools];
     self.pauseButton = [self button:@"▶" action:@"togglePlayback"];
+    self.pauseButton.accessibilityLabel = @"Play";
     self.transport = [self stack:@[[self button:@"⏮" action:@"previous"], [self button:@"−10" action:@"rewind"],
         self.pauseButton, [self button:@"+10" action:@"forward"], [self button:@"⏭" action:@"next"]]];
     [self.controls addSubview:self.transport];
@@ -196,8 +211,8 @@ static UIImage *Downsample(NSData *data, NSUInteger size) {
     self.panelTitle.frame = CGRectMake(18,8,panelWidth-72,44);
     self.panel.subviews[1].frame = CGRectMake(panelWidth-52,8,44,44);
     self.table.frame = CGRectMake(0,56,panelWidth,h-56);
-    self.tools.frame = CGRectMake(MAX(w-348,0),8,330,44);
-    self.titleLabel.frame = CGRectMake(20,8,MAX(w-370,50),44);
+    self.tools.frame = CGRectMake(MAX(w-280,0),8,264,44);
+    self.titleLabel.frame = CGRectMake(20,8,MAX(w-300,50),44);
     self.transport.frame = CGRectMake((w-280)/2,h-60,280,44);
     UIView *seekTarget = self.slider.superview;
     seekTarget.frame = CGRectMake(20,h-121,w-40,56);
