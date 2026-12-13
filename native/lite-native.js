@@ -978,12 +978,16 @@ function nativeUIKitMirrorMenu(mode) {
         });
       }else if(element.tagName==='BUTTON'){
         var img=element.querySelector('img');
-        var text=element.getAttribute('aria-label')||element.textContent.trim();
+        var text=element.getAttribute('aria-label')||element.textContent.trim(),detail;
+        if(element.classList.contains('litePostCard')){
+          text=element.querySelector('strong').textContent;
+          detail=Array.prototype.map.call(element.querySelectorAll('small,.litePostAction'),function(label){return label.textContent}).join(' · ');
+        }
         if(element.id==='liteAutoSyncToggle')text='Auto Sync · '+(liteAutoSyncEnabled()?'On':'Off');
         if(text)nativeUIKitRow(rows,text,element.disabled?null:function(){
           element.click();
           if(nativeUIKitMenuType===mode&&!el('litePlayerPanel').hidden)draw();
-        },null,img&&(img.getAttribute('src')||img.getAttribute('data-art')));
+        },detail,img&&(img.getAttribute('src')||img.getAttribute('data-art')));
       }else if(element.textContent.trim()) nativeUIKitRow(rows,element.textContent.trim());
     });
     nativeUIKitPost({menu:{title:title?title.textContent:'Playback',rows:rows}});

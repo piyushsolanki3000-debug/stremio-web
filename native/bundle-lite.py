@@ -192,6 +192,8 @@ replace("if(manual||!el('smartAuto').checked)el('liteSources').click()", "if(man
 replace("el('litePlayerStatus').textContent='Choose a source';liteShowSources();return", "el('litePlayerStatus').textContent='Choose a source';liteShowSources();if(nativeUIKitOnline)nativeUIKitMirrorMenu('sources');return")
 replace("el('retrySources').hidden=false;liteHideLoadingArt()", "el('retrySources').hidden=false;liteHideLoadingArt();if(nativeUIKitOnline){liteShowSources();nativeUIKitMirrorMenu('sources')}")
 replace("el('litePlayerStatus').textContent='No compatible add-ons found'", "el('litePlayerStatus').textContent='No compatible add-ons found';if(nativeUIKitOnline){liteShowSources();nativeUIKitMirrorMenu('sources')}")
+replace("    next();\n    var info=node('span','',button);",
+        "    if(nativeUIKitOnline)image.setAttribute('data-art',candidates[0]||'');else next();\n    var info=node('span','',button);")
 # Refresh a hidden timeline on reveal. Caption and segment checks keep their normal cadence.
 clock_start = html.index("var clock=el('clock'),clockText=", html.index('v.ontimeupdate=function()'))
 clock_end = html.index("var caption=el('captionText'),text=liteNativeCaptionAt(", clock_start)

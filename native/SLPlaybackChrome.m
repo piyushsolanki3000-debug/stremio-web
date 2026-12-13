@@ -425,6 +425,7 @@ static UIImage *Downsample(NSData *data, NSUInteger size) {
     self.caption.font = [UIFont systemFontOfSize:MAX(14,[model[@"size"] doubleValue]) weight:UIFontWeightMedium];
     self.caption.backgroundColor = [UIColor colorWithWhite:0 alpha:[model[@"opacity"] doubleValue]];
     [self updateCaption];
+    [self setNeedsLayout];
 }
 
 - (void)updateCaption {
