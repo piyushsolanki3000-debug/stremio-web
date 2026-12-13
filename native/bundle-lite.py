@@ -150,6 +150,14 @@ replace("var saved=videos.filter(function(v){return v.id===m.resumeVideo})[0];",
   return {current:current&&episode(current),historyError:historyError,
           unwatched:historyError?[]:targets.filter(function(id){return !history[id]}).map(episode)};
 });var saved=videos.filter(function(v){return v.id===m.resumeVideo})[0];""")
+# Refresh a hidden timeline on reveal. Caption and segment checks keep their normal cadence.
+clock_start = html.index("var clock=el('clock'),clockText=", html.index('v.ontimeupdate=function()'))
+clock_end = html.index('var lines=[],ct=', clock_start)
+clock_code = html[clock_start:clock_end]
+replace(clock_code, "if(!el('videoWrap').classList.contains('controlsHidden'))liteNativeTimeline(t);")
+replace('function liteResumeRetry(){', 'function liteNativeTimeline(t){' + clock_code + '}function liteResumeRetry(){')
+replace("function revealControls(){clearTimeout(fullTimer);",
+        "function revealControls(){if(el('videoWrap').classList.contains('controlsHidden')&&v.readyState>=2)liteNativeTimeline(v.currentTime);clearTimeout(fullTimer);")
 replace("function applePreferred(){return el('applePreference').checked}", "function applePreferred(){return false}")
 replace("function applePreferred(){return false}", "bindNativeVideo();function applePreferred(){return false}")
 replace("if(custom&&!fresh){saveLocal();v.pause();",
@@ -178,7 +186,7 @@ replace("node('strong',[quality,codec,size].filter(Boolean).join(' · '),row)",
         "node('strong',[quality,info.format&&info.format.toUpperCase(),codec,size].filter(Boolean).join(' · '),row)")
 replace(").forEach(function(st){if(!/^https:", ").forEach(function(st,providerIndex){if(!/^https:")
 replace_span("row.setAttribute('data-score',", ";row.hidden=bad",
-             "row.setAttribute('data-score',nativeSourceRank(st,info,a.name||'Streaming source',providerIndex)-(bad?5000:0))")
+             "row.setAttribute('data-score',nativeSourceRank(st,info,a.name||'Streaming source',providerIndex,true)-(bad?5000:0))")
 replace("'MP4 · HD · codecs unverified'", "(info.format?info.format.toUpperCase()+' · ':'')+'Codec unverified'")
 replace_span("el('play').onclick=function(){var u=el('url').value.trim();",
              ";el('copy').onclick", r"""el('play').onclick=function(){

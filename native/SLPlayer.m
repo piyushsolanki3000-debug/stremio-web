@@ -69,10 +69,17 @@
     [audio setActive:YES error:NULL];
     if ([self.format isEqualToString:@"mkv"]) [self startVLC];
     else [self startApple];
+    [self scheduleTick:0.4];
+}
+
+- (void)scheduleTick:(NSTimeInterval)interval {
+    if (self.timer.valid && self.timer.timeInterval == interval) return;
+    [self.timer invalidate];
     __weak SLPlayer *weakSelf = self;
-    self.timer = [NSTimer scheduledTimerWithTimeInterval:0.4 repeats:YES block:^(NSTimer *timer) {
+    self.timer = [NSTimer scheduledTimerWithTimeInterval:interval repeats:YES block:^(NSTimer *timer) {
         [weakSelf tick];
     }];
+    self.timer.tolerance = interval * 0.125;
 }
 
 - (void)startApple {
@@ -129,6 +136,7 @@
 
 - (void)setPlaybackPaused:(BOOL)paused {
     self.paused = paused;
+    if (self.ready) [self scheduleTick:paused ? 1.0 : 0.4];
     if (paused) {
         [self.vlc pause];
         [self.apple.player pause];

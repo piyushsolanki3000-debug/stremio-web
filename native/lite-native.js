@@ -33,7 +33,7 @@ function nativeSource(st) {
   return {format:format, height:height, unsupported:unsupported};
 }
 
-function nativeSourceRank(st, info, provider, index) {
+function nativeSourceRank(st, info, provider, index, playback) {
   var hints = st.behaviorHints || {};
   var label = [st.title, st.description].filter(Boolean).join(' ');
   var seedLabel = /(?:👤\s*([\d,]+)|([\d,]+)\s+seeders?\b)/i.exec(label);
@@ -51,6 +51,11 @@ function nativeSourceRank(st, info, provider, index) {
   var quality = info.height === 1080 ? 1000 : Math.min(info.height, 1079) / 10;
   var preference = (pref('preferredProvider','') === provider ? 60 : 0) +
     (pref('lastGoodProvider','') === provider ? 25 : 0);
+  if (playback) {
+    // Prefer 720p AVC for automatic playback on the A7. Keep 1080p and MKV selectable.
+    if (avc && info.height === 720) quality = 1350;
+    if (info.format === 'mp4') quality += 45;
+  }
   return quality + preference + (cached ? 110 : 0) + (avc ? 20 : 0) +
     popularity(seeders) + popularity(downloads) + 1 / (1 + index);
 }
@@ -242,7 +247,7 @@ window.liteNativePlayback = function(token, event, time, duration) {
       rec.providerSaved = true;
       putPref('lastGoodProvider', rec.provider);
     }
-    if (!rec.lastNativeSave || now - rec.lastNativeSave > 5000) {
+    if (!rec.lastNativeSave || now - rec.lastNativeSave > 15000) {
       rec.lastNativeSave = now;
       saveLocal();
     }
@@ -252,8 +257,8 @@ window.liteNativePlayback = function(token, event, time, duration) {
     }
     return;
   }
-  state.phase = 'closed';
   saveLocal();
+  state.phase = 'closed';
   if (event === 'ended' && rec.item && rec.account === auth) {
     try { localStorage.removeItem('liteProgress:' + rec.item + ':' + rec.video); } catch (e) {}
   }
