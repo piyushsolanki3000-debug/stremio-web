@@ -52,7 +52,7 @@ seek_input = '<input id="seek" aria-label="Playback position" type="range" min="
 replace(seek_input, '<div id="nativeSeekTarget">' + seek_input + '</div>')
 replace("liteSeek.addEventListener('touchstart',", "el('nativeSeekTarget').addEventListener('touchstart',")
 replace("liteSeek.addEventListener('mousedown',", "el('nativeSeekTarget').addEventListener('mousedown',")
-replace('<body><header>', '<body class="compactTitleActions"><header>')
+replace('<body><header>', '<body class="compactTitleActions nativeTopNavigation"><header>')
 replace('</head>', '''<style>
 body.liteBoot:after { display:none !important; }
 body.liteBoot { overflow:auto !important; }
