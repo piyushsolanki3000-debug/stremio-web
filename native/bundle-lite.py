@@ -71,9 +71,10 @@ html.nativePlayback body.cleanPlayer #player,
 html.nativePlayback body.cleanPlayer #player #videoWrap.expanded { background:transparent !important; }
 html.nativePlayback #video { opacity:0; }
 body.liteCustom #videoWrap.expanded #customControls #nativeSeekTarget {
-  display:flex; align-items:center; flex:0 0 100%; width:100%; height:64px;
+  display:flex; align-items:center; order:-1; flex:0 0 100%; width:100%; height:56px;
   touch-action:none; cursor:pointer; -webkit-user-select:none; -webkit-touch-callout:none;
 }
+body.liteCustom #videoWrap.expanded #customControls #clock { order:-2; }
 body.liteCustom #videoWrap.expanded #customControls #nativeSeekTarget #seek {
   flex:1 1 auto!important; width:100%!important; pointer-events:none; margin:0!important;
 }
