@@ -192,7 +192,7 @@ replace("if(custom&&!fresh){liteCheckpoint();v.pause();",
 replace("function startSource(automatic){loadSubtitleSources(m.type||type,id,st);",
         "function startSource(automatic){if(info.format==='mkv'&&!el('nativeMkv').checked)return;loadSubtitleSources(m.type||type,id,st);closeNativePlayback();")
 replace("el('backPlayer').onclick=function(){liteCheckpoint();el('video').pause();exitExpanded();show('detail');var batch=el('detail').querySelector('.streamBatch');if(batch){var popup=el('detail').querySelector('.sourceModal');if(popup)popup.hidden=false;else batch.scrollIntoView()}}",
-        "el('backPlayer').onclick=function(){liteCheckpoint();v.pause();closeNativePlayback();liteClosePanel();exitExpanded();show(playingRecord&&playingRecord.offline?'nativeDownloads':'detail');var rec=playingRecord;if(rec&&!rec.offline&&!rec.awaitResume&&!rec.completionQueued)liteRefreshDetailPosition(rec,v.currentTime,true)}")
+        "el('backPlayer').onclick=function(){liteCheckpoint();closeNativePlayback();liteClosePanel();exitExpanded();show(playingRecord&&playingRecord.offline?'nativeDownloads':'detail');var rec=playingRecord;if(rec&&!rec.offline&&!rec.awaitResume&&!rec.completionQueued)liteRefreshDetailPosition(rec,playbackTime(),true)}")
 replace("el('retrySources').onclick=function(){el('backPlayer').click()}", "el('retrySources').onclick=function(){el('liteSources').click()}")
 replace("var ok=!el('compat').checked||rows[i].getAttribute('data-incompatible')!=='yes';",
         "var ok=(el('nativeMkv').checked||rows[i].getAttribute('data-format')!=='mkv')&&"

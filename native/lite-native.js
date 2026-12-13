@@ -172,13 +172,14 @@ function bindNativeVideo() {
   var prototype = HTMLMediaElement.prototype;
   var webPlay = v.play, webPause = v.pause;
   function state() { return playingRecord && playingRecord.native; }
-  ['currentTime','duration','paused','readyState'].forEach(function(key) {
+  ['currentTime','duration','paused','readyState','seeking'].forEach(function(key) {
     var property = Object.getOwnPropertyDescriptor(prototype, key);
     var descriptor = {configurable:true, get:function() {
       var native = state();
       if (!native) return property.get.call(this);
       if (key === 'currentTime') return native.seekPending ? native.seekTarget : native.time;
       if (key === 'duration') return native.duration || NaN;
+      if (key === 'seeking') return !!native.seekPending;
       if (key === 'paused') return native.paused || native.phase !== 'ready';
       return native.phase === 'ready' ? 4 : 0;
     }};
