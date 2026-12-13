@@ -75,6 +75,17 @@ body.liteCustom #videoWrap.expanded #customControls #nativeSeekTarget #seek::-we
   width:16px; height:16px; margin-top:-4.5px;
 }
 
+body.detailView.compactTitleActions #detail .heroActions { gap:0; }
+body.detailView.compactTitleActions #detail .heroActions button.heroResume,
+body.detailView.compactTitleActions #detail .heroActions button.libraryIcon,
+body.detailView.compactTitleActions #detail .heroActions button.sourcesIcon,
+body.detailView.compactTitleActions #detail .heroActions button.heroDownload {
+  margin-right:8px!important;
+}
+body.detailView.compactTitleActions #detail .heroActions button.heroResume svg,
+body.detailView.compactTitleActions #detail .heroActions button.heroDownload svg {
+  margin-right:8px!important;
+}
 .nativeDownloadDialog { position:fixed; top:0; right:0; bottom:0; left:0; z-index:10000; background:rgba(0,0,0,.75); display:flex; align-items:center; justify-content:center; padding:16px; }
 .nativeDownloadDialog > div { width:100%; max-width:560px; max-height:85vh; overflow:auto; -webkit-overflow-scrolling:touch; background:#000; padding:16px; border-radius:12px; }
 .nativeDownloadDialog button { margin:4px; }
