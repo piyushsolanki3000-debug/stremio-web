@@ -52,6 +52,7 @@ seek_input = '<input id="seek" aria-label="Playback position" type="range" min="
 replace(seek_input, '<div id="nativeSeekTarget">' + seek_input + '</div>')
 replace("liteSeek.addEventListener('touchstart',", "el('nativeSeekTarget').addEventListener('touchstart',")
 replace("liteSeek.addEventListener('mousedown',", "el('nativeSeekTarget').addEventListener('mousedown',")
+replace('<body><header>', '<body class="compactTitleActions"><header>')
 replace('</head>', '''<style>
 body.liteBoot:after { display:none !important; }
 body.liteBoot { overflow:auto !important; }
@@ -74,23 +75,6 @@ body.liteCustom #videoWrap.expanded #customControls #nativeSeekTarget #seek::-we
   width:16px; height:16px; margin-top:-4.5px;
 }
 
-body.detailView #detail .heroActions.nativeThreeActions > button.heroResume,
-body.detailView #detail .heroActions.nativeThreeActions > button.heroTrailer,
-body.detailView #detail .heroActions.nativeThreeActions > button.heroDownload {
-  flex:1 1 28%!important; min-width:0!important;
-  background:#fff!important; color:#000!important;
-  border:none!important; border-radius:12px!important; box-shadow:none!important;
-  display:flex!important; flex-direction:row!important; align-items:center!important;
-  justify-content:center!important; min-height:48px!important; height:auto!important;
-  font-size:16px!important; font-weight:700!important; padding:10px 6px!important;
-}
-body.detailView #detail .heroActions.nativeThreeActions > button.heroDownload {order:-1;}
-body.detailView #detail .heroActions.nativeThreeActions > button.heroResume svg,
-body.detailView #detail .heroActions.nativeThreeActions > button.heroTrailer svg,
-body.detailView #detail .heroActions.nativeThreeActions > button.heroDownload svg {
-  display:block!important; width:20px!important; height:20px!important;
-  flex:0 0 20px!important; margin:0 8px 0 0!important;
-}
 .nativeDownloadDialog { position:fixed; top:0; right:0; bottom:0; left:0; z-index:10000; background:rgba(0,0,0,.75); display:flex; align-items:center; justify-content:center; padding:16px; }
 .nativeDownloadDialog > div { width:100%; max-width:560px; max-height:85vh; overflow:auto; -webkit-overflow-scrolling:touch; background:#000; padding:16px; border-radius:12px; }
 .nativeDownloadDialog button { margin:4px; }
