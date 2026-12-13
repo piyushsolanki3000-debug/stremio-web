@@ -124,7 +124,7 @@
     UIView *video = [[UIView alloc] initWithFrame:self.surface.bounds];
     video.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     [self.surface addSubview:video];
-    self.vlc = [[VLCMediaPlayer alloc] initWithOptions:@[@"--quiet", @"--no-video-title-show", @"--no-osd"]];
+    self.vlc = [[VLCMediaPlayer alloc] initWithOptions:@[@"--quiet", @"--no-video-title-show", @"--no-osd", @"--avcodec-hw=any"]];
     self.vlc.libraryInstance.loggers = nil;
     self.vlc.drawable = video;
     self.vlc.media = [VLCMedia mediaWithURL:self.url];
@@ -311,6 +311,7 @@
         }
         if (self.apple && time <= 0) return;
         self.ready = YES;
+        NSLog(@"Lite playback engine: %@; hardware decoding requested for VLC, actual decoder not verified", self.vlc ? @"VLC" : @"AVPlayer");
         [self selectEmbeddedSubtitle:-1];
         if (self.paused) [self setPlaybackPaused:YES];
         self.savedTime = time;
@@ -333,6 +334,11 @@
 
 - (void)finish:(NSString *)event {
     if (self.closed) return;
+    // Capture the final native position before tearing down either engine.
+    if (self.ready && [event isEqualToString:@"closed"]) {
+        double t = self.vlc ? self.vlc.time.value.doubleValue / 1000 : CMTimeGetSeconds(self.apple.player.currentTime);
+        if (isfinite(t) && t >= 0) self.savedTime = t;
+    }
     self.closed = YES;
     [self.timer invalidate];
     [self removeApple];
