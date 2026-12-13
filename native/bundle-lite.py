@@ -270,13 +270,16 @@ progress_code("function saveLocal()", "el('saveProgress').onclick", lambda s:
     s.replace("!playingRecord||", "!playingRecord||!playingRecord.item||", 1)
      .replace("v.getAttribute('src')!==playingRecord.url||v.readyState<1||v.seeking",
               "!playbackMatches()||(!playingRecord.native&&(v.readyState<1||v.seeking))")
-     .replace("v.currentTime", "playbackTime()"))
+     .replace("v.currentTime", "playbackTime()")
+     .replace("v.duration", "playbackDuration()"))
 progress_code("function syncProgress(auto,pending)", "v.addEventListener('seeked',saveLocal)", lambda s:
     s.replace("!playingRecord||", "!playingRecord||!playingRecord.item||", 1)
      .replace("v.getAttribute('src')!==playingRecord.url", "!playbackMatches()", 1)
      .replace("!isFinite(v.duration)||v.currentTime<1", "!(playbackDuration()>0)||playbackTime()<1", 1)
      .replace("Math.round(v.currentTime*1000)", "Math.round(playbackTime()*1000)", 1)
      .replace("Math.round(v.duration*1000)", "Math.round(playbackDuration()*1000)", 1))
+progress_code("function liteCheckpoint()", "window.addEventListener('online'", lambda s:
+    s.replace("v.currentTime", "playbackTime()").replace("v.duration", "playbackDuration()"))
 replace("prev.item===m.id&&isFinite(v.duration)&&v.duration>0&&v.currentTime>=v.duration-15",
         "prev.item===m.id&&playbackDuration()>0&&playbackTime()>=playbackDuration()-15")
 
