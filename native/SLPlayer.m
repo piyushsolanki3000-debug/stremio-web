@@ -23,6 +23,10 @@
 @property(nonatomic,strong) SLAudioSampler *audioSampler;
 @property BOOL ready;
 @property BOOL seeking;
+@property(nonatomic, readwrite) NSUInteger seekSequence;
+@property BOOL seekPending;
+@property double seekTarget;
+@property double seekExpires;
 @property BOOL closed;
 @property BOOL applePositioned;
 @property(nonatomic,strong) id appleEnded;
@@ -137,7 +141,8 @@
 
 - (void)setPlaybackPaused:(BOOL)paused {
     self.paused = paused;
-    if (self.ready) [self scheduleTick:paused ? 1.0 : 0.4];
+    if (self.ready && paused && !self.seekPending) [self.timer invalidate];
+    else [self scheduleTick:0.4];
     if (paused) {
         [self.vlc pause];
         [self.apple.player pause];
@@ -147,11 +152,40 @@
     }
 }
 
-- (void)seekTo:(double)time {
-    if (!self.ready || !isfinite(time) || self.savedDuration <= 0) return;
-    double target = fmin(self.savedDuration, fmax(0, time));
-    if (self.vlc.isSeekable) self.vlc.time = [VLCTime timeWithNumber:@(target * 1000)];
-    else if (self.apple) [self.apple.player seekToTime:CMTimeMakeWithSeconds(target, 1000)];
+- (void)completeSeek:(BOOL)confirmed time:(double)time {
+    if (!self.seekPending || self.closed) return;
+    self.seekPending = NO;
+    if (confirmed && isfinite(time) && time >= 0) self.savedTime = time;
+    self.report(confirmed ? @"seeked" : @"seekFailed", self.savedTime, self.savedDuration);
+    if (self.paused) [self.timer invalidate];
+}
+
+- (void)seekTo:(double)time sequence:(NSUInteger)sequence {
+    if (!self.ready || self.closed || sequence <= self.seekSequence || !isfinite(time)) return;
+    self.seekSequence = sequence;
+    self.seekPending = YES;
+    if (self.savedDuration <= 0 || (!self.apple && !self.vlc.isSeekable)) {
+        [self completeSeek:NO time:0];
+        return;
+    }
+    self.seekTarget = fmin(self.savedDuration, fmax(0, time));
+    self.seekExpires = NSProcessInfo.processInfo.systemUptime + 10;
+    [self scheduleTick:0.4];
+    if (self.vlc) {
+        self.vlc.time = [VLCTime timeWithNumber:@(self.seekTarget * 1000)];
+        return;
+    }
+    AVPlayer *engine = self.apple.player;
+    [engine.currentItem cancelPendingSeeks];
+    __weak SLPlayer *weakSelf = self;
+    [engine seekToTime:CMTimeMakeWithSeconds(self.seekTarget, 1000)
+         toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero completionHandler:^(BOOL finished) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            SLPlayer *player = weakSelf;
+            if (!player || player.closed || player.seekSequence != sequence || !player.seekPending) return;
+            [player completeSeek:finished time:CMTimeGetSeconds(engine.currentTime)];
+        });
+    }];
 }
 
 - (NSArray<NSDictionary *> *)embeddedSubtitleTracks {
@@ -319,6 +353,11 @@
         self.savedDuration = duration;
         self.report(@"ready", time, duration);
     }
+    if (self.seekPending) {
+        if (self.vlc && fabs(time - self.seekTarget) <= 1.0) [self completeSeek:YES time:time];
+        else if (NSProcessInfo.processInfo.systemUptime >= self.seekExpires) [self completeSeek:NO time:0];
+        return;
+    }
     if (self.vlc && self.vlc.state == VLCMediaPlayerStateEnded) {
         [self finish:@"ended"];
         return;
@@ -355,7 +394,7 @@
 - (void)finish:(NSString *)event {
     if (self.closed) return;
     // Capture the final native position before tearing down either engine.
-    if (self.ready && [event isEqualToString:@"closed"]) {
+    if (self.ready && !self.seekPending && [event isEqualToString:@"closed"]) {
         double t = self.vlc ? self.vlc.time.value.doubleValue / 1000 : CMTimeGetSeconds(self.apple.player.currentTime);
         if (isfinite(t) && t >= 0) self.savedTime = t;
     }

@@ -11,7 +11,8 @@
 - (void)close;
 - (void)finish:(NSString *)event;
 - (void)setPlaybackPaused:(BOOL)paused;
-- (void)seekTo:(double)time;
+@property(nonatomic, readonly) NSUInteger seekSequence;
+- (void)seekTo:(double)time sequence:(NSUInteger)sequence;
 - (NSArray<NSDictionary *> *)embeddedSubtitleTracks;
 - (void)selectEmbeddedSubtitle:(NSInteger)identifier;
 - (void)loadAudioTracks:(void (^)(NSArray<NSDictionary *> *tracks))completion;

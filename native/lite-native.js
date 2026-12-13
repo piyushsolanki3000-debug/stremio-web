@@ -177,7 +177,7 @@ function bindNativeVideo() {
     var descriptor = {configurable:true, get:function() {
       var native = state();
       if (!native) return property.get.call(this);
-      if (key === 'currentTime') return native.seekDeadline && Date.now()<native.seekDeadline ? native.seekTarget : native.time;
+      if (key === 'currentTime') return native.seekPending ? native.seekTarget : native.time;
       if (key === 'duration') return native.duration || NaN;
       if (key === 'paused') return native.paused || native.phase !== 'ready';
       return native.phase === 'ready' ? 4 : 0;
@@ -187,8 +187,10 @@ function bindNativeVideo() {
       if (!native) property.set.call(this, time);
       else if (native.phase === 'ready' && isFinite(time)) {
         native.seekTarget = Math.max(0,Math.min(native.duration||time,time));
-        native.seekDeadline = Date.now()+4000;
-        nativeControl('seek',native.seekTarget);
+        native.seekPending = true;
+        native.seekSequence = (native.seekSequence||0)+1;
+        liteStopAutoSync();
+        nativeSend('control',{command:'seek',token:native.token,time:native.seekTarget,sequence:native.seekSequence});
         if(!liteScrubbing) {
           liteSetSeekPosition(Math.round(native.seekTarget/native.duration*1000));
           el('clock').textContent=Math.floor(native.seekTarget/60)+':'+('0'+Math.floor(native.seekTarget%60)).slice(-2);
@@ -236,13 +238,18 @@ function playbackMatches() {
     v.getAttribute('src') === playingRecord.url;
 }
 
-window.liteNativePlayback = function(token, event, time, duration) {
+window.liteNativePlayback = function(token, event, time, duration, sequence) {
   var rec = playingRecord, state = rec && rec.native;
   if (!state || token !== state.token) return;
   if (state.phase === 'closed' && event !== 'closed') return;
-  if (event === 'progress' && state.seekDeadline) {
-    if (Math.abs(time-state.seekTarget)<=2 || Date.now()>=state.seekDeadline) state.seekDeadline=0;
-    else return;
+  var seekResult=event==='seeked'||event==='seekFailed';
+  if(event==='progress'||seekResult){
+    if((sequence||0)!==(state.seekSequence||0)||(!seekResult&&state.seekPending))return;
+    if(seekResult){
+      state.seekPending=false;
+      if(event==='seekFailed')el('litePlayerStatus').textContent='Could not seek to that position.';
+      else el('litePlayerStatus').textContent='';
+    }
   }
   state.time = time;
   state.duration = duration;
@@ -271,8 +278,9 @@ window.liteNativePlayback = function(token, event, time, duration) {
     }
     return;
   }
-  if (event === 'progress') {
+  if (event === 'progress' || seekResult) {
     v.ontimeupdate();
+    if(seekResult){if(event==='seeked')saveLocal();return}
     var now = Date.now();
     if (time >= 15 && rec.provider && !rec.providerSaved && rec.account === auth) {
       rec.providerSaved = true;

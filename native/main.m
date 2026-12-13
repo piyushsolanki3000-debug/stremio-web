@@ -156,7 +156,7 @@ static NSURL *HTTPSURL(id value) {
         [self restartBatterySegment:self.batterySession];
         return;
     }
-    if ([event isEqual:@"progress"] || ![self.batteryToken isEqual:token] || !self.batterySession) return;
+    if ([event isEqual:@"progress"] || [event hasPrefix:@"seek"] || ![self.batteryToken isEqual:token] || !self.batterySession) return;
     NSDictionary *start = self.batterySession, *end = [self batterySample];
     [self closeBatterySegment:end];
     if (self.batterySeconds < 600) [self.batteryReasons addObject:@"Less than 10 unplugged playback minutes"];
@@ -271,17 +271,18 @@ static NSURL *HTTPSURL(id value) {
         report:^(NSString *event, double time, double duration) {
             App *self = weakSelf;
             [self batteryEvent:event token:token player:self.player];
-            if ([self.playerToken isEqual:token] && ![event isEqual:@"ready"] && ![event isEqual:@"progress"]) {
+            NSUInteger sequence = self.player.seekSequence;
+            if ([self.playerToken isEqual:token] && ![event isEqual:@"ready"] && ![event isEqual:@"progress"] && ![event hasPrefix:@"seek"]) {
                 self.player = nil;
                 self.playerToken = nil;
             }
             BOOL ended = [event isEqual:@"ended"];
-            BOOL checkpoint = [event isEqual:@"progress"] && fabs(time - lastOfflineSave) >= 5;
+            BOOL checkpoint = ([event isEqual:@"progress"] || [event isEqual:@"seeked"]) && fabs(time - lastOfflineSave) >= 15;
             if (offline && (ended || (time > 0 && (checkpoint || [event isEqual:@"closed"])))) {
                 lastOfflineSave = ended ? 0 : time;
                 [self.downloads savePosition:lastOfflineSave identifier:identifier];
             }
-            [self send:@"liteNativePlayback" arguments:@[token, event, @(time), @(duration)]];
+            [self send:@"liteNativePlayback" arguments:@[token, event, @(time), @(duration), @(sequence)]];
         }];
     self.player = player;
     [root addChildViewController:player];
@@ -391,7 +392,7 @@ static NSURL *HTTPSURL(id value) {
                 [self send:@"liteNativeAudioSample" arguments:@[request, @(isfinite(start) ? start : 0), levels]];
             }];
         } else if ([command isEqual:@"cancelAudioSample"]) [self.player cancelAudioSample];
-        else if ([command isEqual:@"seek"]) [self.player seekTo:Number(body[@"time"])];
+        else if ([command isEqual:@"seek"]) [self.player seekTo:Number(body[@"time"]) sequence:[body[@"sequence"] unsignedIntegerValue]];
     }
     else if ([action isEqual:@"add"]) {
         NSDictionary *media = [self media:body];
