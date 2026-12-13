@@ -172,9 +172,14 @@ replace("var saved=videos.filter(function(v){return v.id===m.resumeVideo})[0];",
   return {current:current&&episode(current),historyError:historyError,
           unwatched:historyError?[]:targets.filter(function(id){return !history[id]}).map(episode)};
 });var saved=videos.filter(function(v){return v.id===m.resumeVideo})[0];""")
+# The native player uses the HTML overlay for external captions. Do not duplicate
+# each external cue in a WebKit text track on the unused HTML video.
+replace_span("function rebuildNativeSubs(){", "function nativeMode(", "function rebuildNativeSubs(){}")
+replace_span("var lines=[],ct=liteCueTimeForPlayback(", ";if(caption.textContent!==text)",
+             "var caption=el('captionText'),text=liteNativeCaptionAt(liteCueTimeForPlayback(t,Number(el('subDelay').value)||0))")
 # Refresh a hidden timeline on reveal. Caption and segment checks keep their normal cadence.
 clock_start = html.index("var clock=el('clock'),clockText=", html.index('v.ontimeupdate=function()'))
-clock_end = html.index('var lines=[],ct=', clock_start)
+clock_end = html.index("var caption=el('captionText'),text=liteNativeCaptionAt(", clock_start)
 clock_code = html[clock_start:clock_end]
 replace(clock_code, "if(!el('videoWrap').classList.contains('controlsHidden'))liteNativeTimeline(t);")
 replace('function liteResumeRetry(){', 'function liteNativeTimeline(t){' + clock_code + '}function liteResumeRetry(){')
@@ -187,7 +192,7 @@ replace("if(custom&&!fresh){liteCheckpoint();v.pause();",
 replace("function startSource(automatic){loadSubtitleSources(m.type||type,id,st);",
         "function startSource(automatic){if(info.format==='mkv'&&!el('nativeMkv').checked)return;loadSubtitleSources(m.type||type,id,st);closeNativePlayback();")
 replace("el('backPlayer').onclick=function(){liteCheckpoint();el('video').pause();exitExpanded();show('detail');var batch=el('detail').querySelector('.streamBatch');if(batch){var popup=el('detail').querySelector('.sourceModal');if(popup)popup.hidden=false;else batch.scrollIntoView()}}",
-        "el('backPlayer').onclick=function(){liteCheckpoint();v.pause();closeNativePlayback();liteClosePanel();exitExpanded();show(playingRecord&&playingRecord.offline?'nativeDownloads':'detail')}")
+        "el('backPlayer').onclick=function(){liteCheckpoint();v.pause();closeNativePlayback();liteClosePanel();exitExpanded();show(playingRecord&&playingRecord.offline?'nativeDownloads':'detail');var rec=playingRecord;if(rec&&!rec.offline&&!rec.awaitResume&&!rec.completionQueued)liteRefreshDetailPosition(rec,v.currentTime,true)}")
 replace("el('retrySources').onclick=function(){el('backPlayer').click()}", "el('retrySources').onclick=function(){el('liteSources').click()}")
 replace("var ok=!el('compat').checked||rows[i].getAttribute('data-incompatible')!=='yes';",
         "var ok=(el('nativeMkv').checked||rows[i].getAttribute('data-format')!=='mkv')&&"

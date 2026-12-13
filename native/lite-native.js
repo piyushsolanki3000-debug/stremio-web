@@ -798,3 +798,28 @@ function nativeDownloadAction(actions, m, meta, getEpisodes) {
    el('batteryStatus').textContent='Diagnostic report sent to clipboard.';
  };
  el('settingsNav').addEventListener('click',function(){nativeSend('batteryReport')});
+
+var liteIndexedCues, liteCaptionIndex, liteCaptionEnds;
+function liteNativeCaptionAt(time) {
+  if (liteIndexedCues !== cues) {
+    liteIndexedCues = cues;
+    liteCaptionIndex = cues.slice().sort(function(a,b){return a.start-b.start;});
+    liteCaptionEnds = [];
+    var end = -Infinity;
+    liteCaptionIndex.forEach(function(cue){
+      end = Math.max(end,cue.end);
+      liteCaptionEnds.push(end);
+    });
+  }
+  var low = 0, high = liteCaptionIndex.length;
+  while (low < high) {
+    var middle = Math.floor((low+high)/2);
+    if (liteCaptionIndex[middle].start <= time) low = middle+1;
+    else high = middle;
+  }
+  var lines = [];
+  for (var i = low-1; i >= 0 && liteCaptionEnds[i] > time; i--) {
+    if (liteCaptionIndex[i].end > time) lines.push(liteCaptionIndex[i].text);
+  }
+  return lines.reverse().join('\n');
+}
