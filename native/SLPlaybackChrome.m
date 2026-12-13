@@ -4,6 +4,7 @@
 #import <math.h>
 
 #include "SLPlaybackIcons.inc"
+#include "SLPlaybackMenuCell.inc"
 
 static NSString *Timestamp(double time) {
     NSInteger seconds = (NSInteger)MAX(0, time);
@@ -83,6 +84,8 @@ static UIImage *SLSeekThumb(void) {
 @property(nonatomic,strong) NSCache<NSString *, UIImage *> *thumbnails;
 @property(nonatomic,strong) NSMutableDictionary<NSString *, NSURLSessionDataTask *> *thumbnailTasks;
 @property NSUInteger menuGeneration;
+@property(nonatomic,copy) NSString *menuPage;
+@property(nonatomic,strong) NSMutableSet<NSString *> *unavailableThumbnails;
 @property(nonatomic,copy) NSArray *rows;
 @property(nonatomic,copy) NSDictionary *metadata;
 @property(nonatomic,copy) NSArray *cues;
@@ -241,8 +244,10 @@ static UIImage *SLSeekThumb(void) {
     self.panel = [UIView new];
     self.panel.backgroundColor = [UIColor colorWithWhite:.07 alpha:1];
     self.panel.hidden = YES;
+    self.panel.accessibilityViewIsModal = YES;
     [self.canvas addSubview:self.panel];
-    self.panelTitle = [self label:21];
+    self.panelTitle = [self label:18];
+    self.panelTitle.accessibilityTraits = UIAccessibilityTraitHeader;
     [self.panel addSubview:self.panelTitle];
     self.panelClose = [self iconButton:@"close" action:@"dismissMenu" label:@"Close panel" size:22];
     self.panelBack = [self iconButton:@"back" action:@"menuBack" label:@"Back" size:22];
@@ -250,11 +255,17 @@ static UIImage *SLSeekThumb(void) {
     [self.panel addSubview:self.panelBack];
     self.table = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
     self.table.backgroundColor = UIColor.clearColor;
-    self.table.separatorColor = [UIColor colorWithWhite:.24 alpha:1];
-    self.table.rowHeight = 57;
+    self.table.separatorStyle = UITableViewCellSeparatorStyleNone;
+    self.table.rowHeight = UITableViewAutomaticDimension;
+    self.table.estimatedRowHeight = 44;
+    self.table.contentInset = UIEdgeInsetsMake(4,0,12,0);
+    self.table.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+    self.table.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
+    [self.table registerClass:SLPlaybackMenuCell.class forCellReuseIdentifier:@"playback-row"];
     self.thumbnails = [NSCache new];
     self.thumbnails.countLimit = 48;
     self.thumbnailTasks = [NSMutableDictionary dictionary];
+    self.unavailableThumbnails = [NSMutableSet set];
     self.table.dataSource = self;
     self.table.delegate = self;
     [self.panel addSubview:self.table];
@@ -274,7 +285,8 @@ static UIImage *SLSeekThumb(void) {
     self.artwork.frame = self.gestureSurface.frame = self.controls.frame = self.canvas.bounds;
     CGFloat panelWidth = MIN(380, w*.49);
     self.panel.frame = CGRectMake(w-panelWidth,0,panelWidth,h);
-    self.panelTitle.frame = CGRectMake(18,8,panelWidth-72,44);
+    CGFloat headingX = self.panelBack.hidden ? 15 : 48;
+    self.panelTitle.frame = CGRectMake(headingX,4,panelWidth-headingX-50,44);
     self.panelClose.frame = CGRectMake(panelWidth-49,4,44,44);
     self.panelBack.frame = CGRectMake(2,4,44,44);
     self.table.frame = CGRectMake(0,52,panelWidth,h-52);
@@ -535,19 +547,31 @@ static UIImage *SLSeekThumb(void) {
 }
 
 - (void)showMenu:(NSDictionary *)menu {
+    NSString *page = menu[@"page"] ?: menu[@"title"];
+    BOOL changedPage = self.panel.hidden || ![self.menuPage isEqual:page];
+    self.menuPage = page;
     self.menuGeneration++;
     self.rows = menu[@"rows"];
     self.panelTitle.text = menu[@"title"];
+    self.panelBack.hidden = ![menu[@"back"] boolValue];
     self.panel.hidden = NO;
     self.skipButton.hidden = YES;
+    [self setNeedsLayout];
     [self.table reloadData];
+    if (changedPage) [self.table setContentOffset:CGPointMake(0,-self.table.contentInset.top) animated:NO];
     [self reveal];
+}
+
+- (void)cancelThumbnails {
+    for (NSURLSessionDataTask *task in self.thumbnailTasks.allValues) [task cancel];
+    [self.thumbnailTasks removeAllObjects];
 }
 
 - (void)clearMenu {
     self.menuGeneration++;
     self.panel.hidden = YES;
     self.rows = nil;
+    [self cancelThumbnails];
     [self.table reloadData];
     [self refreshSkip];
     [self reveal];
@@ -555,42 +579,54 @@ static UIImage *SLSeekThumb(void) {
 
 - (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section { return self.rows.count; }
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)path {
-    UITableViewCell *cell = [table dequeueReusableCellWithIdentifier:@"row"];
-    if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"row"];
+    SLPlaybackMenuCell *cell = [table dequeueReusableCellWithIdentifier:@"playback-row" forIndexPath:path];
     NSDictionary *item = self.rows[path.row];
-    cell.backgroundColor = UIColor.clearColor;
-    cell.textLabel.text = item[@"title"];
-    cell.textLabel.numberOfLines = 2;
-    cell.textLabel.textColor = item[@"id"] ? UIColor.whiteColor : UIColor.lightGrayColor;
-    cell.detailTextLabel.text = item[@"detail"];
-    cell.detailTextLabel.textColor = UIColor.lightGrayColor;
-    cell.imageView.image = nil;
-    id artwork = item[@"artwork"];
-    NSArray *urls = [artwork isKindOfClass:NSArray.class] ? artwork : artwork ? @[artwork] : @[];
-    [self loadThumbnail:urls index:0 cell:cell path:path];
+    [cell apply:item];
+    for (UIButton *button in @[cell.decrease,cell.increase]) {
+        [button removeTarget:self action:@selector(menuStep:) forControlEvents:UIControlEventTouchUpInside];
+        [button addTarget:self action:@selector(menuStep:) forControlEvents:UIControlEventTouchUpInside];
+    }
+    [self updateThumbnail:cell item:item];
     return cell;
 }
-- (void)loadThumbnail:(NSArray *)urls index:(NSUInteger)index cell:(UITableViewCell *)cell path:(NSIndexPath *)path {
-    if (index >= urls.count) return;
-    NSString *url = urls[index];
-    NSURL *remote = [NSURL URLWithString:url];
-    if (![remote.scheme.lowercaseString isEqual:@"https"] || !remote.host.length) return;
-    UIImage *cached = [self.thumbnails objectForKey:url];
-    if (cached) {cell.imageView.image=cached;return;}
-    if (self.thumbnailTasks[url]) return;
-    NSUInteger generation = self.menuGeneration;
+
+- (void)menuStep:(UIButton *)button {
+    if (button.accessibilityIdentifier && self.action) self.action(@"select",button.accessibilityIdentifier);
+}
+
+- (void)updateThumbnail:(SLPlaybackMenuCell *)cell item:(NSDictionary *)item {
+    id artwork = item[@"artwork"];
+    NSArray *urls = [artwork isKindOfClass:NSArray.class] ? artwork : artwork ? @[artwork] : @[];
+    for (NSString *url in urls) {
+        UIImage *cached = [self.thumbnails objectForKey:url];
+        if (cached) { cell.thumbnail.image = cached;return; }
+        if ([self.unavailableThumbnails containsObject:url]) continue;
+        NSURL *remote = [NSURL URLWithString:url];
+        if (![remote.scheme.lowercaseString isEqual:@"https"] || !remote.host.length) continue;
+        if (!self.thumbnailTasks[url]) [self fetchThumbnail:url remote:remote];
+        return;
+    }
+}
+
+- (void)fetchThumbnail:(NSString *)url remote:(NSURL *)remote {
     __weak typeof(self) weakSelf = self;
+    __block __weak NSURLSessionDataTask *registeredTask;
     NSURLSessionDataTask *task = [NSURLSession.sharedSession dataTaskWithURL:remote completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
-        UIImage *image = data.length <= 2*1024*1024 ? Downsample(data, 86) : nil;
+        UIImage *image = data.length <= 2*1024*1024 ? Downsample(data,192) : nil;
         dispatch_async(dispatch_get_main_queue(), ^{
             SLPlaybackChrome *view = weakSelf;
+            if (!view || view.thumbnailTasks[url] != registeredTask) return;
             [view.thumbnailTasks removeObjectForKey:url];
             if (image) [view.thumbnails setObject:image forKey:url];
-            if (view.menuGeneration != generation || view.panel.hidden || [view.table cellForRowAtIndexPath:path]!=cell) return;
-            if (image) {cell.imageView.image=image;[cell setNeedsLayout];}
-            else [view loadThumbnail:urls index:index+1 cell:cell path:path];
+            else [view.unavailableThumbnails addObject:url];
+            for (NSIndexPath *visible in view.table.indexPathsForVisibleRows) {
+                if (visible.row >= view.rows.count) continue;
+                SLPlaybackMenuCell *cell = [view.table cellForRowAtIndexPath:visible];
+                if (!cell.thumbnail.hidden) [view updateThumbnail:cell item:view.rows[visible.row]];
+            }
         });
     }];
+    registeredTask = task;
     self.thumbnailTasks[url] = task;
     [task resume];
 }
@@ -604,7 +640,7 @@ static UIImage *SLSeekThumb(void) {
 - (void)invalidate {
     [self.hideTimer invalidate];
     [self.artworkTask cancel];
-    for(NSURLSessionDataTask *task in self.thumbnailTasks.allValues)[task cancel];
+    [self cancelThumbnails];
     self.action = nil;
 }
 @end

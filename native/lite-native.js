@@ -859,6 +859,7 @@ function liteNativeCaptionAt(time) {
 
 var nativeUIKitMenuObserver, nativeUIKitMenuType, nativeUIKitActions = Object.create(null);
 var nativeUIKitMenuSerial = 0;
+var nativeUIKitMenuBack, nativeUIKitMenuSignature;
 var nativeUIKitOnline = !!window.liteNativeUIKit;
 var nativeUIKitPendingState;
 function nativeUIKitPrepare(media,title){
@@ -939,18 +940,31 @@ function nativeUIKitStopMenu() {
   if(nativeUIKitMenuObserver)nativeUIKitMenuObserver.disconnect();
   nativeUIKitMenuObserver=null;
   nativeUIKitMenuType='';
+  nativeUIKitMenuBack=null;
+  nativeUIKitMenuSignature='';
   nativeUIKitActions=Object.create(null);
 }
 
-function nativeUIKitRow(rows,title,action,detail,artwork) {
-  var row={title:title};
+function nativeUIKitAction(callback) {
+  var id=String(++nativeUIKitMenuSerial);
+  nativeUIKitActions[id]=callback;
+  return id;
+}
+
+function nativeUIKitRow(rows,title,action,detail,artwork,kind) {
+  var row={title:title,kind:kind||'choice'};
   if(detail)row.detail=detail;
   if(artwork)row.artwork=artwork;
-  if(action){
-    row.id=String(++nativeUIKitMenuSerial);
-    nativeUIKitActions[row.id]=action;
-  }
+  if(action)row.id=nativeUIKitAction(action);
   rows.push(row);
+  return row;
+}
+
+function nativeUIKitSendMenu(menu) {
+  var signature=JSON.stringify(menu);
+  if(signature===nativeUIKitMenuSignature)return;
+  nativeUIKitMenuSignature=signature;
+  nativeUIKitPost({menu:menu});
 }
 
 function nativeUIKitMirrorMenu(mode) {
@@ -958,43 +972,99 @@ function nativeUIKitMirrorMenu(mode) {
   if(!panel||!nativeUIKitOnline)return;
   nativeUIKitStopMenu();
   nativeUIKitMenuType=mode;
-  var title=panel.querySelector('h3');
-  function draw(){
-    if(nativeUIKitMenuType!==mode)return;
-    if(el('litePlayerPanel').hidden){nativeUIKitStopMenu();nativeUIKitPost({dismissMenu:true});return}
-    var rows=[];
-    nativeUIKitActions=Object.create(null);
-    Array.prototype.forEach.call(panel.querySelectorAll('h4,p,button,select,output'),function(element){
-      if(element.closest('[hidden]'))return;
-      if(element.tagName==='SELECT'){
-        var label=element.id&&panel.querySelector('label[for="'+element.id+'"]');
-        if(label)nativeUIKitRow(rows,label.textContent);
-        Array.prototype.forEach.call(element.options,function(option){
-          nativeUIKitRow(rows,(option.selected?'✓  ':'')+option.textContent,option.disabled?null:function(){
-            element.value=option.value;
-            element.dispatchEvent(new Event('change',{bubbles:true}));
-            draw();
-          });
+  var title=panel.querySelector('h3'),section=null;
+  function showMain(){section=null;draw()}
+  function visible(element){return element&&!element.closest('[hidden]')}
+  function addSubtitleRows(rows){
+    if(section){
+      if(!visible(section)){section=null;return addSubtitleRows(rows)}
+      Array.prototype.forEach.call(section.options,function(option){
+        if(option.hidden)return;
+        var row=nativeUIKitRow(rows,option.textContent,option.disabled?null:function(){
+          section.value=option.value;
+          section.dispatchEvent(new Event('change',{bubbles:true}));
+          showMain();
         });
-      }else if(element.tagName==='BUTTON'){
+        row.selected=option.selected;
+      });
+      return;
+    }
+    function choice(id,label){
+      var select=el(id);
+      if(!visible(select))return;
+      var selected=select.options[select.selectedIndex];
+      var row=nativeUIKitRow(rows,label,function(){section=select;draw()},
+        selected?selected.textContent:'Off');
+      row.opens=true;
+    }
+    function step(id,label){
+      var output=el(id);
+      if(!output)return;
+      var buttons=output.parentNode.querySelectorAll('button');
+      var row=nativeUIKitRow(rows,label,null,output.textContent,null,'step');
+      if(buttons[0]&&!buttons[0].disabled)row.decrease=nativeUIKitAction(function(){buttons[0].click();draw()});
+      if(buttons[1]&&!buttons[1].disabled)row.increase=nativeUIKitAction(function(){buttons[1].click();draw()});
+    }
+    nativeUIKitRow(rows,'Tracks',null,null,null,'section');
+    choice('subtitleSelect','External track');
+    choice('liteEmbeddedSubtitleSelect','Embedded track');
+    nativeUIKitRow(rows,'Timing',null,null,null,'section');
+    step('liteSubtitleDelayReadout','Subtitle delay');
+    var sync=el('liteAutoSyncToggle');
+    if(sync){
+      var row=nativeUIKitRow(rows,'Auto Sync',function(){sync.click();draw()});
+      row.selected=liteAutoSyncEnabled();
+    }
+    var status=el('liteAutoSyncStatus');
+    if(status&&status.textContent.trim())nativeUIKitRow(rows,status.textContent.trim(),null,null,null,'message');
+    nativeUIKitRow(rows,'Appearance',null,null,null,'section');
+    choice('subSize','Font size');
+    choice('subtitleBackground','Background opacity');
+    step('liteSubtitlePositionReadout','Vertical position');
+  }
+  function addRows(rows){
+    Array.prototype.forEach.call(panel.querySelectorAll('h4,p,button'),function(element){
+      if(!visible(element))return;
+      if(element.tagName==='BUTTON'){
         var img=element.querySelector('img');
         var text=element.getAttribute('aria-label')||element.textContent.trim(),detail;
         if(element.classList.contains('litePostCard')){
           text=element.querySelector('strong').textContent;
           detail=Array.prototype.map.call(element.querySelectorAll('small,.litePostAction'),function(label){return label.textContent}).join(' · ');
         }
-        if(element.id==='liteAutoSyncToggle')text='Auto Sync · '+(liteAutoSyncEnabled()?'On':'Off');
-        if(text)nativeUIKitRow(rows,text,element.disabled?null:function(){
-          element.click();
-          if(nativeUIKitMenuType===mode&&!el('litePlayerPanel').hidden)draw();
-        },detail,img&&(img.getAttribute('src')||img.getAttribute('data-art')));
-      }else if(element.textContent.trim()) nativeUIKitRow(rows,element.textContent.trim());
+        if(element.classList.contains('liteSourceChoice')){
+          text=element.getAttribute('data-native-source')||text;
+          detail=element.getAttribute('data-native-provider');
+          if(element.hasAttribute('aria-current'))detail=(detail?detail+' · ':'')+'Current source';
+        }
+        if(!text)return;
+        var row=nativeUIKitRow(rows,text,element.disabled?null:function(){element.click();draw()},
+          detail,img&&(img.getAttribute('src')||img.getAttribute('data-art')));
+        row.selected=element.getAttribute('aria-pressed')==='true'||element.hasAttribute('aria-current');
+        row.current=element.hasAttribute('aria-current');
+      }else{
+        var text=element.textContent.trim();
+        if(text)nativeUIKitRow(rows,text,null,null,null,element.tagName==='H4'?'section':'message');
+      }
     });
-    nativeUIKitPost({menu:{title:title?title.textContent:'Playback',rows:rows}});
+  }
+  function draw(){
+    if(nativeUIKitMenuType!==mode)return;
+    if(el('litePlayerPanel').hidden){nativeUIKitStopMenu();nativeUIKitPost({dismissMenu:true});return}
+    var rows=[];
+    nativeUIKitActions=Object.create(null);
+    nativeUIKitMenuSerial=0;
+    if(mode==='subtitles')addSubtitleRows(rows);
+    else addRows(rows);
+    nativeUIKitMenuBack=section?showMain:null;
+    var label=section&&panel.querySelector('label[for="'+section.id+'"]');
+    nativeUIKitSendMenu({title:label?label.textContent:title?title.textContent:'Playback',
+      page:mode+(section?':'+section.id:''),back:!!section,rows:rows});
   }
   if(window.MutationObserver){
     nativeUIKitMenuObserver=new MutationObserver(draw);
-    nativeUIKitMenuObserver.observe(panel,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['disabled','hidden','src','aria-pressed']});
+    nativeUIKitMenuObserver.observe(panel,{subtree:true,childList:true,characterData:true,
+      attributes:true,attributeFilter:['disabled','hidden','src','aria-pressed','aria-current']});
     nativeUIKitMenuObserver.observe(el('litePlayerPanel'),{attributes:true,attributeFilter:['hidden']});
   }
   draw();
@@ -1016,18 +1086,25 @@ function nativeUIKitEpisodes(season) {
     if(playingRecord!==rec||nativeUIKitMenuType!=='episodes')return;
     var rows=[];
     nativeUIKitActions=Object.create(null);
-    keys.forEach(function(key){nativeUIKitRow(rows,(key===season?'✓  ':'')+title(key),function(){nativeUIKitEpisodes(key)})});
+    nativeUIKitMenuSerial=0;
+    nativeUIKitRow(rows,'Seasons',null,null,null,'section');
+    keys.forEach(function(key){
+      nativeUIKitRow(rows,title(key),function(){nativeUIKitEpisodes(key)}).selected=key===season;
+    });
+    nativeUIKitRow(rows,'Episodes',null,null,null,'section');
     list.filter(function(ep){return String(ep.season==null?'Other':ep.season)===season})
       .sort(function(a,b){return a.episode-b.episode}).forEach(function(ep){
       var percent=liteEpisodeProgress(ctx.item,ep.id,history[ep.id]);
-      nativeUIKitRow(rows,displayTitle(ep.title||ep.name,'Episode '+ep.episode),function(){
-        if(ep.released&&Date.parse(ep.released)>Date.now())return;
+      var released=!ep.released||Date.parse(ep.released)<=Date.now();
+      var row=nativeUIKitRow(rows,displayTitle(ep.title||ep.name,'Episode '+ep.episode),released?function(){
         nativeUIKitStopMenu();nativeUIKitPost({dismissMenu:true});
         if(ep.id!==rec.video)ctx.play(ep.id);
-      },'E'+ep.episode+(ep.id===rec.video?' · Now playing':percent?' · '+percent+'% watched':''),
+      }:null,'E'+ep.episode+(ep.id===rec.video?' · Now playing':percent?' · '+percent+'% watched':released?'':' · Upcoming'),
       liteEpisodeArtworkCandidates(ep,ctx.meta,rec.titleMeta||{}));
+      row.current=row.selected=ep.id===rec.video;
+      if(percent>0)row.progress=percent;
     });
-    nativeUIKitPost({menu:{title:title(season),rows:rows}});
+    nativeUIKitSendMenu({title:title(season),page:'episodes:'+season,rows:rows});
   }
   draw();
   if(season==='0')liteLoadSpecialArtwork(ctx,draw);
@@ -1053,6 +1130,8 @@ window.liteNativeInterfaceAction = function(token, action, value) {
     nativeUIKitEpisodes();
   }else if(action==='dismissMenu'){
     nativeUIKitStopMenu();liteClosePanel();
+  }else if(action==='menuBack'){
+    if(nativeUIKitMenuBack)nativeUIKitMenuBack();
   }else if(action==='select'){
     var callback=nativeUIKitActions[value];
     if(callback)callback();
