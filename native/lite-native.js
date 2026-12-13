@@ -275,9 +275,12 @@ window.liteNativePlayback = function(token, event, time, duration) {
       el('nextEpisode').click();
     else if (event === 'ended' && rec.titleMeta) litePostPlay(rec);
   }
-  if (event === 'ended' && auth && rec.account === auth && rec.item && el('autoSync').checked)
+  if ((event === 'ended' || (event === 'closed' && liteAtCredits(rec,time,duration))) && auth && rec.account === auth && rec.item && el('autoSync').checked) {
     finishCloud(rec, done);
+    liteRefreshDetailPosition(rec,0);
+  }
   else {
+    if(!rec.completionQueued&&isFinite(time))liteRefreshDetailPosition(rec,time);
     if (el('autoSync').checked) syncProgress(true);
     done();
   }
