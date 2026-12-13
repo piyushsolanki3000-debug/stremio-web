@@ -111,6 +111,24 @@ window.liteNativeEmbeddedSubtitles=function(token,tracks){
   select.parentNode.hidden=!tracks.length;
 };
 
+function liteRequestNativeAudioTracks(){
+  var state=playingRecord&&playingRecord.native;
+  if(!state||state.phase!=='ready'){
+    liteRenderAudioTracks([],null,'Audio tracks will appear when playback is ready.');
+    return;
+  }
+  nativeControl('audioTracks');
+}
+window.liteNativeAudioTracks=function(token,tracks){
+  var state=playingRecord&&playingRecord.native;
+  if(!state||state.token!==token||state.phase!=='ready'||!Array.isArray(tracks))return;
+  liteRenderAudioTracks(tracks,function(track){
+    if(!playingRecord||playingRecord.native!==state)return;
+    liteStopAutoSync();
+    nativeSend('control',{command:'selectAudioTrack',token:token,track:Number(track)});
+  },'No selectable audio tracks were found.');
+};
+
 var nativeAudioSample;
 var nativeAudioSerial = 0;
 
@@ -225,6 +243,7 @@ window.liteNativePlayback = function(token, event, time, duration) {
     el('videoWrap').classList.remove('resumeLoading');
     el('litePlayerStatus').textContent = '';
     v.dispatchEvent(new Event('playing'));
+    liteRefreshAudioPanel();
     v.ontimeupdate();
     return;
   }

@@ -210,6 +210,14 @@ static NSURL *HTTPSURL(id value) {
             [self send:@"liteNativeEmbeddedSubtitles" arguments:@[self.playerToken, [self.player embeddedSubtitleTracks] ?: @[]]];
         } else if ([command isEqual:@"selectEmbeddedSubtitle"] && [body[@"track"] isKindOfClass:NSNumber.class]) {
             [self.player selectEmbeddedSubtitle:[body[@"track"] integerValue]];
+        } else if ([command isEqual:@"audioTracks"] || [command isEqual:@"selectAudioTrack"]) {
+            if ([command isEqual:@"selectAudioTrack"] && [body[@"track"] isKindOfClass:NSNumber.class])
+                [self.player selectAudioTrack:[body[@"track"] integerValue]];
+            NSString *token = self.playerToken;
+            [self.player loadAudioTracks:^(NSArray<NSDictionary *> *tracks) {
+                if ([self.playerToken isEqual:token])
+                    [self send:@"liteNativeAudioTracks" arguments:@[token, tracks]];
+            }];
         } else if ([command isEqual:@"sampleAudio"]) {
             NSString *token = self.playerToken;
             NSString *request = String(body[@"request"]);

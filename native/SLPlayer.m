@@ -181,6 +181,62 @@
     }
 }
 
+- (NSArray<NSDictionary *> *)vlcAudioTracks {
+    NSArray *indexes = self.vlc.audioTrackIndexes;
+    NSArray *names = self.vlc.audioTrackNames;
+    int current = self.vlc.currentAudioTrackIndex;
+    NSMutableArray<NSDictionary *> *tracks = [NSMutableArray array];
+    for (NSUInteger i = 0; i < MIN(indexes.count, (NSUInteger)200); i++) {
+        NSNumber *identifier = [indexes[i] isKindOfClass:NSNumber.class] ? indexes[i] : nil;
+        if (!identifier || identifier.integerValue < 0) continue;
+        NSString *name = i < names.count && [names[i] isKindOfClass:NSString.class] ? names[i] : @"";
+        [tracks addObject:@{@"id":identifier,
+                            @"name":name.length ? name : [NSString stringWithFormat:@"Track %lu", (unsigned long)tracks.count + 1],
+                            @"selected":@(identifier.intValue == current)}];
+    }
+    return tracks;
+}
+
+- (void)loadAudioTracks:(void (^)(NSArray<NSDictionary *> *))completion {
+    if (!self.ready || self.closed) { completion(@[]); return; }
+    if (self.vlc) { completion([self vlcAudioTracks]); return; }
+    AVPlayerItem *item = self.apple.player.currentItem;
+    if (!item) { completion(@[]); return; }
+    AVAsset *asset = item.asset;
+    [asset loadValuesAsynchronouslyForKeys:@[@"availableMediaCharacteristicsWithMediaSelectionOptions"] completionHandler:^{
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (self.closed || item != self.apple.player.currentItem) { completion(@[]); return; }
+            AVMediaSelectionGroup *group = [asset mediaSelectionGroupForMediaCharacteristic:AVMediaCharacteristicAudible];
+            if (!group) { completion(@[]); return; }
+            AVMediaSelectionOption *selected = [item.currentMediaSelection selectedMediaOptionInMediaSelectionGroup:group];
+            NSMutableArray<NSDictionary *> *tracks = [NSMutableArray array];
+            [group.options enumerateObjectsUsingBlock:^(AVMediaSelectionOption *option, NSUInteger index, BOOL *stop) {
+                [tracks addObject:@{@"id":@(index), @"name":option.displayName ?: @"Audio track",
+                                    @"selected":@([option isEqual:selected])}];
+            }];
+            completion(tracks);
+        });
+    }];
+}
+
+- (void)selectAudioTrack:(NSInteger)identifier {
+    if (!self.ready || self.closed || identifier < 0) return;
+    if (self.vlc) {
+        for (NSDictionary *track in [self vlcAudioTracks]) {
+            if ([track[@"id"] integerValue] == identifier) {
+                self.vlc.currentAudioTrackIndex = (int)identifier;
+                return;
+            }
+        }
+        return;
+    }
+    AVPlayerItem *item = self.apple.player.currentItem;
+    AVMediaSelectionGroup *group = [item.asset mediaSelectionGroupForMediaCharacteristic:AVMediaCharacteristicAudible];
+    if ((NSUInteger)identifier >= group.options.count) return;
+    [self cancelAudioSample];
+    [item selectMediaOption:group.options[(NSUInteger)identifier] inMediaSelectionGroup:group];
+}
+
 - (void)sampleAudio:(SLAudioSampleResult)result {
     if (!self.ready || !self.apple.player.currentItem || self.paused) {
         result(0,@[]);
