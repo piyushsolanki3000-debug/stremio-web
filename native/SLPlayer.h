@@ -7,6 +7,9 @@
                     offset:(double)offset
                     report:(void (^)(NSString *event, double time, double duration))report;
 @property(nonatomic) BOOL collectBatteryDiagnostics;
+@property(nonatomic,copy) void (^interfaceAction)(NSString *action, id value);
+- (void)updateInterface:(NSDictionary *)payload;
+- (void)detach;
 - (NSDictionary *)batteryDiagnostics;
 - (void)start;
 - (void)close;

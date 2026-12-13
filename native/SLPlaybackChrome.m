@@ -1,0 +1,455 @@
+#import "SLPlaybackChrome.h"
+#import <MediaPlayer/MediaPlayer.h>
+#import <math.h>
+
+static NSString *Timestamp(double time) {
+    NSInteger seconds = (NSInteger)MAX(0, time);
+    return [NSString stringWithFormat:@"%ld:%02ld", (long)(seconds / 60), (long)(seconds % 60)];
+}
+
+@interface SLPlaybackChrome ()
+@property(nonatomic,strong) UIView *canvas;
+@property(nonatomic,strong) UIView *gestureSurface;
+@property(nonatomic,strong) UIView *controls;
+@property(nonatomic,strong) UIImageView *artwork;
+@property(nonatomic,strong) NSURLSessionDataTask *artworkTask;
+@property(nonatomic,strong) UILabel *titleLabel;
+@property(nonatomic,strong) UILabel *status;
+@property(nonatomic,strong) UILabel *clock;
+@property(nonatomic,strong) UILabel *caption;
+@property(nonatomic,strong) UIButton *pauseButton;
+@property(nonatomic,strong) UIButton *skipButton;
+@property(nonatomic,strong) UISlider *slider;
+@property(nonatomic,strong) UIStackView *tools;
+@property(nonatomic,strong) UIStackView *transport;
+@property(nonatomic,strong) UIView *panel;
+@property(nonatomic,strong) UILabel *panelTitle;
+@property(nonatomic,strong) UITableView *table;
+@property(nonatomic,copy) NSArray *rows;
+@property(nonatomic,copy) NSDictionary *metadata;
+@property(nonatomic,copy) NSArray *cues;
+@property(nonatomic,copy) NSArray *cueEnds;
+@property(nonatomic,copy) NSDictionary *captionModel;
+@property(nonatomic,strong) NSTimer *hideTimer;
+@property(nonatomic,strong) MPVolumeView *volumeView;
+@property(nonatomic,weak) UISlider *volumeSlider;
+@property(nonatomic,copy) NSString *artworkURL;
+@property double time;
+@property double duration;
+@property double gestureValue;
+@property BOOL gestureVolume;
+@property BOOL scrubbing;
+@property BOOL seeking;
+@property BOOL playing;
+@property BOOL loading;
+@property BOOL introSkipped;
+@end
+
+@implementation SLPlaybackChrome
+
+- (UIButton *)button:(NSString *)title action:(NSString *)action {
+    UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+    button.tintColor = UIColor.whiteColor;
+    button.titleLabel.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
+    button.accessibilityIdentifier = action;
+    [button setTitle:title forState:UIControlStateNormal];
+    [button addTarget:self action:@selector(pressed:) forControlEvents:UIControlEventTouchUpInside];
+    [button.widthAnchor constraintGreaterThanOrEqualToConstant:46].active = YES;
+    return button;
+}
+
+- (UILabel *)label:(CGFloat)size {
+    UILabel *label = [UILabel new];
+    label.textColor = UIColor.whiteColor;
+    label.font = [UIFont systemFontOfSize:size weight:UIFontWeightMedium];
+    return label;
+}
+
+- (UIStackView *)stack:(NSArray<UIView *> *)views {
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:views];
+    stack.spacing = 6;
+    return stack;
+}
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    if (!(self = [super initWithFrame:frame])) return nil;
+    self.canvas = [UIView new];
+    [self addSubview:self.canvas];
+    self.artwork = [UIImageView new];
+    self.artwork.contentMode = UIViewContentModeScaleAspectFill;
+    self.artwork.clipsToBounds = YES;
+    [self.canvas addSubview:self.artwork];
+    self.gestureSurface = [UIView new];
+    [self.canvas addSubview:self.gestureSurface];
+    UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(toggleControls:)];
+    UITapGestureRecognizer *doubleTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(doubleTap:)];
+    doubleTap.numberOfTapsRequired = 2;
+    [tap requireGestureRecognizerToFail:doubleTap];
+    [self.gestureSurface addGestureRecognizer:tap];
+    [self.gestureSurface addGestureRecognizer:doubleTap];
+    UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(adjust:)];
+    pan.delegate = self;
+    [self.gestureSurface addGestureRecognizer:pan];
+    self.volumeView = [[MPVolumeView alloc] initWithFrame:CGRectMake(-200,-200,100,30)];
+    self.volumeView.showsRouteButton = NO;
+    [self.canvas addSubview:self.volumeView];
+    for (UIView *view in self.volumeView.subviews)
+        if ([view isKindOfClass:UISlider.class]) { self.volumeSlider = (UISlider *)view; break; }
+    self.caption = [self label:22];
+    self.caption.textAlignment = NSTextAlignmentCenter;
+    self.caption.numberOfLines = 0;
+    [self.canvas addSubview:self.caption];
+    self.controls = [UIView new];
+    [self.canvas addSubview:self.controls];
+    self.titleLabel = [self label:18];
+    [self.controls addSubview:self.titleLabel];
+    self.tools = [self stack:@[[self button:@"CC" action:@"subtitles"], [self button:@"Audio" action:@"audio"],
+        [self button:@"Episodes" action:@"episodes"], [self button:@"Sources" action:@"sources"], [self button:@"×" action:@"close"]]];
+    [self.controls addSubview:self.tools];
+    self.pauseButton = [self button:@"▶" action:@"togglePlayback"];
+    self.transport = [self stack:@[[self button:@"⏮" action:@"previous"], [self button:@"−10" action:@"rewind"],
+        self.pauseButton, [self button:@"+10" action:@"forward"], [self button:@"⏭" action:@"next"]]];
+    [self.controls addSubview:self.transport];
+    self.slider = [UISlider new];
+    self.slider.minimumTrackTintColor = UIColor.whiteColor;
+    self.slider.maximumTrackTintColor = [UIColor colorWithWhite:1 alpha:.32];
+    self.slider.accessibilityLabel = @"Playback position";
+    [self.slider addTarget:self action:@selector(accessibleSeek:) forControlEvents:UIControlEventValueChanged];
+    UIView *seekTarget = [UIView new];
+    seekTarget.accessibilityElements = @[self.slider];
+    self.slider.userInteractionEnabled = NO;
+    [seekTarget addSubview:self.slider];
+    UIPanGestureRecognizer *seek = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(seekGesture:)];
+    [seekTarget addGestureRecognizer:seek];
+    UITapGestureRecognizer *seekTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(seekGesture:)];
+    [seekTarget addGestureRecognizer:seekTap];
+    [self.controls addSubview:seekTarget];
+    self.clock = [self label:14];
+    [self.controls addSubview:self.clock];
+    self.status = [self label:19];
+    self.status.textAlignment = NSTextAlignmentCenter;
+    [self.canvas addSubview:self.status];
+    self.skipButton = [self button:@"" action:@"skip"];
+    self.skipButton.backgroundColor = [UIColor colorWithWhite:.10 alpha:.94];
+    self.skipButton.layer.cornerRadius = 8;
+    self.skipButton.hidden = YES;
+    [self.canvas addSubview:self.skipButton];
+    self.panel = [UIView new];
+    self.panel.backgroundColor = [UIColor colorWithWhite:.07 alpha:1];
+    self.panel.hidden = YES;
+    [self.canvas addSubview:self.panel];
+    self.panelTitle = [self label:21];
+    [self.panel addSubview:self.panelTitle];
+    [self.panel addSubview:[self button:@"×" action:@"dismissMenu"]];
+    self.table = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
+    self.table.backgroundColor = UIColor.clearColor;
+    self.table.separatorColor = [UIColor colorWithWhite:.24 alpha:1];
+    self.table.dataSource = self;
+    self.table.delegate = self;
+    [self.panel addSubview:self.table];
+    [self setLoading:YES];
+    return self;
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGSize size = self.bounds.size;
+    BOOL rotate = size.width < size.height;
+    self.canvas.transform = CGAffineTransformIdentity;
+    self.canvas.bounds = CGRectMake(0,0,rotate ? size.height : size.width, rotate ? size.width : size.height);
+    self.canvas.center = CGPointMake(size.width/2, size.height/2);
+    self.canvas.transform = rotate ? CGAffineTransformMakeRotation(M_PI_2) : CGAffineTransformIdentity;
+    CGFloat w = CGRectGetWidth(self.canvas.bounds), h = CGRectGetHeight(self.canvas.bounds);
+    self.artwork.frame = self.gestureSurface.frame = self.controls.frame = self.canvas.bounds;
+    CGFloat panelWidth = MIN(380, w*.49);
+    self.panel.frame = CGRectMake(w-panelWidth,0,panelWidth,h);
+    self.panelTitle.frame = CGRectMake(18,8,panelWidth-72,44);
+    self.panel.subviews[1].frame = CGRectMake(panelWidth-52,8,44,44);
+    self.table.frame = CGRectMake(0,56,panelWidth,h-56);
+    self.tools.frame = CGRectMake(MAX(w-348,0),8,330,44);
+    self.titleLabel.frame = CGRectMake(20,8,MAX(w-370,50),44);
+    self.transport.frame = CGRectMake((w-280)/2,h-60,280,44);
+    UIView *seekTarget = self.slider.superview;
+    seekTarget.frame = CGRectMake(20,h-121,w-40,56);
+    self.slider.frame = seekTarget.bounds;
+    self.clock.frame = CGRectMake(22,h-72,110,30);
+    self.skipButton.frame = CGRectMake(w-164,h*.67,144,44);
+    self.status.frame = CGRectMake(20,(h-40)/2,w-40,40);
+    CGFloat position = [self.captionModel[@"position"] doubleValue];
+    CGFloat maxWidth = w*.84;
+    CGSize captionSize = [self.caption sizeThatFits:CGSizeMake(maxWidth,h*.4)];
+    CGFloat width = MIN(maxWidth,captionSize.width+20), height = captionSize.height+8;
+    self.caption.frame = CGRectMake((w-width)/2,h-125-height-position*18,width,height);
+}
+
+- (void)configure:(NSDictionary *)metadata {
+    self.metadata = metadata;
+    self.titleLabel.text = metadata[@"title"];
+    self.tools.arrangedSubviews[2].hidden = ![metadata[@"series"] boolValue];
+    self.tools.arrangedSubviews[3].hidden = [metadata[@"offline"] boolValue];
+    self.transport.arrangedSubviews.lastObject.hidden = ![metadata[@"hasNext"] boolValue];
+    NSString *url = metadata[@"artwork"];
+    if (self.loading && url.length && ![url isEqual:self.artworkURL]) {
+        NSURL *imageURL = [NSURL URLWithString:url];
+        if (![imageURL.scheme.lowercaseString isEqual:@"https"] || !imageURL.host.length || imageURL.user || imageURL.password) return;
+        self.artworkURL = url;
+        [self.artworkTask cancel];
+        __weak typeof(self) weakSelf = self;
+        self.artworkTask = [NSURLSession.sharedSession dataTaskWithURL:imageURL completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+            if (!data.length || data.length > 8*1024*1024) return;
+            UIImage *image = [UIImage imageWithData:data];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                SLPlaybackChrome *view = weakSelf;
+                if (view.loading && [view.artworkURL isEqual:url]) view.artwork.image = image;
+            });
+        }];
+        [self.artworkTask resume];
+    }
+}
+
+- (void)setLoading:(BOOL)loading {
+    _loading = loading;
+    self.slider.enabled = !loading;
+    self.artwork.hidden = !loading;
+    self.status.hidden = !loading;
+    self.status.text = loading ? @"Loading video…" : nil;
+    if (!loading) {
+        [self.artworkTask cancel];
+        self.artworkTask = nil;
+        self.artwork.image = nil;
+    }
+}
+
+- (void)reveal {
+    self.controls.hidden = NO;
+    [self.hideTimer invalidate];
+    if (!self.playing || !self.panel.hidden || self.scrubbing || UIAccessibilityIsVoiceOverRunning()) return;
+    __weak typeof(self) weakSelf = self;
+    self.hideTimer = [NSTimer scheduledTimerWithTimeInterval:4 repeats:NO block:^(NSTimer *timer) {
+        weakSelf.controls.hidden = YES;
+    }];
+}
+
+- (void)setPlaying:(BOOL)playing {
+    if (_playing == playing) return;
+    _playing = playing;
+    [self.pauseButton setTitle:playing ? @"❚❚" : @"▶" forState:UIControlStateNormal];
+    self.pauseButton.accessibilityLabel = playing ? @"Pause" : @"Play";
+    [self reveal];
+}
+
+- (void)toggleControls:(UITapGestureRecognizer *)tap {
+    if (!self.panel.hidden) { [self pressed:nil]; return; }
+    if (self.controls.hidden) [self reveal];
+    else if (self.playing) { [self.hideTimer invalidate]; self.controls.hidden = YES; }
+}
+
+- (void)doubleTap:(UITapGestureRecognizer *)tap {
+    [self requestSeek:self.time + ([tap locationInView:self.canvas].x < CGRectGetMidX(self.canvas.bounds) ? -10 : 10)];
+}
+
+- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gesture {
+    if (gesture.view != self.gestureSurface || ![gesture isKindOfClass:UIPanGestureRecognizer.class]) return YES;
+    CGPoint speed = [(UIPanGestureRecognizer *)gesture velocityInView:self.canvas];
+    return fabs(speed.y)>fabs(speed.x);
+}
+
+- (void)adjust:(UIPanGestureRecognizer *)gesture {
+    if (gesture.state == UIGestureRecognizerStateBegan) {
+        self.gestureVolume = [gesture locationInView:self.canvas].x > CGRectGetMidX(self.canvas.bounds);
+        self.gestureValue = self.gestureVolume ? self.volumeSlider.value : UIScreen.mainScreen.brightness;
+    }
+    if (gesture.state != UIGestureRecognizerStateChanged) return;
+    double level = MAX(0, MIN(1, self.gestureValue - [gesture translationInView:self.canvas].y/CGRectGetHeight(self.canvas.bounds)));
+    if (self.gestureVolume) {
+        [self.volumeSlider setValue:level animated:NO];
+        [self.volumeSlider sendActionsForControlEvents:UIControlEventValueChanged];
+    } else UIScreen.mainScreen.brightness = level;
+}
+
+- (void)displayPosition:(double)time {
+    if (self.duration > 0) self.slider.value = time/self.duration;
+    NSString *label = Timestamp(time);
+    if (![self.clock.text isEqual:label]) self.clock.text = label;
+}
+
+- (void)requestSeek:(double)time {
+    if (self.loading || self.duration<=0) return;
+    self.time = MAX(0, MIN(self.duration,time));
+    self.seeking = YES;
+    [self displayPosition:self.time];
+    if (self.action) self.action(@"seek",@(self.time));
+    [self reveal];
+}
+
+- (void)accessibleSeek:(UISlider *)slider { [self requestSeek:slider.value*self.duration]; }
+
+- (void)seekGesture:(UIGestureRecognizer *)gesture {
+    if (self.loading || self.duration<=0) return;
+    CGFloat width = CGRectGetWidth(gesture.view.bounds);
+    double time = self.duration * MAX(0, MIN(1,[gesture locationInView:gesture.view].x/MAX(1,width)));
+    if (gesture.state == UIGestureRecognizerStateCancelled || gesture.state == UIGestureRecognizerStateFailed) {
+        self.scrubbing = NO;
+        [self displayPosition:self.time];
+        [self reveal];
+    } else if (gesture.state == UIGestureRecognizerStateEnded) {
+        self.scrubbing = NO;
+        [self requestSeek:time];
+    } else {
+        self.scrubbing = YES;
+        [self displayPosition:time];
+        [self reveal];
+    }
+}
+
+- (void)pressed:(UIButton *)button {
+    NSString *name = button.accessibilityIdentifier ?: @"dismissMenu";
+    if ([name isEqual:@"dismissMenu"]) { [self clearMenu]; if (self.action) self.action(name, nil); }
+    else if ([name isEqual:@"rewind"]) [self requestSeek:self.time-10];
+    else if ([name isEqual:@"forward"]) [self requestSeek:self.time+10];
+    else if ([name isEqual:@"skip"] && [self.skipButton.currentTitle isEqual:@"Skip intro"]) {
+        NSArray *intro = [self introMarker];
+        self.introSkipped = YES;
+        self.skipButton.hidden = YES;
+        [self requestSeek:[intro.lastObject doubleValue]];
+    } else {
+        if ([name isEqual:@"skip"]) self.skipButton.hidden = YES;
+        if (self.action) self.action(name,nil);
+    }
+}
+
+- (NSArray *)introMarker {
+    NSArray *intro = self.metadata[@"intro"];
+    if (intro.count == 2) return intro;
+    NSArray *catalog = self.metadata[@"catalogOutro"];
+    if (catalog.count == 2 && fabs([catalog[1] doubleValue]-self.duration)>120) return nil;
+    return self.metadata[@"catalogIntro"];
+}
+
+- (void)refreshSkip {
+    NSArray *intro = [self introMarker];
+    if (!self.introSkipped && intro.count==2 && self.time >= [intro[0] doubleValue] &&
+        self.time < [intro[1] doubleValue] && [intro[1] doubleValue]<self.duration) {
+        [self.skipButton setTitle:@"Skip intro" forState:UIControlStateNormal];
+        self.skipButton.hidden = NO;
+        return;
+    }
+    double outro = [self.metadata[@"outro"] doubleValue];
+    NSArray *catalog = self.metadata[@"catalogOutro"];
+    if (outro<=0 && catalog.count==2 && fabs([catalog[1] doubleValue]-self.duration)<=120) outro=[catalog[0] doubleValue];
+    BOOL marked = outro>0 && outro<self.duration-5;
+    double threshold = marked ? outro : self.duration-MIN(45,self.duration*.05);
+    [self.skipButton setTitle:marked ? @"Skip credits" : @"Next episode" forState:UIControlStateNormal];
+    self.skipButton.hidden = self.loading || !self.panel.hidden || ![self.metadata[@"hasNext"] boolValue] || self.time<threshold;
+}
+
+- (void)updateTime:(double)time duration:(double)duration confirmed:(BOOL)confirmed {
+    self.duration = duration;
+    if (confirmed) self.seeking = NO;
+    if (!self.seeking) self.time = time;
+    if (!self.scrubbing) [self displayPosition:self.time];
+    if (!self.seeking) {
+        [self refreshSkip];
+        [self updateCaption];
+    }
+}
+
+- (void)setCaptionModel:(NSDictionary *)model {
+    if ([model[@"cues"] isKindOfClass:NSArray.class]) {
+        self.cues = model[@"cues"];
+        double end = -1;
+        NSMutableArray *ends = [NSMutableArray arrayWithCapacity:self.cues.count];
+        for (NSArray *cue in self.cues) {
+            end = MAX(end,[cue[1] doubleValue]);
+            [ends addObject:@(end)];
+        }
+        self.cueEnds = ends;
+    }
+    _captionModel = model;
+    self.caption.font = [UIFont systemFontOfSize:MAX(14,[model[@"size"] doubleValue]) weight:UIFontWeightMedium];
+    self.caption.backgroundColor = [UIColor colorWithWhite:0 alpha:[model[@"opacity"] doubleValue]];
+    [self updateCaption];
+}
+
+- (void)updateCaption {
+    double rate = [self.captionModel[@"rate"] doubleValue];
+    double time = self.time - [self.captionModel[@"delay"] doubleValue] -
+        rate*(self.time-[self.captionModel[@"anchor"] doubleValue]);
+    NSUInteger low=0, high=self.cues.count;
+    while (low<high) {
+        NSUInteger mid=(low+high)/2;
+        if ([self.cues[mid][0] doubleValue]<=time) low=mid+1;
+        else high=mid;
+    }
+    NSMutableArray *strings = [NSMutableArray array];
+    for (NSUInteger i=low; i>0 && [self.cueEnds[i-1] doubleValue]>time; i--)
+        if ([self.cues[i-1][1] doubleValue]>time) [strings insertObject:self.cues[i-1][2] atIndex:0];
+    NSString *text = [strings componentsJoinedByString:@"\n"];
+    if (![self.caption.text isEqual:text]) {
+        self.caption.text = text;
+        self.caption.hidden = !text.length;
+        [self setNeedsLayout];
+    }
+}
+
+- (void)showMenu:(NSDictionary *)menu {
+    self.rows = menu[@"rows"];
+    self.panelTitle.text = menu[@"title"];
+    self.panel.hidden = NO;
+    self.skipButton.hidden = YES;
+    [self.table reloadData];
+    [self reveal];
+}
+
+- (void)clearMenu {
+    self.panel.hidden = YES;
+    self.rows = nil;
+    [self.table reloadData];
+    [self refreshSkip];
+    [self reveal];
+}
+
+- (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section { return self.rows.count; }
+- (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)path {
+    UITableViewCell *cell = [table dequeueReusableCellWithIdentifier:@"row"];
+    if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"row"];
+    NSDictionary *item = self.rows[path.row];
+    cell.backgroundColor = UIColor.clearColor;
+    cell.textLabel.text = item[@"title"];
+    cell.textLabel.numberOfLines = 2;
+    cell.textLabel.textColor = item[@"id"] ? UIColor.whiteColor : UIColor.lightGrayColor;
+    cell.detailTextLabel.text = item[@"detail"];
+    cell.detailTextLabel.textColor = UIColor.lightGrayColor;
+    cell.imageView.image = nil;
+    NSString *url = item[@"artwork"];
+    NSURL *remote = url.length ? [NSURL URLWithString:url] : nil;
+    if ([remote.scheme.lowercaseString isEqual:@"https"]) {
+        cell.imageView.image = [UIImage new];
+        __weak typeof(self) weakSelf = self;
+        [[NSURLSession.sharedSession dataTaskWithURL:remote completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+            if (!data.length || data.length>2*1024*1024) return;
+            UIImage *image = [UIImage imageWithData:data];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                SLPlaybackChrome *view = weakSelf;
+                if (image && path.row < view.rows.count && view.rows[path.row]==item &&
+                    [table cellForRowAtIndexPath:path]==cell) {
+                    cell.imageView.image = image;
+                    [cell setNeedsLayout];
+                }
+            });
+        }] resume];
+    }
+    return cell;
+}
+- (void)tableView:(UITableView *)table didSelectRowAtIndexPath:(NSIndexPath *)path {
+    [table deselectRowAtIndexPath:path animated:NO];
+    NSString *identifier = self.rows[path.row][@"id"];
+    if (identifier.length && self.action) self.action(@"select",identifier);
+}
+
+- (void)invalidate {
+    [self.hideTimer invalidate];
+    [self.artworkTask cancel];
+    self.action = nil;
+}
+@end

@@ -1,4 +1,5 @@
 #import "SLPlayer.h"
+#import "SLPlaybackChrome.h"
 #import "SLAudioSampler.h"
 #import "MSPlaybackPolicy.h"
 #import <AVKit/AVKit.h>
@@ -33,6 +34,9 @@
 @property double savedTime;
 @property double savedDuration;
 @property(nonatomic,strong) NSDictionary *finalDiagnostics;
+@property(nonatomic,strong) SLPlaybackChrome *chrome;
+@property double lastBridgeUpdate;
+@property NSUInteger progressMessages;
 @end
 
 @implementation SLPlayer
@@ -52,9 +56,32 @@
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor = UIColor.blackColor;
-    self.view.userInteractionEnabled = NO;
+
     self.surface = [UIView new];
+    self.surface.userInteractionEnabled = NO;
     [self.view addSubview:self.surface];
+    self.chrome = [[SLPlaybackChrome alloc] initWithFrame:self.view.bounds];
+    self.chrome.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [self.view addSubview:self.chrome];
+    __weak SLPlayer *weakSelf = self;
+    self.chrome.action = ^(NSString *name, id value) {
+        SLPlayer *player = weakSelf;
+        if (!player) return;
+        if ([name isEqual:@"seek"] && !player.closed) {
+            [player seekTo:[value doubleValue] sequence:player.seekSequence+1];
+        } else if (player.interfaceAction) {
+            if ([name isEqual:@"togglePlayback"]) {
+                if (player.ready && !player.closed) player.interfaceAction(player.paused ? @"resume" : @"pause", nil);
+            } else player.interfaceAction(name,value);
+        }
+    };
+}
+
+- (void)updateInterface:(NSDictionary *)payload {
+    if ([payload[@"configuration"] isKindOfClass:NSDictionary.class]) [self.chrome configure:payload[@"configuration"]];
+    if ([payload[@"captions"] isKindOfClass:NSDictionary.class]) [self.chrome setCaptionModel:payload[@"captions"]];
+    if ([payload[@"menu"] isKindOfClass:NSDictionary.class]) [self.chrome showMenu:payload[@"menu"]];
+    if ([payload[@"dismissMenu"] boolValue]) [self.chrome clearMenu];
 }
 
 - (void)viewDidLayoutSubviews {
@@ -141,6 +168,7 @@
 
 - (void)setPlaybackPaused:(BOOL)paused {
     self.paused = paused;
+    [self.chrome setPlaying:!paused];
     if (self.ready && paused && !self.seekPending) [self.timer invalidate];
     else [self scheduleTick:0.4];
     if (paused) {
@@ -157,6 +185,7 @@
     self.seekPending = NO;
     if (confirmed && isfinite(time) && time >= 0) self.savedTime = time;
     self.report(confirmed ? @"seeked" : @"seekFailed", self.savedTime, self.savedDuration);
+    [self.chrome updateTime:self.savedTime duration:self.savedDuration confirmed:YES];
     if (self.paused) [self.timer invalidate];
 }
 
@@ -351,6 +380,9 @@
         if (self.paused) [self setPlaybackPaused:YES];
         self.savedTime = time;
         self.savedDuration = duration;
+        [self.chrome setLoading:NO];
+        [self.chrome setPlaying:!self.paused];
+        [self.chrome updateTime:time duration:duration confirmed:YES];
         self.report(@"ready", time, duration);
     }
     if (self.seekPending) {
@@ -365,7 +397,13 @@
     if (time == self.savedTime && duration == self.savedDuration) return;
     self.savedTime = time;
     self.savedDuration = duration;
-    self.report(@"progress", time, duration);
+    [self.chrome updateTime:time duration:duration confirmed:NO];
+    double now = NSProcessInfo.processInfo.systemUptime;
+    if (now - self.lastBridgeUpdate >= 2) {
+        self.lastBridgeUpdate = now;
+        self.progressMessages++;
+        self.report(@"progress", time, duration);
+    }
 }
 
 static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian) {
@@ -383,7 +421,8 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian) {
     if (self.finalDiagnostics) return self.finalDiagnostics;
     NSMutableDictionary *d = [@{@"engine": self.vlc ? @"VLC" : (self.apple ? @"AVPlayer" : @"Unavailable"),
         @"hardware": self.vlc ? @"Requested; actual decoder unverified" : @"System managed; actual decoder unverified",
-        @"format": self.format ?: @"Unknown"} mutableCopy];
+        @"format": self.format ?: @"Unknown", @"interface":@"UIKit", @"webKit":@"Browsing view hidden",
+        @"progressMessages":@(self.progressMessages)} mutableCopy];
     if (self.vlc) {
         VLCMediaStats stats = self.vlc.media.statistics;
         d[@"displayedPictures"] = @(stats.displayedPictures);
@@ -436,9 +475,16 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian) {
         self.vlc = nil;
     }
     [AVAudioSession.sharedInstance setActive:NO withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation error:NULL];
+    [self.chrome setPlaying:NO];
+    [self.chrome setLoading:NO];
+    self.report(event, self.savedTime, self.savedDuration);
+}
+
+- (void)detach {
+    [self.chrome invalidate];
     [self willMoveToParentViewController:nil];
     [self.view removeFromSuperview];
     [self removeFromParentViewController];
-    self.report(event, self.savedTime, self.savedDuration);
+}
 }
 @end

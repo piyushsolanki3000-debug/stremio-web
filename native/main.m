@@ -259,6 +259,8 @@ static NSURL *HTTPSURL(id value) {
         return;
     }
     [self.player close];
+    [self.player detach];
+    self.player = nil;
     self.playerToken = token;
     double offset = Number(payload[@"offset"]);
     if (offline) {
@@ -272,10 +274,7 @@ static NSURL *HTTPSURL(id value) {
             App *self = weakSelf;
             [self batteryEvent:event token:token player:self.player];
             NSUInteger sequence = self.player.seekSequence;
-            if ([self.playerToken isEqual:token] && ![event isEqual:@"ready"] && ![event isEqual:@"progress"] && ![event hasPrefix:@"seek"]) {
-                self.player = nil;
-                self.playerToken = nil;
-            }
+            if ([self.playerToken isEqual:token] && [event isEqual:@"closed"]) [self dismissPlayback];
             BOOL ended = [event isEqual:@"ended"];
             BOOL checkpoint = ([event isEqual:@"progress"] || [event isEqual:@"seeked"]) && fabs(time - lastOfflineSave) >= 15;
             if (offline && (ended || (duration > 0 && (checkpoint || [event isEqual:@"seeked"] || [event isEqual:@"closed"])))) {
@@ -286,10 +285,22 @@ static NSURL *HTTPSURL(id value) {
         }];
     player.collectBatteryDiagnostics = [self batteryEnabled];
     self.player = player;
+    player.interfaceAction = ^(NSString *name, id value) {
+        App *app = weakSelf;
+        if (![app.playerToken isEqual:token]) return;
+        if ([name isEqual:@"pause"] || [name isEqual:@"resume"]) {
+            BOOL paused = [name isEqual:@"pause"];
+            [app batteryPause:paused];
+            [app.player setPlaybackPaused:paused];
+        }
+        [app send:@"liteNativeInterfaceAction" arguments:@[token,name,value ?: NSNull.null]];
+    };
     [root addChildViewController:player];
     player.view.frame = root.view.bounds;
     player.view.translatesAutoresizingMaskIntoConstraints = NO;
-    [root.view insertSubview:player.view belowSubview:self.web];
+    [root.view addSubview:player.view];
+    self.web.hidden = YES;
+    [player updateInterface:@{@"configuration":payload[@"configuration"] ?: @{@"title":media[@"title"] ?: @"Video"}}];
     [NSLayoutConstraint activateConstraints:@[
         [player.view.topAnchor constraintEqualToAnchor:root.view.topAnchor],
         [player.view.bottomAnchor constraintEqualToAnchor:root.view.bottomAnchor],
@@ -298,6 +309,13 @@ static NSURL *HTTPSURL(id value) {
     ]];
     [player didMoveToParentViewController:root];
     [player start];
+}
+
+- (void)dismissPlayback {
+    [self.player detach];
+    self.player = nil;
+    self.playerToken = nil;
+    self.web.hidden = NO;
 }
 
 - (void)dismissTrakt {
@@ -367,10 +385,22 @@ static NSURL *HTTPSURL(id value) {
         [self.downloads updateMetadata:[self media:body] identifier:String(body[@"id"])];
     }
     else if ([action isEqual:@"play"]) [self play:body];
-    else if ([action isEqual:@"control"]) {
+    else if ([action isEqual:@"interface"]) {
+        if ([self.playerToken isEqual:String(body[@"token"])]) [self.player updateInterface:body];
+    } else if ([action isEqual:@"dismissPlayback"]) {
+        if ([self.playerToken isEqual:String(body[@"token"])]) {
+            SLPlayer *player = self.player;
+            [player close];
+            if ([self.playerToken isEqual:String(body[@"token"])]) [self dismissPlayback];
+        }
+    } else if ([action isEqual:@"control"]) {
         if (![self.playerToken isEqual:String(body[@"token"])]) return;
         NSString *command = String(body[@"command"]);
-        if ([command isEqual:@"close"]) [self.player close];
+        if ([command isEqual:@"close"]) {
+            SLPlayer *player = self.player;
+            [player close];
+            if ([self.playerToken isEqual:String(body[@"token"])]) [self dismissPlayback];
+        }
         else if ([command isEqual:@"finish"]) [self.player finish:@"ended"];
         else if ([command isEqual:@"pause"]) { [self batteryPause:YES]; [self.player setPlaybackPaused:YES]; }
         else if ([command isEqual:@"resume"]) { [self batteryPause:NO]; [self.player setPlaybackPaused:NO]; }
