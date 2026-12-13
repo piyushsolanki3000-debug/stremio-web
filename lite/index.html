@@ -375,17 +375,25 @@ body.detailView.desktopDetail #detail .heroActions{
   margin:0 5% 22px!important;gap:8px;flex-wrap:nowrap
 }
 body.detailView.desktopDetail #detail .heroActions button{
-  flex:0 0 auto!important;max-width:none!important;min-width:44px!important;
-  min-height:44px!important;margin:0!important;padding:6px 12px!important;font-size:13px!important
+  display:inline-flex!important;flex:0 0 auto!important;align-items:center!important;
+  justify-content:center!important;align-self:center!important;gap:8px;
+  width:auto!important;max-width:none!important;min-width:44px!important;
+  height:46px!important;min-height:46px!important;margin:0!important;padding:0 13px!important;
+  box-sizing:border-box;border-radius:10px!important;
+  font-size:13px!important;font-weight:600!important;line-height:1.2!important;white-space:nowrap
 }
-body.detailView.desktopDetail #detail .heroActions button.heroResume,
-body.detailView.desktopDetail #detail .heroActions button.heroTrailer{
-  width:auto!important;padding:0 16px!important;border-radius:10px!important
+body.detailView.desktopDetail #detail .heroActions button.heroResume{padding:0 16px!important}
+body.detailView.desktopDetail #detail .heroActions button.heroTrailer,
+body.detailView.desktopDetail #detail .heroActions button.heroSecondary{
+  background:#252525!important;color:#fff!important
 }
-body.detailView.desktopDetail #detail .heroActions button.heroTrailer{
-  background:#2b2b2b!important;color:#fff!important
+body.detailView.desktopDetail #detail .heroActions button svg,
+body.detailView.desktopDetail #detail .heroActions button.heroSecondary:before{
+  display:block!important;width:20px!important;height:20px!important;
+  flex:0 0 20px!important;margin:0!important;text-align:center;
+  font-size:19px!important;line-height:20px!important
 }
-body.detailView.desktopDetail #detail .heroActions .heroSecondary{background:rgba(30,30,30,.88)!important;border-radius:10px}
+body.detailView.desktopDetail #detail .heroActions button.heroSecondary:before{color:inherit}
 body.detailView.desktopDetail #detail .desktopRatings,
 body.detailView.desktopDetail #detail .desktopFacts{grid-column:2;margin:0 34px 10px 0!important;color:#c8c8c8;font-size:14px}
 body.detailView.desktopDetail #detail .desktopRatings{grid-row:2;padding-top:22px}
