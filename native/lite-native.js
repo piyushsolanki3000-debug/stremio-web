@@ -177,7 +177,7 @@ function bindNativeVideo() {
     var descriptor = {configurable:true, get:function() {
       var native = state();
       if (!native) return property.get.call(this);
-      if (key === 'currentTime') return native.time;
+      if (key === 'currentTime') return native.seekDeadline && Date.now()<native.seekDeadline ? native.seekTarget : native.time;
       if (key === 'duration') return native.duration || NaN;
       if (key === 'paused') return native.paused || native.phase !== 'ready';
       return native.phase === 'ready' ? 4 : 0;
@@ -240,6 +240,10 @@ window.liteNativePlayback = function(token, event, time, duration) {
   var rec = playingRecord, state = rec && rec.native;
   if (!state || token !== state.token) return;
   if (state.phase === 'closed' && event !== 'closed') return;
+  if (event === 'progress' && state.seekDeadline) {
+    if (Math.abs(time-state.seekTarget)<=2 || Date.now()>=state.seekDeadline) state.seekDeadline=0;
+    else return;
+  }
   state.time = time;
   state.duration = duration;
   if (event === 'ready') {
@@ -268,10 +272,6 @@ window.liteNativePlayback = function(token, event, time, duration) {
     return;
   }
   if (event === 'progress') {
-    if(state.seekDeadline){
-      if(Math.abs(time-state.seekTarget)<=2 || Date.now()>=state.seekDeadline)state.seekDeadline=0;
-      else return;
-    }
     v.ontimeupdate();
     var now = Date.now();
     if (time >= 15 && rec.provider && !rec.providerSaved && rec.account === auth) {
