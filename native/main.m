@@ -32,7 +32,12 @@ static NSURL *HTTPSURL(id value) {
 @property(nonatomic,strong) UINavigationController *traktNavigation;
 @property(nonatomic,strong) NSMutableDictionary *batterySession;
 @property(nonatomic,copy) NSString *batteryToken;
-@property BOOL batteryInterrupted;
+@property(nonatomic,strong) NSDictionary *batterySegmentStart;
+@property(nonatomic,strong) NSMutableOrderedSet<NSString *> *batteryReasons;
+@property double batterySeconds;
+@property double batteryDrain;
+@property BOOL batteryPaused;
+@property BOOL batteryBackground;
 @end
 
 @implementation App
@@ -53,12 +58,88 @@ static NSURL *HTTPSURL(id value) {
     return ![NSUserDefaults.standardUserDefaults objectForKey:@"liteBatteryEnabled"] ||
         [NSUserDefaults.standardUserDefaults boolForKey:@"liteBatteryEnabled"];
 }
+- (NSString *)batteryVersion {
+    return [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"";
+}
+- (void)addBatteryEntry:(NSDictionary *)entry toTotals:(NSMutableDictionary *)totals {
+    NSString *version = String(entry[@"version"]);
+    if (!version.length) version = @"Unversioned";
+    NSMutableDictionary *bucket = [totals[version] mutableCopy] ?: [NSMutableDictionary dictionary];
+    double seconds = Number(entry[@"observedSeconds"]), drain = Number(entry[@"observedDrain"]);
+    if (!entry[@"observedSeconds"]) {
+        NSDictionary *start = entry[@"start"], *end = entry[@"end"];
+        // Old interruption flags do not distinguish a pause from a charging interval.
+        if (![entry[@"interrupted"] boolValue] &&
+            [start[@"charging"] integerValue] == UIDeviceBatteryStateUnplugged &&
+            [end[@"charging"] integerValue] == UIDeviceBatteryStateUnplugged &&
+            Number(start[@"battery"]) >= Number(end[@"battery"]) && Number(end[@"battery"]) >= 0) {
+            seconds = MAX(0, Number(entry[@"seconds"]));
+            drain = (Number(start[@"battery"]) - Number(end[@"battery"])) * 100;
+        }
+    }
+    bucket[@"sessions"] = @(Number(bucket[@"sessions"]) + 1);
+    bucket[@"seconds"] = @(Number(bucket[@"seconds"]) + seconds);
+    bucket[@"drain"] = @(Number(bucket[@"drain"]) + drain);
+    if ([entry[@"valid"] boolValue] && seconds > 0) {
+        bucket[@"benchmarkSeconds"] = @(Number(bucket[@"benchmarkSeconds"]) + seconds);
+        bucket[@"benchmarkDrain"] = @(Number(bucket[@"benchmarkDrain"]) + drain);
+    }
+    totals[version] = bucket;
+}
+- (NSMutableDictionary *)batteryTotals {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    NSDictionary *saved = [defaults dictionaryForKey:@"liteBatteryTotalsV2"];
+    if (saved) return [saved mutableCopy];
+    NSMutableDictionary *totals = [NSMutableDictionary dictionary];
+    for (NSDictionary *entry in [defaults arrayForKey:@"liteBatterySessions"] ?: @[])
+        [self addBatteryEntry:entry toTotals:totals];
+    [defaults setObject:totals forKey:@"liteBatteryTotalsV2"];
+    return totals;
+}
+- (void)closeBatterySegment:(NSDictionary *)end {
+    NSDictionary *start = self.batterySegmentStart;
+    self.batterySegmentStart = nil;
+    if (!start) return;
+    double before = Number(start[@"battery"]), after = Number(end[@"battery"]);
+    double elapsed = Number(end[@"uptime"]) - Number(start[@"uptime"]);
+    if (before < 0 || after < 0) { [self.batteryReasons addObject:@"Battery level unavailable"]; return; }
+    if (elapsed <= 0) return;
+    if (after > before) { [self.batteryReasons addObject:@"Battery reading increased"]; return; }
+    self.batterySeconds += elapsed;
+    self.batteryDrain += (before - after) * 100;
+}
+- (void)restartBatterySegment:(NSDictionary *)sample {
+    if (self.batteryPaused || self.batteryBackground) return;
+    if ([sample[@"charging"] integerValue] == UIDeviceBatteryStateUnplugged)
+        self.batterySegmentStart = sample;
+    else
+        [self.batteryReasons addObject:@"Device charging or power state unknown"];
+}
 - (void)batteryChanged:(NSNotification *)note {
-    if (self.batterySession) self.batteryInterrupted = YES;
+    if (!self.batterySession) return;
+    NSDictionary *sample = [self batterySample];
+    [self closeBatterySegment:sample];
+    if ([note.name isEqual:UIApplicationDidEnterBackgroundNotification]) {
+        self.batteryBackground = YES;
+        [self.batteryReasons addObject:@"App moved to background"];
+    } else if ([note.name isEqual:UIApplicationDidBecomeActiveNotification]) {
+        self.batteryBackground = NO;
+    } else {
+        [self.batteryReasons addObject:@"Power state changed"];
+    }
+    [self restartBatterySegment:sample];
+}
+- (void)batteryPause:(BOOL)paused {
+    if (!self.batterySession || self.batteryPaused == paused) return;
+    NSDictionary *sample = [self batterySample];
+    [self closeBatterySegment:sample];
+    self.batteryPaused = paused;
+    if (paused) [self.batteryReasons addObject:@"Playback paused"];
+    [self restartBatterySegment:sample];
 }
 - (void)batteryReport {
-    [self send:@"liteBatteryReport" arguments:@[@{@"schema":@1, @"enabled":@([self batteryEnabled]),
-        @"version":[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"",
+    [self send:@"liteBatteryReport" arguments:@[@{@"schema":@2, @"enabled":@([self batteryEnabled]),
+        @"version":[self batteryVersion], @"totals":[self batteryTotals],
         @"os":UIDevice.currentDevice.systemVersion, @"device":UIDevice.currentDevice.model,
         @"current":[self batterySample], @"sessions":[NSUserDefaults.standardUserDefaults arrayForKey:@"liteBatterySessions"] ?: @[]}]];
 }
@@ -66,27 +147,38 @@ static NSURL *HTTPSURL(id value) {
     if (![self batteryEnabled]) return;
     if ([event isEqual:@"ready"]) {
         self.batteryToken = token;
-        self.batteryInterrupted = NO;
+        self.batteryPaused = NO;
+        self.batteryBackground = UIApplication.sharedApplication.applicationState == UIApplicationStateBackground;
+        self.batteryReasons = [NSMutableOrderedSet orderedSet];
+        self.batterySeconds = 0;
+        self.batteryDrain = 0;
         self.batterySession = [[self batterySample] mutableCopy];
+        [self restartBatterySegment:self.batterySession];
         return;
     }
     if ([event isEqual:@"progress"] || ![self.batteryToken isEqual:token] || !self.batterySession) return;
     NSDictionary *start = self.batterySession, *end = [self batterySample];
-    double elapsed = Number(end[@"uptime"]) - Number(start[@"uptime"]);
-    double drain = (Number(start[@"battery"]) - Number(end[@"battery"])) * 100;
-    BOOL valid = elapsed >= 600 && Number(start[@"battery"]) >= 0 && Number(end[@"battery"]) >= 0 &&
-        [start[@"charging"] integerValue] == UIDeviceBatteryStateUnplugged &&
-        [end[@"charging"] integerValue] == UIDeviceBatteryStateUnplugged && !self.batteryInterrupted && drain >= 0;
-    NSMutableDictionary *entry = [@{@"date":@([[NSDate date] timeIntervalSince1970]), @"seconds":@(elapsed),
-        @"start":start, @"end":end, @"valid":@(valid), @"interrupted":@(self.batteryInterrupted),
-        @"version":[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"", @"result":event, @"engine": [player batteryDiagnostics] ?: @{}} mutableCopy];
-    if (valid) entry[@"percentPerHour"] = @(drain * 3600 / elapsed);
-    NSMutableArray *history = [[NSUserDefaults.standardUserDefaults arrayForKey:@"liteBatterySessions"] mutableCopy] ?: [NSMutableArray array];
+    [self closeBatterySegment:end];
+    if (self.batterySeconds < 600) [self.batteryReasons addObject:@"Less than 10 unplugged playback minutes"];
+    if ([event isEqual:@"failed"]) [self.batteryReasons addObject:@"Playback failed"];
+    BOOL valid = self.batteryReasons.count == 0;
+    NSMutableDictionary *entry = [@{@"date":@([[NSDate date] timeIntervalSince1970]),
+        @"seconds":@(MAX(0, Number(end[@"uptime"]) - Number(start[@"uptime"]))),
+        @"observedSeconds":@(self.batterySeconds), @"observedDrain":@(self.batteryDrain),
+        @"start":start, @"end":end, @"valid":@(valid), @"reasons":self.batteryReasons.array,
+        @"version":[self batteryVersion], @"result":event, @"engine":[player batteryDiagnostics] ?: @{}} mutableCopy];
+    if (self.batterySeconds > 0) entry[@"percentPerHour"] = @(self.batteryDrain * 3600 / self.batterySeconds);
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    NSMutableDictionary *totals = [self batteryTotals];
+    [self addBatteryEntry:entry toTotals:totals];
+    [defaults setObject:totals forKey:@"liteBatteryTotalsV2"];
+    NSMutableArray *history = [[defaults arrayForKey:@"liteBatterySessions"] mutableCopy] ?: [NSMutableArray array];
     [history insertObject:entry atIndex:0];
     while (history.count > 20) [history removeLastObject];
-    [NSUserDefaults.standardUserDefaults setObject:history forKey:@"liteBatterySessions"];
+    [defaults setObject:history forKey:@"liteBatterySessions"];
     self.batterySession = nil;
     self.batteryToken = nil;
+    self.batteryReasons = nil;
 }
 - (BOOL)isShell:(NSURL *)url {
     NSURLComponents *parts = [NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO];
@@ -254,10 +346,11 @@ static NSURL *HTTPSURL(id value) {
         BOOL enabled = [body[@"enabled"] isEqual:@YES];
         [NSUserDefaults.standardUserDefaults setBool:enabled forKey:@"liteBatteryEnabled"];
         UIDevice.currentDevice.batteryMonitoringEnabled = enabled;
-        if (!enabled) { self.batterySession = nil; self.batteryToken = nil; }
+        if (!enabled) { self.batterySession = nil; self.batteryToken = nil; self.batterySegmentStart = nil; }
         [self batteryReport];
     } else if ([action isEqual:@"batteryClear"]) {
         [NSUserDefaults.standardUserDefaults removeObjectForKey:@"liteBatterySessions"];
+        [NSUserDefaults.standardUserDefaults removeObjectForKey:@"liteBatteryTotalsV2"];
         [self batteryReport];
     } else if ([action isEqual:@"batteryCopy"]) {
         NSString *report = String(body[@"report"]);
@@ -276,8 +369,8 @@ static NSURL *HTTPSURL(id value) {
         NSString *command = String(body[@"command"]);
         if ([command isEqual:@"close"]) [self.player close];
         else if ([command isEqual:@"finish"]) [self.player finish:@"ended"];
-        else if ([command isEqual:@"pause"]) [self.player setPlaybackPaused:YES];
-        else if ([command isEqual:@"resume"]) { if (self.batterySession) self.batteryInterrupted = YES; [self.player setPlaybackPaused:NO]; }
+        else if ([command isEqual:@"pause"]) { [self batteryPause:YES]; [self.player setPlaybackPaused:YES]; }
+        else if ([command isEqual:@"resume"]) { [self batteryPause:NO]; [self.player setPlaybackPaused:NO]; }
         else if ([command isEqual:@"embeddedSubtitles"]) {
             [self send:@"liteNativeEmbeddedSubtitles" arguments:@[self.playerToken, [self.player embeddedSubtitleTracks] ?: @[]]];
         } else if ([command isEqual:@"selectEmbeddedSubtitle"] && [body[@"track"] isKindOfClass:NSNumber.class]) {
@@ -350,7 +443,7 @@ static NSURL *HTTPSURL(id value) {
 
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {
     UIDevice.currentDevice.batteryMonitoringEnabled = [self batteryEnabled];
-    for (NSString *name in @[UIDeviceBatteryStateDidChangeNotification, UIApplicationDidEnterBackgroundNotification])
+    for (NSString *name in @[UIDeviceBatteryStateDidChangeNotification, UIApplicationDidEnterBackgroundNotification, UIApplicationDidBecomeActiveNotification])
         [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(batteryChanged:) name:name object:nil];
     NSBundle *bundle = NSBundle.mainBundle;
     self.shellURL = [bundle URLForResource:@"index" withExtension:@"html" subdirectory:@"Lite"];
