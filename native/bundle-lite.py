@@ -78,12 +78,10 @@ body.liteCustom #videoWrap.expanded #customControls #nativeSeekTarget #seek::-we
 body.detailView.compactTitleActions #detail .heroActions { gap:0; }
 body.detailView.compactTitleActions #detail .heroActions button.heroResume,
 body.detailView.compactTitleActions #detail .heroActions button.libraryIcon,
-body.detailView.compactTitleActions #detail .heroActions button.sourcesIcon,
 body.detailView.compactTitleActions #detail .heroActions button.heroDownload {
   margin-right:8px!important;
 }
-body.detailView.compactTitleActions #detail .heroActions button.heroResume svg,
-body.detailView.compactTitleActions #detail .heroActions button.heroDownload svg {
+body.detailView.compactTitleActions #detail .heroActions button.heroResume svg {
   margin-right:8px!important;
 }
 .nativeDownloadDialog { position:fixed; top:0; right:0; bottom:0; left:0; z-index:10000; background:rgba(0,0,0,.75); display:flex; align-items:center; justify-content:center; padding:16px; }
@@ -152,7 +150,8 @@ replace("show(stay?'settings':'homePanel');el('library').click()", "if(el('nativ
 replace("auth=null;liteBootDone();show('signInPanel');account('Your session expired.",
         "auth=null;nativeOwner='';liteBootDone();if(el('nativeDownloads').hidden)show('signInPanel');account('Your session expired.")
 replace("m.background=meta.background||m.background;if(quickStart&&!el('liteLoadingArt').hidden)liteShowLoadingArt(m);preview.textContent='';", "m.background=meta.background||m.background;m.downloadMeta=meta;if(quickStart&&!el('liteLoadingArt').hidden)liteShowLoadingArt(m);preview.textContent='';")
-replace("if(m.quickResume&&el('smartAuto').checked)play.click()", "nativeDownloadAction(actions,m,m);if(m.quickResume&&el('smartAuto').checked)play.click()")
+replace("liteWebTitleDownload(actions,m,function(){return id});", "nativeDownloadAction(actions,m,m);")
+replace("liteWebTitleDownload(actions,m,function(){return activeVideo||m.resumeVideo||(ordered.filter(function(episode){return !history[episode.id]})[0]||ordered[0]||{}).id});", "")
 replace("liteDownloadEpisode(m,meta,episodeDownload,", "nativeDownloadTitle(m,meta,null,episodeDownload,")
 replace("var saved=videos.filter(function(v){return v.id===m.resumeVideo})[0];",
         """nativeDownloadAction(actions,m,meta,function(){

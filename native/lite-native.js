@@ -677,9 +677,7 @@ function nativeDownloadTitle(m, meta, getEpisodes, trigger, episode) {
 }
 
 function nativeDownloadAction(actions, m, meta, getEpisodes) {
-  if (!actions || actions.querySelector('.heroDownload')) return;
-  var button = node('button','Download',actions);
-  button.className = 'heroDownload';
-  button.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 18v3h16v-3"/></svg><span>Download</span>';
+  var button = liteTitleDownloadButton(actions);
+  if (!button) return;
   button.onclick = function() { nativeDownloadTitle(m,meta,getEpisodes,button); };
 }
