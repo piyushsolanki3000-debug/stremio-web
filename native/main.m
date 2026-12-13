@@ -275,8 +275,11 @@ static NSURL *HTTPSURL(id value) {
         [self send:@"liteNativePlayback" arguments:@[token, @"failed", @0, @0]];
         return;
     }
-    [self.player close];
-    [self.player detach];
+    SLPlayer *preflight = [self.playerToken hasPrefix:@"prepare-"] ? self.player : nil;
+    if (!preflight) {
+        [self.player close];
+        [self.player detach];
+    }
     self.player = nil;
     self.playerToken = token;
     double offset = Number(payload[@"offset"]);
@@ -301,6 +304,8 @@ static NSURL *HTTPSURL(id value) {
             [self send:@"liteNativePlayback" arguments:@[token, event, @(time), @(duration), @(sequence)]];
         }];
     player.collectBatteryDiagnostics = [self batteryEnabled];
+    [player reuseLoadingInterfaceFrom:preflight];
+    [preflight detach];
     self.player = player;
     player.interfaceAction = ^(NSString *name, id value) {
         App *app = weakSelf;
@@ -310,7 +315,8 @@ static NSURL *HTTPSURL(id value) {
             [app batteryPause:paused];
             [app.player setPlaybackPaused:paused];
         }
-        [app send:@"liteNativeInterfaceAction" arguments:@[token,name,value ?: NSNull.null]];
+        [app send:@"liteNativeInterfaceAction" arguments:@[token,name,value ?: NSNull.null,
+            @([app.player confirmedTime]), @(app.player.seekSequence)]];
     };
     [root addChildViewController:player];
     player.view.frame = root.view.bounds;

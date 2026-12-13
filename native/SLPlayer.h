@@ -10,6 +10,8 @@
 @property(nonatomic,copy) void (^interfaceAction)(NSString *action, id value);
 - (void)updateInterface:(NSDictionary *)payload;
 - (void)detach;
+- (void)reuseLoadingInterfaceFrom:(SLPlayer *)preflight;
+- (double)confirmedTime;
 - (NSDictionary *)batteryDiagnostics;
 - (void)start;
 - (void)close;

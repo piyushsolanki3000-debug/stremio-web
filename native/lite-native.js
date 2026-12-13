@@ -226,8 +226,10 @@ function nativePlay(rec, info, title) {
   nativeUIKitPendingState=null;
   rec.nativeTitle=title;
   rec.native = {token: String(++nativeToken), phase:'loading', time:0, duration:0, paused:false};
+  var configuration=nativeUIKitConfiguration(rec,title);
+  rec.native.configurationSignature=JSON.stringify(configuration);
   nativeSend('play', {token:rec.native.token, url:rec.url, title:title,
-    format:info.format, offset:rec.target || 0,configuration:nativeUIKitConfiguration(rec,title)});
+    format:info.format, offset:rec.target || 0,configuration:configuration});
 }
 
 function playbackTime() {
@@ -422,7 +424,9 @@ function playNativeDownload(item) {
   liteShowLoadingArt(item);
   document.documentElement.classList.add('nativePlayback');
   playingRecord.nativeTitle=item.title;
-  nativeSend('play', {token:token, id:item.id,configuration:nativeUIKitConfiguration(playingRecord,item.title,item)});
+  var configuration=nativeUIKitConfiguration(playingRecord,item.title,item);
+  playingRecord.native.configurationSignature=JSON.stringify(configuration);
+  nativeSend('play', {token:token, id:item.id,configuration:configuration});
 }
 
 function openNativeDownloads() {
@@ -811,6 +815,8 @@ function nativeDownloadAction(actions, m, meta, getEpisodes) {
      line(d,'Resolution',s.engine.resolution||'Unavailable');
      line(d,'Video codec',s.engine.codec||'Unavailable');
      line(d,'Dropped frames',s.engine.droppedFrames==null?'Unavailable':s.engine.droppedFrames);
+     if(s.engine.droppedBeforeReady!=null)line(d,'Dropped frames before playback ready',s.engine.droppedBeforeReady);
+     if(s.engine.droppedPercent!=null)line(d,'Dropped picture share',num(s.engine.droppedPercent)+'%');
      line(d,'Displayed pictures',s.engine.displayedPictures==null?'Unavailable':s.engine.displayedPictures);
      line(d,'Native CPU time',num(s.end.cpuSeconds-s.start.cpuSeconds)+' sec (excludes WebKit subprocess)');
      line(d,'Native resident memory',num(s.start.memoryMB)+' → '+num(s.end.memoryMB)+' MB');
@@ -888,17 +894,30 @@ function nativeUIKitConfiguration(rec,title,media) {
   var seg=rec.segments||{}, cat=rec.catalogSegments||{}, next=rec.nextDownloaded||nextVideos[rec.video];
   function pair(values){return values&&values.length===2 ? values.map(function(time){return time/1000}) : []}
   media=media||rec.titleMeta||{};
-  var backdrop=[media.litePreferredBackdrop,media.loadingBackdrop,media.background,media.backdrop,media.artwork,media.poster].filter(function(url){return /^(https:\/\/|data:image\/jpeg;base64,)/i.test(url||'')})[0];
+  var artwork=[], item=String(media.item||media.id||rec.item||'').split(':')[0];
+  function add(url){
+    if(!/^(https:\/\/|data:image\/jpeg;base64,)/i.test(url||''))return;
+    var resized=liteBackdropVersions(url,1024)[0];
+    if(artwork.indexOf(resized)<0)artwork.push(resized);
+  }
+  [media.litePreferredBackdrop,media.loadingBackdrop,media.background,media.backdrop].forEach(add);
+  if(/^tt[0-9]+$/.test(item)&&!rec.offline)add('https://images.metahub.space/background/large/'+item+'/img');
+  [media.artwork,media.poster].forEach(add);
   return {title:title||rec.nativeTitle||media.name||'Video',
-    artwork:backdrop ? liteBackdropVersions(backdrop,1024)[0] : '',
+    artwork:artwork[0]||'',artworkCandidates:artwork,
     series:rec.mediaType==='series'&&!rec.offline, offline:!!rec.offline, hasNext:!!next,
     intro:seg.intro?[seg.intro.from,seg.intro.to]:[], outro:seg.outro||0,
     catalogIntro:pair(cat.intro),catalogOutro:pair(cat.outro)};
 }
 
 function nativeUIKitConfigure() {
-  if(nativeUIKitOnline&&playingRecord&&playingRecord.native)
-    nativeUIKitPost({configuration:nativeUIKitConfiguration(playingRecord)});
+  var rec=playingRecord,state=rec&&rec.native;
+  if(!nativeUIKitOnline||!state)return;
+  var configuration=nativeUIKitConfiguration(rec);
+  var signature=JSON.stringify(configuration);
+  if(signature===state.configurationSignature)return;
+  state.configurationSignature=signature;
+  nativeUIKitPost({configuration:configuration});
 }
 
 function nativeUIKitRememberResume(rec,time,duration){
@@ -1015,8 +1034,10 @@ function nativeUIKitMirrorMenu(mode) {
       var row=nativeUIKitRow(rows,'Auto Sync',function(){sync.click();draw()});
       row.selected=liteAutoSyncEnabled();
     }
-    var status=el('liteAutoSyncStatus');
-    if(status&&status.textContent.trim())nativeUIKitRow(rows,status.textContent.trim(),null,null,null,'message');
+    ['subtitleStatus','liteAutoSyncStatus'].forEach(function(id){
+      var status=el(id);
+      if(status&&status.textContent.trim())nativeUIKitRow(rows,status.textContent.trim(),null,null,null,'message');
+    });
     nativeUIKitRow(rows,'Appearance',null,null,null,'section');
     choice('subSize','Font size');
     choice('subtitleBackground','Background opacity');
@@ -1110,7 +1131,7 @@ function nativeUIKitEpisodes(season) {
   if(season==='0')liteLoadSpecialArtwork(ctx,draw);
 }
 
-window.liteNativeInterfaceAction = function(token, action, value) {
+window.liteNativeInterfaceAction = function(token, action, value, confirmedTime, seekSequence) {
   var rec=playingRecord;
   if(nativeUIKitPendingState&&nativeUIKitPendingState.token===token){
     if(action==='close'){nativeUIKitDismissPending();el('liteClose').click()}
@@ -1120,6 +1141,8 @@ window.liteNativeInterfaceAction = function(token, action, value) {
     return;
   }
   if(!rec||!rec.native||rec.native.token!==token)return;
+  if(typeof confirmedTime==='number'&&confirmedTime>=0&&!rec.native.seekPending&&
+     seekSequence===(rec.native.seekSequence||0))rec.native.time=confirmedTime;
   if(action==='close'){
     nativeUIKitStopMenu();
     el('liteClose').click();

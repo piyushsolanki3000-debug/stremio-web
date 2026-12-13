@@ -95,6 +95,7 @@ static UIImage *SLSeekThumb(void) {
 @property(nonatomic,strong) MPVolumeView *volumeView;
 @property(nonatomic,weak) UISlider *volumeSlider;
 @property(nonatomic,copy) NSString *artworkURL;
+@property(nonatomic,copy) NSArray<NSString *> *artworkCandidates;
 @property double time;
 @property double duration;
 @property double gestureValue;
@@ -318,29 +319,52 @@ static UIImage *SLSeekThumb(void) {
     self.tools.arrangedSubviews[2].hidden = ![metadata[@"series"] boolValue];
     self.loadingSources.hidden = self.tools.arrangedSubviews[3].hidden = [metadata[@"offline"] boolValue];
     self.transport.arrangedSubviews.lastObject.hidden = ![metadata[@"hasNext"] boolValue];
-    NSString *url = metadata[@"artwork"];
-    if (self.loading && url.length && ![url isEqual:self.artworkURL]) {
-        if ([url hasPrefix:@"data:image/jpeg;base64,"] && url.length < 2400000) {
-            self.artworkURL = url;
-            NSData *data = [[NSData alloc] initWithBase64EncodedString:[url substringFromIndex:23] options:0];
-            self.artwork.image = Downsample(data, 1280);
-            return;
-        }
-        NSURL *imageURL = [NSURL URLWithString:url];
-        if (![imageURL.scheme.lowercaseString isEqual:@"https"] || !imageURL.host.length || imageURL.user || imageURL.password) return;
-        self.artworkURL = url;
+    if (!self.loading) return;
+    NSArray *candidates = metadata[@"artworkCandidates"];
+    if (!candidates.count && [metadata[@"artwork"] length]) candidates = @[metadata[@"artwork"]];
+    if (!candidates.count || [self.artworkCandidates isEqual:candidates]) return;
+    // The source can have fewer metadata fields than the preflight screen.
+    // Keep its already requested image when it still appears in the candidate list.
+    BOOL reuse = [candidates containsObject:self.artworkURL ?: @""];
+    self.artworkCandidates = candidates;
+    if (!reuse) {
         [self.artworkTask cancel];
-        __weak typeof(self) weakSelf = self;
-        self.artworkTask = [NSURLSession.sharedSession dataTaskWithURL:imageURL completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
-            if (!data.length || data.length > 8*1024*1024) return;
-            UIImage *image = Downsample(data, 1280);
-            dispatch_async(dispatch_get_main_queue(), ^{
-                SLPlaybackChrome *view = weakSelf;
-                if (view.loading && [view.artworkURL isEqual:url]) view.artwork.image = image;
-            });
-        }];
-        [self.artworkTask resume];
+        self.artworkTask = nil;
+        self.artworkURL = nil;
+        [self loadArtworkAtIndex:0];
     }
+}
+
+- (void)loadArtworkAtIndex:(NSUInteger)index {
+    if (!self.loading || index >= self.artworkCandidates.count) return;
+    NSString *url = self.artworkCandidates[index];
+    self.artworkURL = url;
+    if ([url hasPrefix:@"data:image/jpeg;base64,"] && url.length < 2400000) {
+        NSData *data = [[NSData alloc] initWithBase64EncodedString:[url substringFromIndex:23] options:0];
+        self.artwork.image = Downsample(data,1280);
+        if (!self.artwork.image) [self loadArtworkAtIndex:index+1];
+        return;
+    }
+    NSURL *remote = [NSURL URLWithString:url];
+    if (![remote.scheme.lowercaseString isEqual:@"https"] || !remote.host.length || remote.user || remote.password) {
+        [self loadArtworkAtIndex:index+1];
+        return;
+    }
+    __weak typeof(self) weakSelf = self;
+    self.artworkTask = [NSURLSession.sharedSession dataTaskWithURL:remote completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        UIImage *image = data.length <= 8*1024*1024 ? Downsample(data,1280) : nil;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            SLPlaybackChrome *view = weakSelf;
+            if (!view.loading || ![view.artworkURL isEqual:url]) return;
+            view.artworkTask = nil;
+            if (image) view.artwork.image = image;
+            else {
+                NSUInteger attempted = [view.artworkCandidates indexOfObject:url];
+                if (attempted != NSNotFound) [view loadArtworkAtIndex:attempted+1];
+            }
+        });
+    }];
+    [self.artworkTask resume];
 }
 
 - (void)setLoading:(BOOL)loading {
@@ -358,11 +382,27 @@ static UIImage *SLSeekThumb(void) {
     }
 }
 
+- (void)showPlaybackFailure {
+    [self setLoading:YES];
+    self.status.text = @"Playback failed · Choose another source";
+}
+
+- (double)creditsBoundaryForDuration:(double)duration {
+    double outro = [self.metadata[@"outro"] doubleValue];
+    NSArray *catalog = self.metadata[@"catalogOutro"];
+    if (outro<=0 && catalog.count==2 && fabs([catalog[1] doubleValue]-duration)<=120)
+        outro=[catalog[0] doubleValue];
+    if (outro>0 && outro<duration-5) return outro;
+    return ![self.metadata[@"series"] boolValue] && duration>=1200 ?
+        duration-MIN(duration*.05,300) : 0;
+}
+
 - (void)reveal {
     self.controls.hidden = self.loading || !self.panel.hidden;
     self.loadingTools.hidden = !self.loading || !self.panel.hidden;
     [self.hideTimer invalidate];
     if (self.loading) return;
+    if (!self.scrubbing && !self.controls.hidden) [self displayPosition:self.time];
     if (!self.playing || !self.panel.hidden || self.scrubbing || UIAccessibilityIsVoiceOverRunning()) return;
     __weak typeof(self) weakSelf = self;
     self.hideTimer = [NSTimer scheduledTimerWithTimeInterval:4 repeats:NO block:^(NSTimer *timer) {
@@ -500,7 +540,7 @@ static UIImage *SLSeekThumb(void) {
     self.duration = duration;
     if (confirmed) self.seeking = NO;
     if (!self.seeking) self.time = time;
-    if (!self.scrubbing) [self displayPosition:self.time];
+    if (!self.scrubbing && !self.controls.hidden) [self displayPosition:self.time];
     if (!self.seeking) {
         [self refreshSkip];
         [self updateCaption];

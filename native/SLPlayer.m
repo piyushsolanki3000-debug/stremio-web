@@ -42,6 +42,7 @@
 @property(nonatomic,strong) SLPlaybackChrome *chrome;
 @property double lastBridgeUpdate;
 @property NSUInteger progressMessages;
+@property NSInteger vlcLostAtReady;
 @end
 
 @implementation SLPlayer
@@ -65,7 +66,8 @@
     self.surface = [UIView new];
     self.surface.userInteractionEnabled = NO;
     [self.view addSubview:self.surface];
-    self.chrome = [[SLPlaybackChrome alloc] initWithFrame:self.view.bounds];
+    if (!self.chrome) self.chrome = [[SLPlaybackChrome alloc] initWithFrame:self.view.bounds];
+    self.chrome.frame = self.view.bounds;
     self.chrome.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     [self.view addSubview:self.chrome];
     __weak SLPlayer *weakSelf = self;
@@ -80,6 +82,18 @@
             } else player.interfaceAction(name,value);
         }
     };
+}
+
+- (double)confirmedTime {
+    return self.ready && !self.seekPending ? self.savedTime : -1;
+}
+
+- (void)reuseLoadingInterfaceFrom:(SLPlayer *)preflight {
+    if (!preflight || preflight.started || self.isViewLoaded) return;
+    self.chrome = preflight.chrome;
+    preflight.chrome = nil;
+    [self.chrome removeFromSuperview];
+    [self.chrome clearMenu];
 }
 
 - (void)updateInterface:(NSDictionary *)payload {
@@ -391,6 +405,8 @@
         }
         if (self.apple && time <= 0) return;
         self.ready = YES;
+        if (self.collectBatteryDiagnostics && self.vlc) self.vlcLostAtReady = self.vlc.media.statistics.lostPictures;
+        self.lastBridgeUpdate = NSProcessInfo.processInfo.systemUptime;
         NSLog(@"Lite playback engine: %@; hardware decoding requested for VLC, actual decoder not verified", self.vlc ? @"VLC" : @"AVPlayer");
         [self selectEmbeddedSubtitle:-1];
         if (self.paused) [self setPlaybackPaused:YES];
@@ -420,12 +436,13 @@
         return;
     }
     if (time == self.savedTime && duration == self.savedDuration) return;
+    double boundary = [self.chrome creditsBoundaryForDuration:duration];
+    BOOL crossedCredits = boundary > 0 && self.savedTime < boundary && time >= boundary;
     self.savedTime = time;
     self.savedDuration = duration;
     [self.chrome updateTime:time duration:duration confirmed:NO];
-    double now = NSProcessInfo.processInfo.systemUptime;
-    if (now - self.lastBridgeUpdate >= 2) {
-        self.lastBridgeUpdate = now;
+    if (crossedCredits || uptime - self.lastBridgeUpdate >= 5) {
+        self.lastBridgeUpdate = uptime;
         self.progressMessages++;
         self.report(@"progress", time, duration);
     }
@@ -452,6 +469,9 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian) {
         VLCMediaStats stats = self.vlc.media.statistics;
         d[@"displayedPictures"] = @(stats.displayedPictures);
         d[@"droppedFrames"] = @(stats.lostPictures);
+        d[@"droppedBeforeReady"] = @(MIN(MAX(0,self.vlcLostAtReady),stats.lostPictures));
+        if (stats.displayedPictures > 0 && stats.lostPictures >= 0)
+            d[@"droppedPercent"] = @(100.0*stats.lostPictures/((double)stats.displayedPictures+stats.lostPictures));
         CGSize size = self.vlc.videoSize;
         if (size.width > 0 && size.height > 0) d[@"resolution"] = [NSString stringWithFormat:@"%.0f × %.0f", size.width, size.height];
         for (NSDictionary *track in self.vlc.media.tracksInformation) {
@@ -506,7 +526,8 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian) {
     }
     if (self.started) [AVAudioSession.sharedInstance setActive:NO withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation error:NULL];
     [self.chrome setPlaying:NO];
-    [self.chrome setLoading:NO];
+    if ([event isEqual:@"failed"]) [self.chrome showPlaybackFailure];
+    else [self.chrome setLoading:NO];
     self.report(event, self.savedTime, self.savedDuration);
 }
 
