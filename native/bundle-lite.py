@@ -174,9 +174,19 @@ replace("var saved=videos.filter(function(v){return v.id===m.resumeVideo})[0];",
 });var saved=videos.filter(function(v){return v.id===m.resumeVideo})[0];""")
 # The native player uses the HTML overlay for external captions. Do not duplicate
 # each external cue in a WebKit text track on the unused HTML video.
-replace_span("function rebuildNativeSubs(){", "function nativeMode(", "function rebuildNativeSubs(){}")
+replace_span("function rebuildNativeSubs(){", "function nativeMode(", "function rebuildNativeSubs(){nativeUIKitCaptions()}")
 replace_span("var lines=[],ct=liteCueTimeForPlayback(", ";if(caption.textContent!==text)",
              "var caption=el('captionText'),text=liteNativeCaptionAt(liteCueTimeForPlayback(t,Number(el('subDelay').value)||0))")
+# With UIKit active, the browser owns selection and synchronization only.
+replace("function liteShowLoadingArt(media) {", "function liteShowLoadingArt(media) {if(nativeUIKitOnline)return;")
+replace("function liteFitLandscape(){", "function liteFitLandscape(){if(nativeUIKitOnline)return;")
+replace("    record.catalogSegments=markers;", "    record.catalogSegments=markers;nativeUIKitConfigure();")
+replace("  panel.setAttribute('data-mode','postplay');", "  panel.setAttribute('data-mode','postplay');")
+replace("  var kind=rec.mediaType==='series'?'tv':'movie';", "  if(nativeUIKitOnline)nativeUIKitMirrorMenu('postplay');\n  var kind=rec.mediaType==='series'?'tv':'movie';")
+replace("  caption.setAttribute('data-position',position);", "  caption.setAttribute('data-position',position);nativeUIKitCaptions();")
+replace("v.ontimeupdate=function(){liteUpdateSkip();liteRunAutoSync(false);", "v.ontimeupdate=function(){liteUpdateSkip();liteRunAutoSync(false);if(nativeUIKitOnline){nativeUIKitCaptions();return}")
+replace("function show(id){if(id!=='player')liteStopAutoSync();",
+        "function show(id){if(id!=='player'){liteStopAutoSync();if(nativeUIKitOnline&&playingRecord&&playingRecord.native&&!el('player').hidden)closeNativePlayback()}")
 # Refresh a hidden timeline on reveal. Caption and segment checks keep their normal cadence.
 clock_start = html.index("var clock=el('clock'),clockText=", html.index('v.ontimeupdate=function()'))
 clock_end = html.index("var caption=el('captionText'),text=liteNativeCaptionAt(", clock_start)

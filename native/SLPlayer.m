@@ -28,6 +28,9 @@
 @property BOOL seekPending;
 @property double seekTarget;
 @property double seekExpires;
+@property double vlcIssuedTarget;
+@property double seekConfirmedAt;
+@property double seekConfirmedTime;
 @property BOOL closed;
 @property BOOL applePositioned;
 @property(nonatomic,strong) id appleEnded;
@@ -183,7 +186,11 @@
 - (void)completeSeek:(BOOL)confirmed time:(double)time {
     if (!self.seekPending || self.closed) return;
     self.seekPending = NO;
-    if (confirmed && isfinite(time) && time >= 0) self.savedTime = time;
+    if (confirmed && isfinite(time) && time >= 0) {
+        self.savedTime = time;
+        self.seekConfirmedAt = NSProcessInfo.processInfo.systemUptime;
+        self.seekConfirmedTime = time;
+    }
     self.report(confirmed ? @"seeked" : @"seekFailed", self.savedTime, self.savedDuration);
     [self.chrome updateTime:self.savedTime duration:self.savedDuration confirmed:YES];
     if (self.paused) [self.timer invalidate];
@@ -191,6 +198,7 @@
 
 - (void)seekTo:(double)time sequence:(NSUInteger)sequence {
     if (!self.ready || self.closed || sequence <= self.seekSequence || !isfinite(time)) return;
+    BOOL pending = self.seekPending;
     self.seekSequence = sequence;
     self.seekPending = YES;
     if (self.savedDuration <= 0 || (!self.apple && !self.vlc.isSeekable)) {
@@ -198,12 +206,12 @@
         return;
     }
     self.seekTarget = fmin(self.savedDuration, fmax(0, time));
-    self.seekExpires = NSProcessInfo.processInfo.systemUptime + 10;
     [self scheduleTick:0.4];
     if (self.vlc) {
-        self.vlc.time = [VLCTime timeWithNumber:@(self.seekTarget * 1000)];
+        if (!pending) [self issueVLCSeek];
         return;
     }
+    self.seekExpires = NSProcessInfo.processInfo.systemUptime + 10;
     AVPlayer *engine = self.apple.player;
     [engine.currentItem cancelPendingSeeks];
     __weak SLPlayer *weakSelf = self;
@@ -215,6 +223,12 @@
             [player completeSeek:finished time:CMTimeGetSeconds(engine.currentTime)];
         });
     }];
+}
+
+- (void)issueVLCSeek {
+    self.vlcIssuedTarget = self.seekTarget;
+    self.seekExpires = NSProcessInfo.processInfo.systemUptime + 10;
+    self.vlc.time = [VLCTime timeWithNumber:@(self.vlcIssuedTarget * 1000)];
 }
 
 - (NSArray<NSDictionary *> *)embeddedSubtitleTracks {
@@ -385,10 +399,19 @@
         [self.chrome updateTime:time duration:duration confirmed:YES];
         self.report(@"ready", time, duration);
     }
+    double uptime = NSProcessInfo.processInfo.systemUptime;
     if (self.seekPending) {
-        if (self.vlc && fabs(time - self.seekTarget) <= 1.0) [self completeSeek:YES time:time];
-        else if (NSProcessInfo.processInfo.systemUptime >= self.seekExpires) [self completeSeek:NO time:0];
+        BOOL reached = self.vlc && fabs(time - self.vlcIssuedTarget) <= 1.0;
+        BOOL expiredSeek = uptime >= self.seekExpires;
+        if (self.vlc && (reached || expiredSeek) && self.vlcIssuedTarget != self.seekTarget) [self issueVLCSeek];
+        else if (reached) [self completeSeek:YES time:time];
+        else if (expiredSeek) [self completeSeek:NO time:0];
         return;
+    }
+    if (self.seekConfirmedAt > 0) {
+        double sinceSeek = uptime - self.seekConfirmedAt;
+        if (sinceSeek < 2 && (time < self.seekConfirmedTime - 0.2 || time > self.seekConfirmedTime + sinceSeek + 1)) return;
+        self.seekConfirmedAt = 0;
     }
     if (self.vlc && self.vlc.state == VLCMediaPlayerStateEnded) {
         [self finish:@"ended"];
@@ -462,7 +485,7 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian) {
 - (void)finish:(NSString *)event {
     if (self.closed) return;
     // Capture the final native position before tearing down either engine.
-    if (self.ready && !self.seekPending && [event isEqualToString:@"closed"]) {
+    if (self.ready && !self.seekPending && !self.seekConfirmedAt && [event isEqualToString:@"closed"]) {
         double t = self.vlc ? self.vlc.time.value.doubleValue / 1000 : CMTimeGetSeconds(self.apple.player.currentTime);
         if (isfinite(t) && t >= 0) self.savedTime = t;
     }

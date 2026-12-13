@@ -494,6 +494,8 @@ static NSURL *HTTPSURL(id value) {
         [config.userContentController addScriptMessageHandler:self name:name];
     NSURL *bridge = [bundle URLForResource:@"account-bridge" withExtension:@"js"];
     NSString *source = [NSString stringWithContentsOfURL:bridge encoding:NSUTF8StringEncoding error:NULL];
+    [config.userContentController addUserScript:[[WKUserScript alloc] initWithSource:@"window.liteNativeUIKit = true;"
+        injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
     [config.userContentController addUserScript:[[WKUserScript alloc] initWithSource:source
         injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
 

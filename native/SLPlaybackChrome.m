@@ -114,6 +114,7 @@ static NSString *Timestamp(double time) {
     self.slider.minimumTrackTintColor = UIColor.whiteColor;
     self.slider.maximumTrackTintColor = [UIColor colorWithWhite:1 alpha:.32];
     self.slider.accessibilityLabel = @"Playback position";
+    self.slider.accessibilityTraits |= UIAccessibilityTraitAdjustable;
     [self.slider addTarget:self action:@selector(accessibleSeek:) forControlEvents:UIControlEventValueChanged];
     UIView *seekTarget = [UIView new];
     seekTarget.accessibilityElements = @[self.slider];
@@ -314,7 +315,7 @@ static NSString *Timestamp(double time) {
         [self requestSeek:[intro.lastObject doubleValue]];
     } else {
         if ([name isEqual:@"skip"]) self.skipButton.hidden = YES;
-        if (self.action) self.action(name,nil);
+        if (self.action) self.action(name,[name isEqual:@"skip"] ? @(self.time) : nil);
     }
 }
 
