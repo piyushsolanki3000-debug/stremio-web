@@ -2043,10 +2043,11 @@ function liteUpdateSkip() {
     button.onclick=function(){rec.introSkipped=true;v.currentTime=intro.to;button.hidden=true};
   } else if(rec.mediaType==='movie'){
     button.hidden=true;
-    var creditsAt=knownCredits?outro:duration>=1200?duration-45:Infinity;
+    var creditsAt=knownCredits?outro:duration>=1200?duration-Math.min(duration*.05,300):Infinity;
     if(!rec.creditsShown&&rec.titleMeta&&el('autoNext').checked&&!v.paused&&!v.seeking&&
       !el('player').hidden&&el('litePlayerPanel').hidden&&time>=creditsAt){
       rec.creditsShown=true;
+      if(el('autoSync').checked)finishCloud(rec);
       litePostPlay(rec);
     }
     return;
@@ -2286,6 +2287,7 @@ function litePostPlay(rec){
   });
   node('h4','More like this',related);
   var status=node('p','Finding similar titles…',related);
+  var credits=node('button','Continue watching credits',panel);credits.onclick=function(){liteClosePanel();revealControls()};
   var home=node('button','Back to Home',panel);
   home.className='litePostHome';
   home.onclick=function(){el('homeNav').click()};
@@ -2348,7 +2350,7 @@ if(syncBusy){
   }
   return;
 }
-syncBusy=true;el('progressStatus').textContent='Checking latest cloud progress…';api('datastoreGet',{authKey:key,collection:'libraryItem',ids:[],all:true},function(e,list){if(key!==auth||rec.completionQueued||e||!Array.isArray(list)){liteReleaseSync();cloudReport(e?'Cloud read failed: '+e.message:'Cloud sync cancelled or invalid response');return}var item=list.filter(function(x){return x._id===rec.item})[0];if(!item)item=temporaryPlaybackItem(rec);if(!item.state){liteReleaseSync();cloudReport('Invalid cloud record');return}if(auto&&Date.parse(item._mtime||0)>rec.started){liteReleaseSync();cloudReport('Cloud progress preserved: newer or further ahead');return}if(!auto&&!confirm('Save current position to your Stremio account? Existing position: '+Math.floor((item.state.timeOffset||0)/60000)+' min. New position: '+Math.floor(offset/60000)+' min.')){liteReleaseSync();return}if(item.removed)item.temp=true;item.state.timeOffset=offset;item.state.duration=duration;item.state.video_id=rec.video;item.state.lastWatched=new Date().toISOString();item._mtime=new Date().toISOString();api('datastorePut',{authKey:key,collection:'libraryItem',changes:[item]},function(err){liteReleaseSync();cloudReport(err?'Cloud write failed: '+err.message:'Cloud save accepted');if(!err&&key===auth){homeProgressEpoch++;rec.started=Date.parse(item._mtime);libraryItems=list.filter(function(x){return x._id!==item._id});libraryItems.push(item);renderContinue();}})})}el('cloudProgress').onclick=function(){syncProgress(false)};v.addEventListener('timeupdate',function(){if(!playingRecord||v.paused||Date.now()-(playingRecord.lastLocalSave||0)<5000)return;playingRecord.lastLocalSave=Date.now();saveLocal();if(el('autoSync').checked&&!playingRecord.awaitResume&&Date.now()-(playingRecord.lastCloudAttempt||playingRecord.started)>(playingRecord.lastCloudAttempt?30000:5000)){playingRecord.lastCloudAttempt=Date.now();syncProgress(true)}});v.addEventListener('seeked',saveLocal);v.addEventListener('pause',function(){saveLocal();if(el('autoSync').checked&&!v.ended)syncProgress(true)});v.addEventListener('timeupdate',function(){if(playingRecord&&playingRecord.account===auth&&playingRecord.provider&&!playingRecord.providerSaved&&!playingRecord.awaitResume&&v.getAttribute('src')===playingRecord.url&&v.currentTime>=15&&v.readyState>=2){playingRecord.providerSaved=true;putPref('lastGoodProvider',playingRecord.provider)}});var liteCompletions=[];
+syncBusy=true;el('progressStatus').textContent='Checking latest cloud progress…';api('datastoreGet',{authKey:key,collection:'libraryItem',ids:[],all:true},function(e,list){if(key!==auth||rec.completionQueued||e||!Array.isArray(list)){liteReleaseSync();cloudReport(e?'Cloud read failed: '+e.message:'Cloud sync cancelled or invalid response');return}var item=list.filter(function(x){return x._id===rec.item})[0];if(!item)item=temporaryPlaybackItem(rec);if(!item.state){liteReleaseSync();cloudReport('Invalid cloud record');return}if(auto&&Date.parse(item._mtime||0)>rec.started){liteReleaseSync();cloudReport('Cloud progress preserved: newer or further ahead');return}if(!auto&&!confirm('Save current position to your Stremio account? Existing position: '+Math.floor((item.state.timeOffset||0)/60000)+' min. New position: '+Math.floor(offset/60000)+' min.')){liteReleaseSync();return}if(item.removed)item.temp=true;item.state.timeOffset=offset;item.state.duration=duration;item.state.video_id=rec.video;item.state.lastWatched=new Date().toISOString();item._mtime=new Date().toISOString();api('datastorePut',{authKey:key,collection:'libraryItem',changes:[item]},function(err){liteReleaseSync();cloudReport(err?'Cloud write failed: '+err.message:'Cloud save accepted');if(!err&&key===auth){homeProgressEpoch++;rec.started=Date.parse(item._mtime);libraryItems=list.filter(function(x){return x._id!==item._id});libraryItems.push(item);renderContinue();liteRefreshDetailPosition(rec,offset/1000);}})})}el('cloudProgress').onclick=function(){syncProgress(false)};v.addEventListener('timeupdate',function(){if(!playingRecord||v.paused||Date.now()-(playingRecord.lastLocalSave||0)<5000)return;playingRecord.lastLocalSave=Date.now();saveLocal();if(el('autoSync').checked&&!playingRecord.awaitResume&&Date.now()-(playingRecord.lastCloudAttempt||playingRecord.started)>(playingRecord.lastCloudAttempt?30000:5000)){playingRecord.lastCloudAttempt=Date.now();syncProgress(true)}});v.addEventListener('seeked',saveLocal);v.addEventListener('pause',function(){saveLocal();if(el('autoSync').checked&&!v.ended)syncProgress(true)});v.addEventListener('timeupdate',function(){if(playingRecord&&playingRecord.account===auth&&playingRecord.provider&&!playingRecord.providerSaved&&!playingRecord.awaitResume&&v.getAttribute('src')===playingRecord.url&&v.currentTime>=15&&v.readyState>=2){playingRecord.providerSaved=true;putPref('lastGoodProvider',playingRecord.provider)}});var liteCompletions=[];
 function liteStoreCompletions(){
   try{
     if(!auth||localStorage.getItem('liteAuth')!==auth)return;
@@ -2396,7 +2398,7 @@ function liteFlushCompletions(){
   syncBusy=true;
   function release(success){
     syncBusy=false;
-    if(!success){cloudReport('Completion pending · will retry when connected');return}
+    if(!success){job.retryAt=Date.now()+15000;cloudReport('Completion pending · will retry when connected');setTimeout(liteFlushCompletions,15000);return}
     liteCompletions.splice(liteCompletions.indexOf(job),1);
     liteStoreCompletions();
     liteFlushCompletions();
@@ -2406,7 +2408,7 @@ function liteFlushCompletions(){
     var item=rows.filter(function(entry){return entry._id===rec.item})[0]||temporaryPlaybackItem(rec);
     var state=item.state;
     if(!state){release(true);return}
-    var newer=Date.parse(item._mtime||0)>rec.started;
+    var newer=Date.parse(item._mtime||0)>Math.max(rec.started,Date.parse(job.at)||0);
     if(rec.mediaType==='series'){
       var watched;
       try{watched=decodeWatch(state.watched,rec.watchIds)}catch(error){release(true);return}
@@ -2440,6 +2442,7 @@ function liteFlushCompletions(){
       libraryItems.push(item);
       renderContinue();
       if(!el('cwPanel').hidden)renderCwVertical();
+      liteRefreshDetailPosition(rec,0);
       cloudReport('Completion saved to Stremio');
       release(true);
     });
@@ -2461,11 +2464,12 @@ function liteAtCredits(rec,time,duration){
   if(known)return time>=known;
   return duration-time<=Math.min(duration*.05,rec.mediaType==='movie'?300:90);
 }
+function liteRefreshDetailPosition(rec,offset){if(!rec||activeItem!==rec.item||rec.mediaType!=='movie')return;var b=el('detail').querySelector('.heroResume');if(b){b.textContent=offset>0?'Resume '+resumeLabel(offset):'Play';liteHeroIcon(b)}}
 function liteCheckpoint(){
   var rec=playingRecord;
   if(!rec||rec.awaitResume)return;
-  if(el('autoSync').checked&&liteAtCredits(rec,v.currentTime,v.duration))finishCloud(rec);
-  else {saveLocal();if(el('autoSync').checked)syncProgress(true)}
+  if(el('autoSync').checked&&liteAtCredits(rec,v.currentTime,v.duration)){finishCloud(rec);liteRefreshDetailPosition(rec,0)}
+  else {saveLocal();if(!rec.completionQueued&&isFinite(v.currentTime))liteRefreshDetailPosition(rec,v.currentTime);if(el('autoSync').checked)syncProgress(true)}
 }
 window.addEventListener('online',function(){
   liteCompletions.forEach(function(job){job.retryAt=0});
