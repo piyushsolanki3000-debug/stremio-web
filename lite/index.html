@@ -1702,14 +1702,23 @@ function liteConfigurePlaybackSegments(record,source,media) {
   if(!record.segments.intro||!record.segments.outro)liteLoadCatalogSegments(record);
 }
 
+function liteCreditsStart(record,duration){
+  var segments=record.segments||{},catalog=record.catalogSegments||{};
+  var start=segments.outro||(catalog.outro&&Math.abs(catalog.outro[1]/1000-duration)<=120?catalog.outro[0]/1000:0);
+  return start>0&&start<duration-5?start:0;
+}
+
 function liteUpdateSkip() {
   var button=el('liteSkipSegment'),rec=playingRecord;
   if (!rec||rec.awaitResume||rec.skipToNext||v.readyState<2||!isFinite(v.duration)||v.duration<=0){button.hidden=true;return}
   var time=v.currentTime, duration=v.duration, segments=rec.segments||{}, catalog=rec.catalogSegments||{};
   var compatible=!catalog.outro||Math.abs(catalog.outro[1]/1000-duration)<=120;
   var intro=segments.intro||(compatible&&catalog.intro?{from:catalog.intro[0]/1000,to:catalog.intro[1]/1000}:null);
-  var outro=segments.outro||(compatible&&catalog.outro?catalog.outro[0]/1000:null);
-  var knownCredits=outro>0&&outro<duration-5;
+  var outro=liteCreditsStart(rec,duration);
+  var knownCredits=outro>0;
+  // Only a real marker can complete playback while the viewer is still watching.
+  if(knownCredits&&time>=outro&&!rec.completionQueued&&!v.paused&&!v.seeking&&
+    !el('player').hidden&&el('autoSync').checked)finishCloud(rec);
   if (intro&&intro.to<duration&&time>=intro.from&&time<intro.to&&!rec.introSkipped) {
     if(button.textContent!=='Skip intro')button.textContent='Skip intro';
     button.onclick=function(){rec.introSkipped=true;v.currentTime=intro.to;button.hidden=true};
@@ -2128,10 +2137,9 @@ function finishCloud(rec,done){
   if(done)done();
 }
 function liteAtCredits(rec,time,duration){
-  if(!rec||rec.awaitResume||!(duration>0)||!isFinite(time)||time<duration*.9)return false;
-  var segments=rec.segments||{},catalog=rec.catalogSegments||{};
-  var known=segments.outro||(catalog.outro&&Math.abs(catalog.outro[1]/1000-duration)<=120?catalog.outro[0]/1000:0);
-  if(known>0&&known<duration-5)return time>=known;
+  if(!rec||rec.awaitResume||!isFinite(duration)||!(duration>0)||!isFinite(time))return false;
+  var known=liteCreditsStart(rec,duration);
+  if(known)return time>=known;
   return duration-time<=Math.min(duration*.05,rec.mediaType==='movie'?300:90);
 }
 function liteCheckpoint(){
