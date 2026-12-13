@@ -52,10 +52,9 @@ function nativeSourceRank(st, info, provider, index, playback) {
   var preference = (pref('preferredProvider','') === provider ? 60 : 0) +
     (pref('lastGoodProvider','') === provider ? 25 : 0);
   if (playback) {
-    // Prefer 720p AVC for automatic playback on the A7. Keep 1080p and MKV selectable.
-    var efficientHD = avc && info.height === 720;
-    if (efficientHD) quality = 1350;
-    if ((efficientHD || info.height === 1080) && info.format === 'mp4') quality += 45;
+    // Preserve 1080p preference; prefer known AVC and Apple-compatible containers within a quality tier.
+    if (avc && info.height === 1080) quality += 180;
+    if (info.height === 1080 && (info.format === 'mp4' || info.format === 'hls')) quality += 90;
   }
   return quality + preference + (cached ? 110 : 0) + (avc ? 20 : 0) +
     popularity(seeders) + popularity(downloads) + 1 / (1 + index);
