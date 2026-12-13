@@ -28,6 +28,7 @@
 @property(nonatomic,strong) id appleEnded;
 @property double savedTime;
 @property double savedDuration;
+@property(nonatomic,strong) NSDictionary *finalDiagnostics;
 @end
 
 @implementation SLPlayer
@@ -328,6 +329,25 @@
     self.report(@"progress", time, duration);
 }
 
+- (NSDictionary *)batteryDiagnostics {
+    if (self.finalDiagnostics) return self.finalDiagnostics;
+    NSMutableDictionary *d = [@{@"engine": self.vlc ? @"VLC" : (self.apple ? @"AVPlayer" : @"Unavailable"),
+        @"hardware": self.vlc ? @"Requested; actual decoder unverified" : @"System managed; actual decoder unverified",
+        @"format": self.format ?: @"Unknown"} mutableCopy];
+    if (self.vlc) {
+        d[@"displayedPictures"] = @(self.vlc.media.statistics.displayedPictures);
+    } else if (self.apple) {
+        AVPlayerItemAccessLogEvent *log = self.apple.player.currentItem.accessLog.events.lastObject;
+        if (log) {
+            d[@"droppedFrames"] = @(log.numberOfDroppedVideoFrames);
+            if (log.indicatedBitrate > 0) d[@"indicatedBitrate"] = @(log.indicatedBitrate);
+        }
+        CGSize size = self.apple.player.currentItem.presentationSize;
+        if (size.width > 0 && size.height > 0) d[@"resolution"] = [NSString stringWithFormat:@"%.0f × %.0f",size.width,size.height];
+    }
+    return d;
+}
+
 - (void)close {
     [self finish:@"closed"];
 }
@@ -339,6 +359,7 @@
         double t = self.vlc ? self.vlc.time.value.doubleValue / 1000 : CMTimeGetSeconds(self.apple.player.currentTime);
         if (isfinite(t) && t >= 0) self.savedTime = t;
     }
+    self.finalDiagnostics = [self batteryDiagnostics];
     self.closed = YES;
     [self.timer invalidate];
     [self removeApple];

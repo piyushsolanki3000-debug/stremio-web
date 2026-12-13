@@ -699,3 +699,50 @@ function nativeDownloadAction(actions, m, meta, getEpisodes) {
   if (!button) return;
   button.onclick = function() { nativeDownloadTitle(m,meta,getEpisodes,button); };
 }
+
+ // Battery diagnostics: only native start/end samples and explicit Settings refresh.
+ var batteryReportData = null;
+ window.liteBatteryReport = function(report) {
+   batteryReportData = report;
+   el('batteryEnabled').checked = !!report.enabled;
+   var out = el('batteryResults'); out.textContent = '';
+   function line(parent, label, value) { node('p',label + ': ' + value,parent); }
+   function pct(v) { return typeof v==='number' && v>=0 ? Math.round(v*100)+'%' : 'Unavailable'; }
+   function num(v) { return typeof v==='number' && isFinite(v) && v>=0 ? v.toFixed(1) : 'Unavailable'; }
+   var c=report.current||{};
+   line(out,'Device',report.device+' · iOS '+report.os+' · v'+report.version);
+   line(out,'Battery',pct(c.battery));
+   line(out,'Power state', ['Unknown','Unplugged','Charging','Full'][c.charging]||'Unknown');
+   line(out,'Brightness',pct(c.brightness));
+   line(out,'Thermal state',['Nominal','Fair','Serious','Critical'][c.thermal]||'Unknown');
+   line(out,'Native process resident memory',num(c.memoryMB)+' MB');
+   line(out,'Session history',(report.sessions||[]).length+' / 20');
+   (report.sessions||[]).forEach(function(s,i){
+     var d=node('details','',out);
+     node('summary',new Date(s.date*1000).toLocaleString()+' · '+(s.engine.engine||'Unknown')+' · '+(s.valid?num(s.percentPerHour)+'%/hr':'Not comparable'),d);
+     line(d,'Session elapsed',num(s.seconds/60)+' min');
+     line(d,'Battery',pct(s.start.battery)+' → '+pct(s.end.battery));
+     line(d,'Engine',s.engine.engine||'Unknown');
+     line(d,'Container',s.engine.format||'Unknown');
+     line(d,'Hardware decoding',s.engine.hardware||'Unverified');
+     line(d,'Resolution',s.engine.resolution||'Unavailable');
+     line(d,'Dropped frames',s.engine.droppedFrames==null?'Unavailable':s.engine.droppedFrames);
+     line(d,'Displayed pictures',s.engine.displayedPictures==null?'Unavailable':s.engine.displayedPictures);
+     line(d,'Native CPU time',num(s.end.cpuSeconds-s.start.cpuSeconds)+' sec (excludes WebKit subprocess)');
+     line(d,'Native resident memory',num(s.start.memoryMB)+' → '+num(s.end.memoryMB)+' MB');
+     line(d,'Brightness',pct(s.start.brightness)+' → '+pct(s.end.brightness));
+     line(d,'Thermal state (start/end)',s.start.thermal+' / '+s.end.thermal);
+     line(d,'End reason',s.result);
+     if(!s.valid) node('p','Rate omitted: short session, charging, pause, background interruption or unavailable battery reading.',d);
+   });
+   el('batteryStatus').textContent='Battery readings are device-wide and coarse. Use unplugged sessions of 60–90 minutes for comparison.';
+ };
+ el('batteryRefresh').onclick=function(){nativeSend('batteryReport')};
+ el('batteryEnabled').onchange=function(){nativeSend('batteryEnabled',{enabled:this.checked})};
+ el('batteryClear').onclick=function(){if(confirm('Clear local battery diagnostic history?'))nativeSend('batteryClear')};
+ el('batteryCopy').onclick=function(){
+   if(!batteryReportData){nativeSend('batteryReport');el('batteryStatus').textContent='Refresh first, then copy.';return}
+   nativeSend('batteryCopy',{report:JSON.stringify(batteryReportData,null,2)});
+   el('batteryStatus').textContent='Diagnostic report sent to clipboard.';
+ };
+ el('settingsNav').addEventListener('click',function(){nativeSend('batteryReport')});

@@ -46,6 +46,15 @@ replace('<label><input type="checkbox" id="applePreference"> Use Apple video pla
 replace('> MP4 · 720p / 1080p</label>', '> Smart compatibility · up to 1080p</label>')
 replace_span('<details><summary>Download manager', '</details><label>Preferred provider',
              '<details hidden><summary>Download manager</summary><div id="downloadList"></div>')
+replace('<div class="settingsCard"><h3>Trakt sync</h3>',
+        '<div class="settingsCard"><h3>Battery Efficiency</h3>'
+        '<p>Local playback diagnostics. No background polling or uploads.</p>'
+        '<label><input type="checkbox" id="batteryEnabled" checked> Record playback sessions</label>'
+        '<button id="batteryRefresh">Refresh diagnostics</button>'
+        '<button id="batteryCopy">Copy diagnostic report</button>'
+        '<button id="batteryClear">Clear session history</button>'
+        '<p id="batteryStatus" role="status"></p><div id="batteryResults"></div></div>'
+        '<div class="settingsCard"><h3>Trakt sync</h3>')
 version = plistlib.loads((root / 'native/Info.plist').read_bytes())['CFBundleShortVersionString']
 replace('Version 156 · Legacy iPad edition', f'Version {version} · Native iPad edition')
 seek_input = '<input id="seek" aria-label="Playback position" type="range" min="0" max="1000" value="0">'

@@ -3,6 +3,8 @@
 #import "SLDownloads.h"
 #import "SLPlayer.h"
 #import <math.h>
+#import <sys/resource.h>
+#import <mach/mach.h>
 
 static NSString *String(id value) {
     return [value isKindOfClass:NSString.class] ? value : @"";
@@ -28,9 +30,64 @@ static NSURL *HTTPSURL(id value) {
 @property(nonatomic,strong) NSURLSession *accounts;
 @property(nonatomic,strong) WKWebView *traktWeb;
 @property(nonatomic,strong) UINavigationController *traktNavigation;
+@property(nonatomic,strong) NSMutableDictionary *batterySession;
+@property(nonatomic,copy) NSString *batteryToken;
+@property BOOL batteryInterrupted;
 @end
 
 @implementation App
+- (NSDictionary *)batterySample {
+    UIDevice *device = UIDevice.currentDevice;
+    struct rusage usage = {0};
+    getrusage(RUSAGE_SELF, &usage);
+    double cpu = usage.ru_utime.tv_sec + usage.ru_utime.tv_usec / 1e6 + usage.ru_stime.tv_sec + usage.ru_stime.tv_usec / 1e6;
+    mach_task_basic_info_data_t info = {0};
+    mach_msg_type_number_t count = MACH_TASK_BASIC_INFO_COUNT;
+    kern_return_t result = task_info(mach_task_self(), MACH_TASK_BASIC_INFO, (task_info_t)&info, &count);
+    return @{@"battery": @(device.batteryLevel), @"charging": @(device.batteryState),
+        @"uptime": @(NSProcessInfo.processInfo.systemUptime), @"cpuSeconds": @(cpu),
+        @"memoryMB": @(result == KERN_SUCCESS ? info.resident_size / 1048576.0 : -1),
+        @"brightness": @(UIScreen.mainScreen.brightness), @"thermal": @(NSProcessInfo.processInfo.thermalState)};
+}
+- (BOOL)batteryEnabled {
+    return ![NSUserDefaults.standardUserDefaults objectForKey:@"liteBatteryEnabled"] ||
+        [NSUserDefaults.standardUserDefaults boolForKey:@"liteBatteryEnabled"];
+}
+- (void)batteryChanged:(NSNotification *)note {
+    if (self.batterySession) self.batteryInterrupted = YES;
+}
+- (void)batteryReport {
+    [self send:@"liteBatteryReport" arguments:@[@{@"schema":@1, @"enabled":@([self batteryEnabled]),
+        @"version":[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"",
+        @"os":UIDevice.currentDevice.systemVersion, @"device":UIDevice.currentDevice.model,
+        @"current":[self batterySample], @"sessions":[NSUserDefaults.standardUserDefaults arrayForKey:@"liteBatterySessions"] ?: @[]}]];
+}
+- (void)batteryEvent:(NSString *)event token:(NSString *)token player:(SLPlayer *)player {
+    if (![self batteryEnabled]) return;
+    if ([event isEqual:@"ready"]) {
+        self.batteryToken = token;
+        self.batteryInterrupted = NO;
+        self.batterySession = [[self batterySample] mutableCopy];
+        return;
+    }
+    if ([event isEqual:@"progress"] || ![self.batteryToken isEqual:token] || !self.batterySession) return;
+    NSDictionary *start = self.batterySession, *end = [self batterySample];
+    double elapsed = Number(end[@"uptime"]) - Number(start[@"uptime"]);
+    double drain = (Number(start[@"battery"]) - Number(end[@"battery"])) * 100;
+    BOOL valid = elapsed >= 600 && Number(start[@"battery"]) >= 0 && Number(end[@"battery"]) >= 0 &&
+        [start[@"charging"] integerValue] == UIDeviceBatteryStateUnplugged &&
+        [end[@"charging"] integerValue] == UIDeviceBatteryStateUnplugged && !self.batteryInterrupted && drain >= 0;
+    NSMutableDictionary *entry = [@{@"date":@([[NSDate date] timeIntervalSince1970]), @"seconds":@(elapsed),
+        @"start":start, @"end":end, @"valid":@(valid), @"interrupted":@(self.batteryInterrupted),
+        @"result":event, @"engine": [player batteryDiagnostics] ?: @{}} mutableCopy];
+    if (valid) entry[@"percentPerHour"] = @(drain * 3600 / elapsed);
+    NSMutableArray *history = [[NSUserDefaults.standardUserDefaults arrayForKey:@"liteBatterySessions"] mutableCopy] ?: [NSMutableArray array];
+    [history insertObject:entry atIndex:0];
+    while (history.count > 20) [history removeLastObject];
+    [NSUserDefaults.standardUserDefaults setObject:history forKey:@"liteBatterySessions"];
+    self.batterySession = nil;
+    self.batteryToken = nil;
+}
 - (BOOL)isShell:(NSURL *)url {
     NSURLComponents *parts = [NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO];
     parts.fragment = nil;
@@ -121,6 +178,7 @@ static NSURL *HTTPSURL(id value) {
     SLPlayer *player = [[SLPlayer alloc] initWithURL:url format:format title:media[@"title"] offset:offset
         report:^(NSString *event, double time, double duration) {
             App *self = weakSelf;
+            [self batteryEvent:event token:token player:self.player];
             if ([self.playerToken isEqual:token] && ![event isEqual:@"ready"] && ![event isEqual:@"progress"]) {
                 self.player = nil;
                 self.playerToken = nil;
@@ -190,7 +248,21 @@ static NSURL *HTTPSURL(id value) {
         return;
     }
     NSString *action = String(body[@"action"]);
-    if ([action isEqual:@"connectTrakt"]) {
+    if ([action isEqual:@"batteryReport"]) {
+        [self batteryReport];
+    } else if ([action isEqual:@"batteryEnabled"]) {
+        BOOL enabled = [body[@"enabled"] isEqual:@YES];
+        [NSUserDefaults.standardUserDefaults setBool:enabled forKey:@"liteBatteryEnabled"];
+        UIDevice.currentDevice.batteryMonitoringEnabled = enabled;
+        if (!enabled) { self.batterySession = nil; self.batteryToken = nil; }
+        [self batteryReport];
+    } else if ([action isEqual:@"batteryClear"]) {
+        [NSUserDefaults.standardUserDefaults removeObjectForKey:@"liteBatterySessions"];
+        [self batteryReport];
+    } else if ([action isEqual:@"batteryCopy"]) {
+        NSString *report = String(body[@"report"]);
+        if (report.length < 100000) UIPasteboard.generalPasteboard.string = report;
+    } else if ([action isEqual:@"connectTrakt"]) {
         [self connectTrakt:HTTPSURL(body[@"url"])];
     } else if ([action isEqual:@"list"]) {
         [self.downloads sendSnapshot];
@@ -204,7 +276,7 @@ static NSURL *HTTPSURL(id value) {
         NSString *command = String(body[@"command"]);
         if ([command isEqual:@"close"]) [self.player close];
         else if ([command isEqual:@"finish"]) [self.player finish:@"ended"];
-        else if ([command isEqual:@"pause"]) [self.player setPlaybackPaused:YES];
+        else if ([command isEqual:@"pause"]) { self.batteryInterrupted = YES; [self.player setPlaybackPaused:YES]; }
         else if ([command isEqual:@"resume"]) [self.player setPlaybackPaused:NO];
         else if ([command isEqual:@"embeddedSubtitles"]) {
             [self send:@"liteNativeEmbeddedSubtitles" arguments:@[self.playerToken, [self.player embeddedSubtitleTracks] ?: @[]]];
@@ -277,6 +349,9 @@ static NSURL *HTTPSURL(id value) {
 }
 
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {
+    UIDevice.currentDevice.batteryMonitoringEnabled = [self batteryEnabled];
+    for (NSString *name in @[UIDeviceBatteryStateDidChangeNotification, UIApplicationDidEnterBackgroundNotification])
+        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(batteryChanged:) name:name object:nil];
     NSBundle *bundle = NSBundle.mainBundle;
     self.shellURL = [bundle URLForResource:@"index" withExtension:@"html" subdirectory:@"Lite"];
     self.accounts = [NSURLSession sessionWithConfiguration:NSURLSessionConfiguration.ephemeralSessionConfiguration delegate:self delegateQueue:nil];
