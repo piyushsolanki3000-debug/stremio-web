@@ -48,6 +48,10 @@ replace_span('<details><summary>Download manager', '</details><label>Preferred p
              '<details hidden><summary>Download manager</summary><div id="downloadList"></div>')
 version = plistlib.loads((root / 'native/Info.plist').read_bytes())['CFBundleShortVersionString']
 replace('Version 156 · Legacy iPad edition', f'Version {version} · Native iPad edition')
+seek_input = '<input id="seek" aria-label="Playback position" type="range" min="0" max="1000" value="0">'
+replace(seek_input, '<div id="nativeSeekTarget">' + seek_input + '</div>')
+replace("liteSeek.addEventListener('touchstart',", "el('nativeSeekTarget').addEventListener('touchstart',")
+replace("liteSeek.addEventListener('mousedown',", "el('nativeSeekTarget').addEventListener('mousedown',")
 replace('</head>', '''<style>
 body.liteBoot:after { display:none !important; }
 body.liteBoot { overflow:auto !important; }
@@ -56,6 +60,20 @@ html.nativePlayback, html.nativePlayback body.cleanPlayer,
 html.nativePlayback body.cleanPlayer #player,
 html.nativePlayback body.cleanPlayer #player #videoWrap.expanded { background:transparent !important; }
 html.nativePlayback #video { opacity:0; }
+body.liteCustom #videoWrap.expanded #customControls #nativeSeekTarget {
+  display:flex; align-items:center; flex:0 0 100%; width:100%; height:64px;
+  touch-action:none; cursor:pointer; -webkit-user-select:none; -webkit-touch-callout:none;
+}
+body.liteCustom #videoWrap.expanded #customControls #nativeSeekTarget #seek {
+  flex:1 1 auto!important; width:100%!important; pointer-events:none; margin:0!important;
+}
+body.liteCustom #videoWrap.expanded #customControls #nativeSeekTarget #seek::-webkit-slider-runnable-track {
+  height:7px;
+}
+body.liteCustom #videoWrap.expanded #customControls #nativeSeekTarget #seek::-webkit-slider-thumb {
+  width:16px; height:16px; margin-top:-4.5px;
+}
+
 body.detailView #detail .heroActions.nativeThreeActions > button.heroResume,
 body.detailView #detail .heroActions.nativeThreeActions > button.heroTrailer,
 body.detailView #detail .heroActions.nativeThreeActions > button.heroDownload {
