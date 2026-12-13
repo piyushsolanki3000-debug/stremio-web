@@ -3,8 +3,12 @@
 #import <ImageIO/ImageIO.h>
 #import <math.h>
 
+#include "SLPlaybackIcons.inc"
+
 static NSString *Timestamp(double time) {
     NSInteger seconds = (NSInteger)MAX(0, time);
+    if (seconds >= 3600)
+        return [NSString stringWithFormat:@"%ld:%02ld:%02ld", (long)(seconds/3600), (long)(seconds/60%60), (long)(seconds%60)];
     return [NSString stringWithFormat:@"%ld:%02ld", (long)(seconds / 60), (long)(seconds % 60)];
 }
 
@@ -33,6 +37,25 @@ static UIImage *Downsample(NSData *data, NSUInteger size) {
 }
 @end
 
+@interface SLPlaybackSlider : UISlider
+@end
+
+@implementation SLPlaybackSlider
+- (CGRect)trackRectForBounds:(CGRect)bounds {
+    // The 56-point gesture surface is independent of the visible 7-point track.
+    return CGRectMake(0, floor((CGRectGetHeight(bounds)-7)/2), CGRectGetWidth(bounds), 7);
+}
+@end
+
+static UIImage *SLSeekThumb(void) {
+    UIGraphicsBeginImageContextWithOptions(CGSizeMake(16,16),NO,0);
+    [UIColor.whiteColor setFill];
+    [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(0,0,16,16)] fill];
+    UIImage *thumb = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return thumb;
+}
+
 @interface SLPlaybackChrome ()
 @property(nonatomic,strong) UIView *canvas;
 @property(nonatomic,strong) UIView *gestureSurface;
@@ -42,6 +65,12 @@ static UIImage *Downsample(NSData *data, NSUInteger size) {
 @property(nonatomic,strong) UILabel *titleLabel;
 @property(nonatomic,strong) UILabel *status;
 @property(nonatomic,strong) UILabel *clock;
+@property(nonatomic,strong) UILabel *durationClock;
+@property(nonatomic,strong) UIView *loadingTools;
+@property(nonatomic,strong) UIButton *loadingClose;
+@property(nonatomic,strong) UIButton *loadingSources;
+@property(nonatomic,strong) UIButton *panelClose;
+@property(nonatomic,strong) UIButton *panelBack;
 @property(nonatomic,strong) UILabel *caption;
 @property(nonatomic,strong) UIButton *pauseButton;
 @property(nonatomic,strong) UIButton *skipButton;
@@ -89,6 +118,13 @@ static UIImage *Downsample(NSData *data, NSUInteger size) {
     return button;
 }
 
+- (UIButton *)iconButton:(NSString *)icon action:(NSString *)action label:(NSString *)label size:(CGFloat)size {
+    UIButton *button = [self button:nil action:action];
+    [button setImage:SLPlayerIcon(icon,size) forState:UIControlStateNormal];
+    button.accessibilityLabel = label;
+    return button;
+}
+
 - (UILabel *)label:(CGFloat)size {
     UILabel *label = [UILabel new];
     label.textColor = UIColor.whiteColor;
@@ -107,7 +143,7 @@ static UIImage *Downsample(NSData *data, NSUInteger size) {
     self.canvas = [UIView new];
     [self addSubview:self.canvas];
     self.artwork = [UIImageView new];
-    self.artwork.contentMode = UIViewContentModeScaleAspectFill;
+    self.artwork.contentMode = UIViewContentModeScaleAspectFit;
     self.artwork.clipsToBounds = YES;
     [self.canvas addSubview:self.artwork];
     self.gestureSurface = [UIView new];
@@ -133,20 +169,33 @@ static UIImage *Downsample(NSData *data, NSUInteger size) {
     [self.canvas addSubview:self.caption];
     self.controls = [SLPlaybackControls new];
     [self.canvas addSubview:self.controls];
-    self.titleLabel = [self label:18];
+    self.titleLabel = [self label:15];
     [self.controls addSubview:self.titleLabel];
-    self.tools = [self stack:@[[self button:@"CC" action:@"subtitles"], [self button:@"♫" action:@"audio"],
-        [self button:@"▤" action:@"episodes"], [self button:@"⋯" action:@"sources"], [self button:@"×" action:@"close"]]];
-    NSArray *labels = @[@"Subtitles",@"Audio tracks",@"Episodes",@"Sources",@"Close player"];
-    for (NSUInteger i=0; i<labels.count; i++) self.tools.arrangedSubviews[i].accessibilityLabel=labels[i];
+    self.tools = [self stack:@[
+        [self iconButton:@"subtitles" action:@"subtitles" label:@"Subtitles" size:22],
+        [self iconButton:@"audio" action:@"audio" label:@"Audio tracks" size:22],
+        [self iconButton:@"episodes" action:@"episodes" label:@"Episodes" size:22],
+        [self iconButton:@"sources" action:@"sources" label:@"Sources" size:22],
+        [self iconButton:@"close" action:@"close" label:@"Close player" size:24]
+    ]];
+    self.tools.spacing = 0;
     self.tools.distribution = UIStackViewDistributionFillEqually;
     [self.controls addSubview:self.tools];
-    self.pauseButton = [self button:@"▶" action:@"togglePlayback"];
-    self.pauseButton.accessibilityLabel = @"Play";
-    self.transport = [self stack:@[[self button:@"⏮" action:@"previous"], [self button:@"−10" action:@"rewind"],
-        self.pauseButton, [self button:@"+10" action:@"forward"], [self button:@"⏭" action:@"next"]]];
+    self.pauseButton = [self iconButton:@"play" action:@"togglePlayback" label:@"Play" size:28];
+    self.transport = [self stack:@[
+        [self iconButton:@"previous" action:@"previous" label:@"Restart or previous episode" size:24],
+        [self iconButton:@"rewind" action:@"rewind" label:@"Back 10 seconds" size:28],
+        self.pauseButton,
+        [self iconButton:@"forward" action:@"forward" label:@"Forward 10 seconds" size:28],
+        [self iconButton:@"next" action:@"next" label:@"Next episode" size:24]
+    ]];
+    self.transport.spacing = 0;
+    self.transport.distribution = UIStackViewDistributionFillEqually;
     [self.controls addSubview:self.transport];
-    self.slider = [UISlider new];
+    self.slider = [SLPlaybackSlider new];
+    UIImage *thumb = SLSeekThumb();
+    [self.slider setThumbImage:thumb forState:UIControlStateNormal];
+    [self.slider setThumbImage:thumb forState:UIControlStateHighlighted];
     self.slider.minimumTrackTintColor = UIColor.whiteColor;
     self.slider.maximumTrackTintColor = [UIColor colorWithWhite:1 alpha:.32];
     self.slider.accessibilityLabel = @"Playback position";
@@ -165,9 +214,23 @@ static UIImage *Downsample(NSData *data, NSUInteger size) {
     UITapGestureRecognizer *seekTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(seekGesture:)];
     [seekTouch addGestureRecognizer:seekTap];
     [self.controls addSubview:seekTarget];
-    self.clock = [self label:14];
-    [self.controls addSubview:self.clock];
-    self.status = [self label:19];
+    self.clock = [self label:13];
+    self.durationClock = [self label:13];
+    self.durationClock.textAlignment = NSTextAlignmentRight;
+    for (UILabel *clock in @[self.clock,self.durationClock]) {
+        clock.font = [UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightMedium];
+        [self.controls addSubview:clock];
+    }
+    self.loadingClose = [self iconButton:@"close" action:@"close" label:@"Cancel loading" size:24];
+    self.loadingSources = [self iconButton:@"sources" action:@"sources" label:@"Choose source" size:22];
+    self.loadingTools = [UIView new];
+    for (UIButton *button in @[self.loadingSources,self.loadingClose]) {
+        button.backgroundColor = [UIColor colorWithWhite:0 alpha:.72];
+        button.layer.cornerRadius = 22;
+        [self.loadingTools addSubview:button];
+    }
+    [self.canvas addSubview:self.loadingTools];
+    self.status = [self label:15];
     self.status.textAlignment = NSTextAlignmentCenter;
     [self.canvas addSubview:self.status];
     self.skipButton = [self button:@"" action:@"skip"];
@@ -181,7 +244,10 @@ static UIImage *Downsample(NSData *data, NSUInteger size) {
     [self.canvas addSubview:self.panel];
     self.panelTitle = [self label:21];
     [self.panel addSubview:self.panelTitle];
-    [self.panel addSubview:[self button:@"×" action:@"dismissMenu"]];
+    self.panelClose = [self iconButton:@"close" action:@"dismissMenu" label:@"Close panel" size:22];
+    self.panelBack = [self iconButton:@"back" action:@"menuBack" label:@"Back" size:22];
+    [self.panel addSubview:self.panelClose];
+    [self.panel addSubview:self.panelBack];
     self.table = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
     self.table.backgroundColor = UIColor.clearColor;
     self.table.separatorColor = [UIColor colorWithWhite:.24 alpha:1];
@@ -209,18 +275,24 @@ static UIImage *Downsample(NSData *data, NSUInteger size) {
     CGFloat panelWidth = MIN(380, w*.49);
     self.panel.frame = CGRectMake(w-panelWidth,0,panelWidth,h);
     self.panelTitle.frame = CGRectMake(18,8,panelWidth-72,44);
-    self.panel.subviews[1].frame = CGRectMake(panelWidth-52,8,44,44);
-    self.table.frame = CGRectMake(0,56,panelWidth,h-56);
-    self.tools.frame = CGRectMake(MAX(w-280,0),8,264,44);
+    self.panelClose.frame = CGRectMake(panelWidth-49,4,44,44);
+    self.panelBack.frame = CGRectMake(2,4,44,44);
+    self.table.frame = CGRectMake(0,52,panelWidth,h-52);
+    self.tools.frame = CGRectMake(MAX(w-250,0),4,240,44);
     self.titleLabel.frame = CGRectMake(20,8,MAX(w-300,50),44);
-    self.transport.frame = CGRectMake((w-280)/2,h-60,280,44);
+    CGFloat transportWidth = MIN(340,w*.68);
+    self.transport.frame = CGRectMake((w-transportWidth)/2,h-58,transportWidth,50);
     UIView *seekTarget = self.slider.superview;
-    seekTarget.frame = CGRectMake(20,h-121,w-40,56);
+    seekTarget.frame = CGRectMake(20,h-137,w-40,56);
     self.slider.frame = seekTarget.bounds;
     seekTarget.subviews.lastObject.frame = seekTarget.bounds;
-    self.clock.frame = CGRectMake(22,h-72,110,30);
+    self.clock.frame = CGRectMake(20,h-91,100,23);
+    self.durationClock.frame = CGRectMake(w-120,h-91,100,23);
+    self.loadingTools.frame = CGRectMake(w-112,10,96,44);
+    self.loadingClose.frame = CGRectMake(52,0,44,44);
+    self.loadingSources.frame = CGRectMake(0,0,44,44);
     self.skipButton.frame = CGRectMake(w-164,h*.67,144,44);
-    self.status.frame = CGRectMake(20,(h-40)/2,w-40,40);
+    self.status.frame = CGRectMake(20,h-51,w-40,30);
     CGFloat position = [self.captionModel[@"position"] doubleValue];
     CGFloat maxWidth = w*.84;
     CGSize captionSize = [self.caption sizeThatFits:CGSizeMake(maxWidth,h*.4)];
@@ -232,7 +304,7 @@ static UIImage *Downsample(NSData *data, NSUInteger size) {
     self.metadata = metadata;
     self.titleLabel.text = metadata[@"title"];
     self.tools.arrangedSubviews[2].hidden = ![metadata[@"series"] boolValue];
-    self.tools.arrangedSubviews[3].hidden = [metadata[@"offline"] boolValue];
+    self.loadingSources.hidden = self.tools.arrangedSubviews[3].hidden = [metadata[@"offline"] boolValue];
     self.transport.arrangedSubviews.lastObject.hidden = ![metadata[@"hasNext"] boolValue];
     NSString *url = metadata[@"artwork"];
     if (self.loading && url.length && ![url isEqual:self.artworkURL]) {
@@ -262,6 +334,8 @@ static UIImage *Downsample(NSData *data, NSUInteger size) {
 - (void)setLoading:(BOOL)loading {
     _loading = loading;
     self.slider.enabled = !loading;
+    self.controls.hidden = loading;
+    self.loadingTools.hidden = !loading || !self.panel.hidden;
     self.artwork.hidden = !loading;
     self.status.hidden = !loading;
     self.status.text = loading ? @"Loading video…" : nil;
@@ -273,8 +347,10 @@ static UIImage *Downsample(NSData *data, NSUInteger size) {
 }
 
 - (void)reveal {
-    self.controls.hidden = NO;
+    self.controls.hidden = self.loading || !self.panel.hidden;
+    self.loadingTools.hidden = !self.loading || !self.panel.hidden;
     [self.hideTimer invalidate];
+    if (self.loading) return;
     if (!self.playing || !self.panel.hidden || self.scrubbing || UIAccessibilityIsVoiceOverRunning()) return;
     __weak typeof(self) weakSelf = self;
     self.hideTimer = [NSTimer scheduledTimerWithTimeInterval:4 repeats:NO block:^(NSTimer *timer) {
@@ -285,7 +361,7 @@ static UIImage *Downsample(NSData *data, NSUInteger size) {
 - (void)setPlaying:(BOOL)playing {
     if (_playing == playing) return;
     _playing = playing;
-    [self.pauseButton setTitle:playing ? @"❚❚" : @"▶" forState:UIControlStateNormal];
+    [self.pauseButton setImage:SLPlayerIcon(playing ? @"pause" : @"play",28) forState:UIControlStateNormal];
     self.pauseButton.accessibilityLabel = playing ? @"Pause" : @"Play";
     [self reveal];
 }
@@ -322,7 +398,12 @@ static UIImage *Downsample(NSData *data, NSUInteger size) {
 - (void)displayPosition:(double)time {
     if (self.duration > 0) self.slider.value = time/self.duration;
     NSString *label = Timestamp(time);
-    if (![self.clock.text isEqual:label]) self.clock.text = label;
+    NSString *total = self.duration > 0 ? Timestamp(self.duration) : @"–:–";
+    if (![self.durationClock.text isEqual:total]) self.durationClock.text = total;
+    if (![self.clock.text isEqual:label]) {
+        self.clock.text = label;
+        self.slider.accessibilityValue = [NSString stringWithFormat:@"%@ of %@", label,total];
+    }
 }
 
 - (void)requestSeek:(double)time {
@@ -338,8 +419,12 @@ static UIImage *Downsample(NSData *data, NSUInteger size) {
 
 - (void)seekGesture:(UIGestureRecognizer *)gesture {
     if (self.loading || self.duration<=0) return;
-    CGFloat width = CGRectGetWidth(gesture.view.bounds);
-    double time = self.duration * MAX(0, MIN(1,[gesture locationInView:gesture.view].x/MAX(1,width)));
+    CGRect track = [self.slider trackRectForBounds:self.slider.bounds];
+    CGFloat thumbRadius = 8;
+    CGFloat start = CGRectGetMinX(track)+thumbRadius;
+    CGFloat span = MAX(1, CGRectGetWidth(track)-2*thumbRadius);
+    CGFloat x = [gesture locationInView:self.slider].x;
+    double time = self.duration * MAX(0, MIN(1,(x-start)/span));
     if (gesture.state == UIGestureRecognizerStateCancelled || gesture.state == UIGestureRecognizerStateFailed) {
         self.scrubbing = NO;
         [self displayPosition:self.time];
