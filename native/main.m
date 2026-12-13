@@ -276,8 +276,8 @@ static NSURL *HTTPSURL(id value) {
         NSString *command = String(body[@"command"]);
         if ([command isEqual:@"close"]) [self.player close];
         else if ([command isEqual:@"finish"]) [self.player finish:@"ended"];
-        else if ([command isEqual:@"pause"]) { self.batteryInterrupted = YES; [self.player setPlaybackPaused:YES]; }
-        else if ([command isEqual:@"resume"]) [self.player setPlaybackPaused:NO];
+        else if ([command isEqual:@"pause"]) [self.player setPlaybackPaused:YES];
+        else if ([command isEqual:@"resume"]) { if (self.batterySession) self.batteryInterrupted = YES; [self.player setPlaybackPaused:NO]; }
         else if ([command isEqual:@"embeddedSubtitles"]) {
             [self send:@"liteNativeEmbeddedSubtitles" arguments:@[self.playerToken, [self.player embeddedSubtitleTracks] ?: @[]]];
         } else if ([command isEqual:@"selectEmbeddedSubtitle"] && [body[@"track"] isKindOfClass:NSNumber.class]) {
