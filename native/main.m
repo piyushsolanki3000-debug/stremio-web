@@ -112,8 +112,7 @@ static NSURL *HTTPSURL(id value) {
         if ([engineName isEqual:@"AVPlayer"] || [engineName isEqual:@"VLC"]) [labels addObject:engineName];
         if ([path isEqual:@"Direct AVPlayer"] || [path isEqual:@"Direct VLC"]) [labels addObject:path];
         if (engine[@"saverAtStart"]) [labels addObject:[engine[@"saverAtStart"] boolValue]?@"Battery Saver ON":@"Battery Saver OFF"];
-        if ([path isEqual:@"Remuxed AVPlayer"]) [labels addObject:@"Remuxed playback"];
-        else if ([format isEqual:@"mp4"]) [labels addObject:@"Direct MP4"];
+        if ([format isEqual:@"mp4"]) [labels addObject:@"Direct MP4"];
         else if ([format isEqual:@"mkv"]) [labels addObject:@"Direct MKV"];
         NSUInteger width=[engine[@"pixelWidth"] unsignedIntegerValue], height=[engine[@"pixelHeight"] unsignedIntegerValue];
         // Cropped widescreen fixtures retain their encoded width.
@@ -375,7 +374,7 @@ static NSURL *HTTPSURL(id value) {
              @"provider": String(payload[@"provider"]), @"owner": String(payload[@"owner"]),
              @"name": String(payload[@"name"]), @"year": String(payload[@"year"]),
              @"genres": String(payload[@"genres"]), @"description": String(payload[@"description"]),
-             @"segments": String(payload[@"segments"]), @"saverEligible":@([payload[@"saverEligible"] isEqual:@YES])};
+             @"segments": String(payload[@"segments"])};
 }
 
 - (void)play:(NSDictionary *)payload {
@@ -385,8 +384,8 @@ static NSURL *HTTPSURL(id value) {
     NSURL *url = identifier.length ? (offline ? [self.downloads fileFor:identifier] : nil) : HTTPSURL(payload[@"url"]);
     NSString *format = media[@"format"];
     UIViewController *root = self.window.rootViewController;
-    BOOL saver=[payload[@"batterySaver"] isEqual:@YES];
-    BOOL eligible=[(offline ?: payload)[@"saverEligible"] isEqual:@YES];
+    BOOL saver=!offline && [payload[@"batterySaver"] isEqual:@YES];
+    BOOL eligible=[payload[@"saverEligible"] isEqual:@YES];
     if (!url || (saver && (!eligible || ![format isEqual:@"mp4"])) ||
         ([format isEqual:@"mkv"] && ![payload[@"mkv"] isEqual:@YES])) {
         if ([self.playerToken hasPrefix:@"prepare-"]) [self dismissPlayback];
@@ -424,11 +423,11 @@ static NSURL *HTTPSURL(id value) {
         }];
     player.collectBatteryDiagnostics = [self batteryEnabled];
     player.batterySaverAtStart=saver;
+    player.localPlayback=offline!=nil;
     player.saverEligible=eligible;
     player.saverRejected=[payload[@"saverRejected"] isEqual:@YES];
     player.saverRelaxed=[payload[@"saverRelaxed"] isEqual:@YES];
-    player.requestedEngine=saver?@"Battery Saver · AVPlayer":
-        ([format isEqual:@"mkv"]&&[payload[@"mkvEngine"] isEqual:@"vlc"]?@"VLC Player — Direct MKV":@"Automatic");
+    player.requestedEngine=saver?@"Battery Saver · AVPlayer":@"Automatic";
     [player reuseLoadingInterfaceFrom:preflight];
     [preflight detach];
     self.player = player;

@@ -77,7 +77,7 @@
     for (NSDictionary *item in self.items) {
         NSMutableDictionary *row = [NSMutableDictionary new];
         for (NSString *key in @[@"id", @"title", @"format", @"state", @"bytes", @"total", @"error",
-                                @"artwork", @"name", @"year", @"genres", @"description", @"mediaType", @"item", @"video", @"segments", @"saverEligible", @"downloadedAt", @"offset"]) {
+                                @"artwork", @"name", @"year", @"genres", @"description", @"mediaType", @"item", @"video", @"segments", @"downloadedAt", @"offset"]) {
             if (item[key]) row[key] = item[key];
         }
         [rows addObject:row];

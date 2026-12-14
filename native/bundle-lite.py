@@ -43,11 +43,7 @@ replace('<button id="login">Sign in</button>',
 replace('<label><input type="checkbox" id="applePreference"> Use Apple video player</label>',
         '<label hidden><input type="checkbox" id="applePreference" checked></label>'
         '<label><input type="checkbox" id="nativeMkv" checked> MKV support</label>'
-        '<label><input type="checkbox" id="nativeBatterySaver"> Battery Saver</label>'
-        '<label>MKV Playback Engine <select id="nativeMkvEngine">'
-        '<option value="automatic">Automatic (Recommended)</option><option value="vlc">VLC Player — Direct MKV</option>'
-        '<option value="experimental" disabled>Apple AVPlayer — Experimental MKV Remux (unavailable)</option>'
-        '</select></label><p>Experimental MKV playback requires a validated iOS 12 remux pipeline.</p>')
+        '<label><input type="checkbox" id="nativeBatterySaver"> Battery Saver</label>')
 replace('> MP4 · 720p / 1080p</label>', '> Smart compatibility · up to 1080p</label>')
 replace_span('<details><summary>Download manager', '</details><label>Preferred provider',
              '<details hidden><summary>Download manager</summary><div id="downloadList"></div>')
@@ -288,7 +284,6 @@ download.onclick=function(){
   var payload=nativeDownloadMetadata(m,meta,episode);
   payload.url=st.url;
   payload.format=info.format;
-  payload.saverEligible=nativeBatterySource(st,info);
   payload.title=payload.name+(episodeNames[id]?' · '+episodeNames[id]:'');
   payload.item=m.id;
   payload.video=id;

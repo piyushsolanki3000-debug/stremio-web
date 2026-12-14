@@ -117,14 +117,14 @@
 - (void)updateInterface:(NSDictionary *)payload {
     if ([payload[@"configuration"] isKindOfClass:NSDictionary.class]) {
         NSDictionary *configuration=payload[@"configuration"];
-        self.saverEnabledNow=[configuration[@"batterySaver"] boolValue];
+        self.saverEnabledNow=!self.localPlayback&&[configuration[@"batterySaver"] boolValue];
         [self.chrome configure:configuration];
     }
     if ([payload[@"saverChanged"] boolValue]) {
-        self.saverEnabledNow=[payload[@"batterySaver"] boolValue];
+        self.saverEnabledNow=!self.localPlayback&&[payload[@"batterySaver"] boolValue];
         self.saverChanges++;
         self.saverRelaxed=self.saverRelaxed||[payload[@"relaxed"] boolValue];
-        [self.chrome updateBatterySaver:self.saverEnabledNow announce:YES];
+        [self.chrome updateBatterySaver:[payload[@"batterySaver"] boolValue] announce:YES];
     }
     if ([payload[@"captions"] isKindOfClass:NSDictionary.class]) [self.chrome setCaptionModel:payload[@"captions"]];
     if ([payload[@"menu"] isKindOfClass:NSDictionary.class]) [self.chrome showMenu:payload[@"menu"]];
@@ -620,7 +620,6 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian) {
         @"routeReason":self.routeReason ?: @"Unavailable",
         @"fallbackReason":self.fallbackReason ?: @"None",
         @"startupSeconds":@(self.startupSeconds), @"decoderStatus":@"Unavailable",
-        @"remuxOverhead":@"No remux for this session",
         @"bufferEvents":@(self.bufferingEvents),
         @"bufferSeconds":@(self.bufferingDuration+pendingBuffer),
         @"earlyBufferSeconds":@(earlyBuffer),

@@ -18,10 +18,6 @@ var nativeSourceRefresh, nativeSourceRetry;
 function nativePlaybackPreference(key,fallback){
   try{return localStorage.getItem(key)||fallback}catch(error){return fallback}
 }
-function nativeMkvEngine(){
-  var value=nativePlaybackPreference('liteMkvEngine','automatic');
-  return value==='vlc'?'vlc':'automatic';
-}
 function nativeBatterySource(st, info){
   var hints=st.behaviorHints||{};
   var labels=[st.name,st.title,st.description,hints.filename,st.videoCodec,hints.videoCodec].filter(Boolean).join(' ');
@@ -297,7 +293,7 @@ function nativePlay(rec, info, title) {
   nativeSend('play', {token:rec.native.token, url:rec.url, title:title,
     format:info.format, offset:rec.target || 0,configuration:configuration,
     batterySaver:nativeSaverEnabled,saverEligible:!!rec.saverEligible,
-    saverRejected:nativeSaverRejected,saverRelaxed:nativeSaverRelaxed,mkvEngine:nativeMkvEngine()});
+    saverRejected:nativeSaverRejected,saverRelaxed:nativeSaverRelaxed});
   nativeSaverRejected=false;
   nativeSaverRelaxed=false;
 }
@@ -394,7 +390,7 @@ window.liteNativePlayback = function(token, event, time, duration, sequence) {
   function done() {
     if (playingRecord !== rec) return;
     if (rec.offline) {
-      if (event === 'ended' && rec.nextDownloaded && (!nativeSaverEnabled||rec.nextDownloaded.saverEligible) && (rec.skipToNext || el('autoNext').checked))
+      if (event === 'ended' && rec.nextDownloaded  && (rec.skipToNext || el('autoNext').checked))
         playNativeDownload(rec.nextDownloaded);
       else {nativeSend('dismissPlayback',{token:token});show('nativeDownloads');nativeSend('list');}
       return;
@@ -474,23 +470,18 @@ function nativeNextDownloaded(item) {
   if (!isFinite(numbers[0])) return null;
   return nativeDownloadItems.filter(function(candidate) {
     if (candidate.item !== item.item || candidate.state !== 'complete' ||
-        (candidate.format === 'mkv' && !el('nativeMkv').checked)||
-        (nativeSaverEnabled&&!candidate.saverEligible)) return false;
+        (candidate.format === 'mkv' && !el('nativeMkv').checked)) return false;
     var next = nativeEpisodeNumbers(candidate);
     return next[0] === numbers[0] && next[1] === numbers[1]+1;
   })[0] || null;
 }
 
 function playNativeDownload(item) {
-  if(nativeSaverEnabled&&!item.saverEligible){
-    el('nativeDownloadStatus').textContent='No battery-efficient MP4 sources available for this download. Turn off Battery Saver to play it.';
-    return;
-  }
   saveLocal();
   el('nativeDownloadStatus').textContent = '';
   var token = String(++nativeToken);
   playingRecord = {offline:true, started:Date.now(), awaitResume:true,
-    segments:litePlaybackSegments(item.segments), nextDownloaded:nativeNextDownloaded(item),offlineItem:item,
+    segments:litePlaybackSegments(item.segments), nextDownloaded:nativeNextDownloaded(item),
     finishOffline:function(){nativeControl('finish');},
     native:{token:token, phase:'loading', time:0, duration:0, paused:false}};
   show('player');
@@ -502,9 +493,7 @@ function playNativeDownload(item) {
   playingRecord.nativeTitle=item.title;
   var configuration=nativeUIKitConfiguration(playingRecord,item.title,item);
   playingRecord.native.configurationSignature=JSON.stringify(configuration);
-  nativeSend('play', {token:token,id:item.id,configuration:configuration,batterySaver:nativeSaverEnabled,
-    saverEligible:!!item.saverEligible,mkvEngine:nativeMkvEngine(),saverRelaxed:nativeSaverRelaxed});
-  nativeSaverRelaxed=false;
+  nativeSend('play', {token:token,id:item.id,configuration:configuration});
 }
 
 function openNativeDownloads() {
@@ -648,10 +637,6 @@ function renderNativeDownloads() {
 
 el('nativeBatterySaver').checked=nativeSaverEnabled;
 el('nativeBatterySaver').onchange=function(){nativeSetBatterySaver(this.checked)};
-el('nativeMkvEngine').value=nativeMkvEngine();
-el('nativeMkvEngine').onchange=function(){
-  try{localStorage.setItem('liteMkvEngine',this.value)}catch(error){}
-};
 el('nativeMkv').checked = localStorage.getItem('liteNativeMkv') !== 'off';
 el('nativeMkv').onchange = function() {
   localStorage.setItem('liteNativeMkv', this.checked ? 'on' : 'off');
@@ -711,7 +696,7 @@ function nativeDownloadSources(m, video, done) {
         seen[st.url] = true;
         sources.push({url:st.url, info:info, provider:a.name || 'Streaming source',
           score:nativeSourceRank(st,info,a.name || 'Streaming source',index),
-          saverEligible:nativeBatterySource(st,info),size:nativeDownloadSize(st),segments:liteRawPlaybackSegments(st,null,null)});
+          size:nativeDownloadSize(st),segments:liteRawPlaybackSegments(st,null,null)});
       });
       if (!--remaining) {
         sources.sort(function(a,b) { return b.score-a.score; });
@@ -748,7 +733,6 @@ function nativeDownloadTitle(m, meta, getEpisodes, trigger, episode) {
     var payload = nativeDownloadMetadata(m,meta,video);
     payload.url = source.url;
     payload.format = source.info.format;
-    payload.saverEligible=!!source.saverEligible;
     payload.title = payload.name + (episode.label ? ' · ' + episode.label : '');
     payload.item = m.id;
     payload.video = episode.id;
@@ -884,7 +868,7 @@ function nativeDownloadAction(actions, m, meta, getEpisodes) {
        ' · Controlled '+benchmark+(stat.eligibleSessions==null?' · Legacy aggregation':' · '+stat.eligibleSessions+' eligible'));
      var categories=stat.categories||{};
      if(version===report.version || stat.categories){
-       ['AVPlayer','VLC','Direct AVPlayer','Direct VLC','Direct MP4','Direct MKV','Remuxed playback','Battery Saver ON','Battery Saver OFF','1080p','720p'].forEach(function(label){
+       ['AVPlayer','VLC','Direct AVPlayer','Direct VLC','Direct MP4','Direct MKV','Battery Saver ON','Battery Saver OFF','1080p','720p'].forEach(function(label){
          var sample=categories[label]||{},rate=estimate(sample);
          line(versions,label,(sample.eligibleSessions||0)+' eligible · '+Math.round((sample.seconds||0)/60)+
            ' min · '+(rate===null?'Collecting data':rate.toFixed(1)+'%/hr · '+(100/rate).toFixed(1)+' h estimated · '+confidence(sample)));
@@ -924,7 +908,7 @@ function nativeDownloadAction(actions, m, meta, getEpisodes) {
      line(d,'Container',s.engine.format||'Unknown');
      line(d,'Playback interface',s.engine.interface||'Unavailable');
      [['Playback path','path'],['Engine selection','routeReason'],['Engine fallback','fallbackReason'],
-       ['Decoder status','decoderStatus'],['Remux overhead','remuxOverhead']].forEach(function(field){
+       ['Decoder status','decoderStatus']].forEach(function(field){
          line(d,field[0],s.engine[field[1]]||'Unavailable');
        });
      if(s.engine.startupSeconds!=null)line(d,'Playback startup',num(s.engine.startupSeconds)+' s');
@@ -1292,7 +1276,6 @@ window.liteNativeInterfaceAction = function(token, action, value, confirmedTime,
      seekSequence===(rec.native.seekSequence||0))rec.native.time=confirmedTime;
   if(action==='batterySaver'){
     nativeSetBatterySaver(!nativeSaverEnabled);
-    if(rec.offlineItem)rec.nextDownloaded=nativeNextDownloaded(rec.offlineItem);
     nativeUIKitConfigure();
   }else if(action==='close'){
     nativeUIKitStopMenu();
@@ -1316,7 +1299,7 @@ window.liteNativeInterfaceAction = function(token, action, value, confirmedTime,
     liteUpdateSkip();
     if(!el('liteSkipSegment').hidden)el('liteSkipSegment').click();
   }else if(action==='next'){
-    if(rec.offline&&rec.nextDownloaded&&(!nativeSaverEnabled||rec.nextDownloaded.saverEligible)){rec.skipToNext=true;rec.finishOffline()}
+    if(rec.offline&&rec.nextDownloaded){rec.skipToNext=true;rec.finishOffline()}
     else el('nextEpisode').click();
   }else if(action==='previous'){
     el('litePrevious').click();
