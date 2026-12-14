@@ -764,13 +764,21 @@ function nativeDownloadAction(actions, m, meta, getEpisodes) {
    function num(v) { return typeof v==='number' && isFinite(v) && v>=0 ? v.toFixed(1) : 'Unavailable'; }
    var c=report.current||{};
    var totals=report.totals||{}, current=totals[report.version]||{};
-   var seconds=current.seconds||0,drain=current.drain||0,controlled=current.benchmarkSeconds||0;
+   var seconds=current.seconds||0,drain=current.drain||0;
+   function estimate(stat){
+     return stat.seconds>=600&&stat.drain>0?stat.drain*3600/stat.seconds:null;
+   }
+   function confidence(stat){
+     if(estimate(stat)===null)return 'Insufficient measured drain';
+     if(stat.seconds<3600||stat.drain<5)return 'Preliminary';
+     return 'More data available · brightness and sources still affect comparison';
+   }
    function sampleSeconds(s){
      if(typeof s.observedSeconds==='number')return s.observedSeconds;
      return !s.interrupted&&s.start.charging===1&&s.end.charging===1&&
        s.end.battery>=0&&s.start.battery>=s.end.battery?s.seconds:0;
    }
-   var rate=seconds>=600 && drain>0?drain*3600/seconds:null;
+   var rate=estimate(current);
    var graph=node('div','',out);
    graph.style.cssText='padding:12px 0;margin-bottom:12px;border-bottom:1px solid #444';
    node('h3','Battery consumption per hour',graph);
@@ -785,12 +793,22 @@ function nativeDownloadAction(actions, m, meta, getEpisodes) {
      if(rate>0)node('p','Estimated full battery playback: '+(100/rate).toFixed(1)+' hours',graph);
    }
    node('p',Math.round(seconds/60)+' combined unplugged playback minutes. Preliminary result after 10 minutes and measurable drain.',graph);
+   node('p',confidence(current),graph);
    var versions=node('details','',out);
    node('summary','Lifetime statistics by app version',versions);
    Object.keys(totals).sort().reverse().forEach(function(version){
      var stat=totals[version], everyday=stat.seconds>=600&&stat.drain>0?(stat.drain*3600/stat.seconds).toFixed(1)+'%/hr':'Collecting data';
      var benchmark=stat.benchmarkSeconds>=600&&stat.benchmarkDrain>0?(stat.benchmarkDrain*3600/stat.benchmarkSeconds).toFixed(1)+'%/hr':'Unavailable';
-     line(versions,version,stat.sessions+' sessions · '+Math.round(stat.seconds/60)+' min · Everyday '+everyday+' · Controlled '+benchmark);
+     line(versions,version,stat.sessions+' sessions · '+Math.round((stat.seconds||0)/60)+' min · Everyday '+everyday+
+       ' · Controlled '+benchmark+(stat.eligibleSessions==null?' · Legacy aggregation':' · '+stat.eligibleSessions+' eligible'));
+     var categories=stat.categories||{};
+     if(version===report.version || stat.categories){
+       ['AVPlayer','VLC','Direct MP4','Direct MKV','Remuxed playback','1080p','720p'].forEach(function(label){
+         var sample=categories[label]||{},rate=estimate(sample);
+         line(versions,label,(sample.eligibleSessions||0)+' eligible · '+Math.round((sample.seconds||0)/60)+
+           ' min · '+(rate===null?'Collecting data':rate.toFixed(1)+'%/hr · '+(100/rate).toFixed(1)+' h estimated'));
+       });
+     }
      Object.keys(stat.engines||{}).forEach(function(engine){
        var sample=stat.engines[engine],rate=sample.seconds>=600&&sample.drain>0?(sample.drain*3600/sample.seconds).toFixed(1)+'%/hr':'Collecting data';
        line(versions,engine,sample.sessions+' sessions · '+Math.round(sample.seconds/60)+' min · '+rate);
@@ -808,6 +826,10 @@ function nativeDownloadAction(actions, m, meta, getEpisodes) {
      node('summary',new Date(s.date*1000).toLocaleString()+' · '+(s.engine.engine||'Unknown')+' · '+(sampleSeconds(s)>0?num((typeof s.observedDrain==='number'?s.observedDrain:(s.start.battery-s.end.battery)*100)*3600/sampleSeconds(s))+'%/hr'+(s.valid?'':' (everyday estimate)'):'Not comparable'),d);
      line(d,'Session elapsed',num(s.seconds/60)+' min');
      line(d,'Measured unplugged playback',num(sampleSeconds(s)/60)+' min');
+     if(s.batteryLevelChanges!=null) line(d,'Battery level notifications',s.batteryLevelChanges);
+     if(s.secondsSinceBatteryChange>=0) line(d,'Time since last battery notification',num(s.secondsSinceBatteryChange/60)+' min');
+     if(s.eligible==null&&sampleSeconds(s)>=1800&&typeof s.observedDrain==='number'&&s.observedDrain<=0)
+       node('p','Legacy review flag · Unchanged reading for at least 30 minutes. Historical totals are retained.',d);
      line(d,'Battery',pct(s.start.battery)+' → '+pct(s.end.battery));
      line(d,'Engine',s.engine.engine||'Unknown');
      line(d,'Container',s.engine.format||'Unknown');
@@ -823,21 +845,27 @@ function nativeDownloadAction(actions, m, meta, getEpisodes) {
      line(d,'Bridge messages',s.bridgeToWeb==null?'Unavailable':s.bridgeToWeb+' to WebKit · '+s.bridgeFromWeb+' from WebKit');
      line(d,'Playback progress messages',s.engine.progressMessages==null?'Unavailable':s.engine.progressMessages);
      line(d,'Hardware decoding',s.engine.hardware||'Unverified');
+     line(d,'Decoder evidence',s.engine.decoderEvidence||'Unavailable');
+     if(s.engine.bufferEvents!=null)line(d,'Observed buffering',s.engine.bufferEvents+' events · '+num(s.engine.bufferSeconds)+' sec');
+     if(s.seconds>0&&s.bridgeToWeb!=null)
+       line(d,'Bridge traffic per minute',num(s.bridgeToWeb*60/s.seconds)+' to WebKit · '+num(s.bridgeFromWeb*60/s.seconds)+' from WebKit');
      line(d,'Resolution',s.engine.resolution||'Unavailable');
      line(d,'Video codec',s.engine.codec||'Unavailable');
      line(d,'Dropped frames',s.engine.droppedFrames==null?'Unavailable':s.engine.droppedFrames);
      if(s.engine.droppedBeforeReady!=null)line(d,'Dropped frames before playback ready',s.engine.droppedBeforeReady);
      if(s.engine.droppedPercent!=null)line(d,'Dropped picture share',num(s.engine.droppedPercent)+'%');
      line(d,'Displayed pictures',s.engine.displayedPictures==null?'Unavailable':s.engine.displayedPictures);
-     line(d,'Native CPU time',num(s.end.cpuSeconds-s.start.cpuSeconds)+' sec (excludes WebKit subprocess)');
+     var cpu=s.end.cpuSeconds-s.start.cpuSeconds;
+     line(d,'Native CPU time',num(cpu)+' sec (native process only)');
+     if(s.seconds>0)line(d,'Native CPU utilisation',num(cpu*100/s.seconds)+'% of one core');
      line(d,'Native resident memory',num(s.start.memoryMB)+' → '+num(s.end.memoryMB)+' MB');
      line(d,'Brightness',pct(s.start.brightness)+' → '+pct(s.end.brightness));
      line(d,'Thermal state (start/end)',s.start.thermal+' / '+s.end.thermal);
      line(d,'End reason',s.result);
-     if(!s.valid) node('p',(sampleSeconds(s)>0?'Everyday only: ':'Excluded: ')+
+     if(!s.valid) node('p',(s.eligible===false||sampleSeconds(s)<=0?'Excluded: ':'Everyday only: ')+
        (s.reasons&&s.reasons.length?s.reasons.join(', '):s.interrupted?'Legacy interruption with unknown power state':'Legacy sample ineligible'),d);
    });
-   el('batteryStatus').textContent='Battery readings are device-wide and coarse. Use unplugged sessions of 60–90 minutes for comparison.';
+   el('batteryStatus').textContent='Battery readings are device-wide and coarse. Short unchanged readings can contribute to everyday totals. Unchanged readings of 30 minutes or more stay in history for review. Multiple short episodes can contribute together.';
  };
  el('batteryRefresh').onclick=function(){nativeSend('batteryReport')};
  el('batteryEnabled').onchange=function(){nativeSend('batteryEnabled',{enabled:this.checked})};
