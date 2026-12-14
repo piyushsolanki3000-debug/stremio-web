@@ -24,6 +24,7 @@
 @property(nonatomic,strong) id fsFinished;
 @property(nonatomic,strong) id fsSeekObserver;
 @property BOOL fsResumeConfirmed;
+@property NSUInteger fsSampleSequence;
 @property(nonatomic,copy) NSString *playbackFailure;
 @property(nonatomic,strong) UIView *surface;
 @property BOOL resumeRequested;
@@ -448,6 +449,46 @@
 }
 
 - (void)sampleAudio:(SLAudioSampleResult)result {
+    if (self.ready && self.fs && !self.paused) {
+        [self cancelAudioSample];
+        NSUInteger sequence = self.fsSampleSequence;
+        double start = self.savedTime;
+        NSMutableData *sampleBins = [NSMutableData dataWithLength:200 * sizeof(double)];
+        double *bins = sampleBins.mutableBytes;
+        __block unsigned count = 0, frames = 0;
+        __block double energy = 0;
+        __weak SLPlayer *weakSelf = self;
+        self.fs.audioSamplesCallback = ^(int16_t *samples, int bytes, int sampleRate, int channels) {
+            if (!samples || bytes <= 0 || sampleRate < 1000 || channels < 1 || count >= 200) return;
+            unsigned binSize = (unsigned)sampleRate / 10;
+            unsigned available = (unsigned)bytes / (sizeof(int16_t) * (unsigned)channels);
+            for (unsigned frame = 0; frame < available && count < 200; ++frame) {
+                double value = samples[frame * (unsigned)channels + (channels >= 3 ? 2 : 0)] / 32768.0;
+                energy += value * value;
+                if (++frames == binSize) {
+                    bins[count++] = sqrt(energy / binSize);
+                    energy = 0;
+                    frames = 0;
+                }
+            }
+            if (count == 200) dispatch_async(dispatch_get_main_queue(), ^{
+                SLPlayer *player = weakSelf;
+                if (!player || player.fsSampleSequence != sequence || player.closed) return;
+                [player cancelAudioSample];
+                NSMutableArray *levels = [NSMutableArray arrayWithCapacity:200];
+                const double *values = sampleBins.bytes;
+                for (unsigned i = 0; i < 200; ++i) [levels addObject:@(values[i])];
+                result(start, levels);
+            });
+        };
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 32 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+            SLPlayer *player = weakSelf;
+            if (!player || player.fsSampleSequence != sequence || player.closed) return;
+            [player cancelAudioSample];
+            result(0, @[]);
+        });
+        return;
+    }
     if (!self.ready || !self.apple.currentItem || self.paused) {
         result(0,@[]);
         return;
@@ -457,6 +498,8 @@
 }
 
 - (void)cancelAudioSample {
+    self.fsSampleSequence++;
+    if (self.fs.audioSamplesCallback) self.fs.audioSamplesCallback = nil;
     [self.audioSampler cancel];
 }
 

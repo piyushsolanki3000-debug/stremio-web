@@ -42,6 +42,26 @@ replace(decoder, "                            int vdec_type = (frame->format", "
                             }
 #endif
                             int vdec_type = (frame->format""")
+# The ordinary audio output already copies into AudioUnit's buffer. Observe that
+# buffer only during optional subtitle sync, without copying to a second ring.
+source = decoder.read_text()
+start = source.index("    //以下计算以 2 bytes", source.index("/* copy samples for viewing"))
+end = source.index("\n}", start)
+source = source[:start] + """    if (ffp->audio_samples_callback)
+        ffp->audio_samples_callback(ffp->inject_opaque, (int16_t *)samples, samples_size,
+                                    is->audio_tgt.freq, is->audio_tgt.ch_layout.nb_channels);""" + source[end:]
+decoder.write_text(source)
+
+wrapper = Path("ijkmedia/wrapper/apple/FSPlayer.m")
+replace(wrapper, "    _audioSamplesCallback = audioSamplesCallback;",
+        "    @synchronized (self) { _audioSamplesCallback = [audioSamplesCallback copy]; }")
+replace(wrapper, """    if (mpc.audioSamplesCallback) {
+        mpc.audioSamplesCallback(samples, sampleSize, sampleRate, channels);""",
+        """    void (^callback)(int16_t *, int, int, int);
+    @synchronized (mpc) { callback = mpc.audioSamplesCallback; }
+    if (callback) {
+        callback(samples, sampleSize, sampleRate, channels);""")
+
 shader = Path("ijkmedia/ijksdl/metal/FSMetalShaders.metal")
 source = shader.read_text()
 start = source.index("// MARK: - Argument Buffer Fragment Shaders")
