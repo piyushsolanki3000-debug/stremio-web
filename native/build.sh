@@ -3,7 +3,9 @@ set -euxo pipefail
 
 VERSION=$(plutil -extract CFBundleShortVersionString raw native/Info.plist)
 [[ "$VERSION" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]]
-IPA="StremioLab-$VERSION-FSPlayer.ipa"
+BUILD=$(plutil -extract CFBundleVersion raw native/Info.plist)
+test "$BUILD" = 2
+IPA="StremioLab-$VERSION-Build$BUILD-FSPlayer.ipa"
 APP=Payload/StremioLab.app
 FS="${FSPLAYER_FRAMEWORK:?Set FSPLAYER_FRAMEWORK}"
 mkdir -p "$APP"
@@ -18,7 +20,7 @@ sips -z 167 167 native/AppIcon.png --out "$APP/AppIcon83.5@2x.png"
 xcrun --sdk iphoneos ibtool --minimum-deployment-target 12.0 --target-device ipad \
   --compile "$APP/LaunchScreen.storyboardc" native/LaunchScreen.storyboard
 xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=12.0 \
-  -fobjc-arc -Werror=unguarded-availability -framework UIKit -framework WebKit \
+  -g -fobjc-arc -Werror=unguarded-availability -framework UIKit -framework WebKit \
   -framework CoreGraphics -framework ImageIO -framework AVFoundation -framework AVKit -framework CoreMedia -framework MediaToolbox -framework MediaPlayer -framework VideoToolbox -framework QuartzCore \
   -F "$(dirname "$FS")" -framework FSPlayer -Wl,-rpath,@executable_path/Frameworks \
   native/main.m native/SLPlayer.m native/SLPlaybackChrome.m native/SLDownloads.m native/SLAudioSampler.m native/MSPlaybackPolicy.c native/SLContainerProbe.c native/SLBatteryPolicy.c -o "$APP/StremioLab"
@@ -34,11 +36,11 @@ xcrun strings "$APP/Frameworks/FSPlayer.framework/FSPlayer" > /tmp/stremio-lab-f
 grep -F -- '--disable-nonfree' /tmp/stremio-lab-framework-strings.txt > /dev/null
 if grep -E -- '(^| )--enable-nonfree( |$)' /tmp/stremio-lab-framework-strings.txt; then exit 1; fi
 test "$(plutil -extract CFBundleIdentifier raw "$APP/Info.plist")" = com.stremiolite.lab
-test "$(plutil -extract CFBundleVersion raw "$APP/Info.plist")" = 1
+test "$(plutil -extract CFBundleVersion raw "$APP/Info.plist")" = "$BUILD"
 test "$(plutil -extract CFBundleDisplayName raw "$APP/Info.plist")" = 'Stremio Lab'
 codesign --force --sign - --timestamp=none "$APP/Frameworks/FSPlayer.framework"
 plutil -lint "$APP/Info.plist"
-test "$(plutil -extract MinimumOSVersion raw "$APP/Info.plist")" = 12.0
+test "$(plutil -extract MinimumOSVersion raw "$APP/Info.plist")" = "$BUILD"2.0
 test "$(plutil -extract CFBundleShortVersionString raw "$APP/Info.plist")" = "$VERSION"
 for binary in "$APP/StremioLab" "$APP/Frameworks/FSPlayer.framework/FSPlayer"; do
   test "$(xcrun lipo -archs "$binary")" = arm64
@@ -55,3 +57,18 @@ unzip -tq "$IPA"
 test -z "$(find "$APP" -iname '*vlc*')"
 shasum -a 256 "$IPA" | tee "$IPA.sha256"
 wc -c "$IPA"
+
+mkdir -p LabDebug
+for binary in "$APP/StremioLab" "$APP/Frameworks/FSPlayer.framework/FSPlayer"; do
+  name=$(basename "$binary")
+  cp "$binary" "LabDebug/$name.unstripped"
+  if [[ "$name" = FSPlayer ]]; then
+    ditto "$FS.dSYM" "LabDebug/$name.dSYM"
+  else
+    xcrun dsymutil "$binary" -o "LabDebug/$name.dSYM"
+  fi
+  uuid=$(xcrun dwarfdump --uuid "$binary" | awk '{print $2}')
+  test -n "$uuid"
+  test "$uuid" = "$(xcrun dwarfdump --uuid "LabDebug/$name.dSYM" | awk '{print $2}')"
+  printf '%s arm64 %s\n' "$name" "$uuid" | tee -a LabDebug/UUIDs.txt
+done

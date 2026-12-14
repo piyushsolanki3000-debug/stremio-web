@@ -6,6 +6,7 @@
 #import <AVKit/AVKit.h>
 #import <VideoToolbox/VideoToolbox.h>
 #import <FSPlayer/FSPlayer.h>
+extern void FSLabStartupStage(NSString *stage, NSString *detail);
 #include <errno.h>
 #import <math.h>
 
@@ -22,6 +23,9 @@
 @property(nonatomic,strong) AVPlayerLayer *appleLayer;
 @property(nonatomic,strong) FSPlayer *fs;
 @property(nonatomic,strong) id fsFinished;
+@property(nonatomic,strong) id fsRendererFailure;
+@property(nonatomic,strong) id fsFirstFrameObserver;
+@property BOOL fsFirstFrameReady;
 @property(nonatomic,strong) id fsSeekObserver;
 @property BOOL fsResumeConfirmed;
 @property NSUInteger fsSampleSequence;
@@ -247,61 +251,87 @@
 
 - (void)startFS {
     self.started = [NSDate date];
-    FSOptions *options = [FSOptions optionsByDefault];
-    [options setPlayerOptionIntValue:1 forKey:@"videotoolbox_hwaccel"];
-    [options setPlayerOptionIntValue:0 forKey:@"copy_hw_frame"];
-    [options setPlayerOptionIntValue:-1 forKey:@"max-fps"];
-    [options setPlayerOptionIntValue:1 forKey:@"enable-accurate-seek"];
-    options.automaticallySetupAudioSession = NO;
-    [options setFormatOptionIntValue:1 forKey:@"tls_verify"];
-    NSString *roots = [NSBundle.mainBundle pathForResource:@"media-roots" ofType:@"pem" inDirectory:@"Licenses"];
-    if (roots.length) [options setFormatOptionValue:roots forKey:@"ca_file"];
-    self.fs = [[FSPlayer alloc] initWithContent:self.url.absoluteString options:options];
-    if (!self.fs || !self.fs.view) {
-        self.playbackFailure = @"FSPlayer could not create a Metal renderer";
+    FSLabStartupStage(@"attempt", self.localPlayback ? @"Local MKV" : @"Streaming MKV");
+    if (!VTIsHardwareDecodeSupported(kCMVideoCodecType_H264)) {
+        self.playbackFailure = @"H.264 VideoToolbox hardware decoding is unavailable";
         [self finish:@"failed"];
         return;
     }
-    self.fs.shouldShowHudView = NO;
-    self.fs.scalingMode = FSScalingModeAspectFit;
-    self.fs.shouldAutoplay = YES;
-    self.fs.view.frame = self.surface.bounds;
-    self.fs.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    [self.surface addSubview:self.fs.view];
-    [self.fs enableAccurateSeek:YES];
-    __weak SLPlayer *weakSelf = self;
-    self.fsFinished = [NSNotificationCenter.defaultCenter addObserverForName:FSPlayerDidFinishNotification
-        object:self.fs queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
-        dispatch_async(dispatch_get_main_queue(), ^{
+    @try {
+        FSOptions *options = [FSOptions optionsByDefault];
+        [options setPlayerOptionIntValue:1 forKey:@"videotoolbox_hwaccel"];
+        [options setPlayerOptionIntValue:0 forKey:@"copy_hw_frame"];
+        [options setPlayerOptionIntValue:-1 forKey:@"max-fps"];
+        [options setPlayerOptionIntValue:1 forKey:@"enable-accurate-seek"];
+        options.automaticallySetupAudioSession = NO;
+        [options setFormatOptionIntValue:1 forKey:@"tls_verify"];
+        NSString *roots = [NSBundle.mainBundle pathForResource:@"media-roots" ofType:@"pem" inDirectory:@"Licenses"];
+        if (roots.length) [options setFormatOptionValue:roots forKey:@"ca_file"];
+        self.fs = [[FSPlayer alloc] initWithContent:self.url.absoluteString options:options];
+        if (!self.fs || !self.fs.view) {
+            self.playbackFailure = @"FSPlayer could not create a Metal renderer";
+            [self finish:@"failed"];
+            return;
+        }
+        self.fs.shouldShowHudView = NO;
+        self.fs.scalingMode = FSScalingModeAspectFit;
+        self.fs.shouldAutoplay = YES;
+        self.fs.view.frame = self.surface.bounds;
+        self.fs.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        [self.fs enableAccurateSeek:YES];
+        __weak SLPlayer *weakSelf = self;
+        self.fsRendererFailure = [NSNotificationCenter.defaultCenter addObserverForName:@"FSLabRendererFailure"
+            object:self.fs.view queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                SLPlayer *player = weakSelf;
+                if (!player || player.closed || note.object != player.fs.view) return;
+                player.playbackFailure = note.userInfo[@"reason"] ?: @"Metal rendering failed";
+                [player finish:@"failed"];
+            });
+        }];
+        self.fsFirstFrameObserver = [NSNotificationCenter.defaultCenter addObserverForName:@"FSLabFirstFrameReady"
+            object:self.fs.view queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            SLPlayer *player = weakSelf;
+            if (player && !player.closed) player.fsFirstFrameReady = YES;
+        }];
+        self.fsFinished = [NSNotificationCenter.defaultCenter addObserverForName:FSPlayerDidFinishNotification
+            object:self.fs queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                SLPlayer *player = weakSelf;
+                if (!player || player.closed || player.fs != note.object) return;
+                NSInteger reason = [note.userInfo[FSPlayerDidFinishReasonUserInfoKey] integerValue];
+                if (reason == FSFinishReasonPlaybackEnded && player.ready) [player finish:@"ended"];
+                else if (reason == FSFinishReasonPlaybackError) {
+                    NSString *message = note.userInfo[@"msg"];
+                    int code = [note.userInfo[@"code"] intValue];
+                    player.playbackFailure = code == -ENOTSUP ?
+                        @"FSPlayer requires hardware-decoded H.264 for MKV" :
+                        [NSString stringWithFormat:@"FSPlayer: %@", message ?: @"Playback error"];
+                    [player finish:@"failed"];
+                }
+            });
+        }];
+        self.fsSeekObserver = [NSNotificationCenter.defaultCenter addObserverForName:FSPlayerAccurateSeekCompleteNotification
+            object:self.fs queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             SLPlayer *player = weakSelf;
             if (!player || player.closed || player.fs != note.object) return;
-            NSInteger reason = [note.userInfo[FSPlayerDidFinishReasonUserInfoKey] integerValue];
-            if (reason == FSFinishReasonPlaybackEnded && player.ready) [player finish:@"ended"];
-            else if (reason == FSFinishReasonPlaybackError) {
-                NSString *message = note.userInfo[@"msg"];
-                int code = [note.userInfo[@"code"] intValue];
-                player.playbackFailure = code == -ENOTSUP ?
-                    @"FSPlayer requires hardware-decoded H.264 for MKV" :
-                    [NSString stringWithFormat:@"FSPlayer: %@", message ?: @"Playback error"];
-                [player finish:@"failed"];
+            double position = [note.userInfo[FSPlayerDidAccurateSeekCompleteCurPos] doubleValue] / 1000;
+            if (!player.ready && player.resumeRequested) {
+                if (fabs(position - MSResumePosition(player.offset, player.fs.duration)) <= 2)
+                    player.fsResumeConfirmed = YES;
+            } else if (player.seekPending && fabs(position - player.fsIssuedTarget) <= 2) {
+                if (player.fsIssuedTarget != player.seekTarget) [player issueFSSeek];
+                else [player completeSeek:YES time:position];
             }
-        });
-    }];
-    self.fsSeekObserver = [NSNotificationCenter.defaultCenter addObserverForName:FSPlayerAccurateSeekCompleteNotification
-        object:self.fs queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
-        SLPlayer *player = weakSelf;
-        if (!player || player.closed || player.fs != note.object) return;
-        double position = [note.userInfo[FSPlayerDidAccurateSeekCompleteCurPos] doubleValue] / 1000;
-        if (!player.ready && player.resumeRequested) {
-            if (fabs(position - MSResumePosition(player.offset, player.fs.duration)) <= 2)
-                player.fsResumeConfirmed = YES;
-        } else if (player.seekPending && fabs(position - player.fsIssuedTarget) <= 2) {
-            if (player.fsIssuedTarget != player.seekTarget) [player issueFSSeek];
-            else [player completeSeek:YES time:position];
-        }
-    }];
-    [self.fs prepareToPlay];
-    if (self.offset > 0) self.fs.playbackVolume = 0;
+        }];
+        [self.surface addSubview:self.fs.view];
+        FSLabStartupStage(@"demux-start", @"Preparing FSPlayer");
+        [self.fs prepareToPlay];
+        if (self.offset > 0) self.fs.playbackVolume = 0;
+    } @catch (NSException *exception) {
+        self.playbackFailure = [NSString stringWithFormat:@"FSPlayer startup %@: %@", exception.name, exception.reason];
+        [self finish:@"failed"];
+    }
 }
 
 - (BOOL)fsVideoToolboxOutput {
@@ -577,7 +607,7 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian);
         [self.fs pause];
     if (!isfinite(time) || time < 0) time = 0;
     if (!self.ready) {
-        BOOL output = self.fs ? [self fsVideoToolboxOutput] && self.fs.monitor.firstVideoFrameLatency > 0 && time > 0 :
+        BOOL output = self.fs ? [self fsVideoToolboxOutput] && self.fsFirstFrameReady && time > 0 :
             self.apple.currentItem.status == AVPlayerItemStatusReadyToPlay;
         if (!output || self.seeking) return;
         // Wait for seekability and duration before restoring a saved position.
@@ -756,6 +786,8 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian) {
         double t = self.fs ? self.fs.currentPlaybackTime : CMTimeGetSeconds(self.apple.currentTime);
         if (isfinite(t) && t >= 0) self.savedTime = t;
     }
+    if ([event isEqual:@"failed"] && [self.format isEqual:@"mkv"])
+        FSLabStartupStage(@"playback-failed", self.playbackFailure);
     if (self.collectBatteryDiagnostics && (self.ready || [event isEqual:@"failed"])) self.finalDiagnostics = [self batteryDiagnostics];
     self.closed = YES;
     [self.probe cancel];
@@ -763,6 +795,10 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian) {
     [self.timer invalidate];
     [self removeApple];
     if (self.fs) {
+        if (self.fsRendererFailure) [NSNotificationCenter.defaultCenter removeObserver:self.fsRendererFailure];
+        if (self.fsFirstFrameObserver) [NSNotificationCenter.defaultCenter removeObserver:self.fsFirstFrameObserver];
+        self.fsRendererFailure = nil;
+        self.fsFirstFrameObserver = nil;
         if (self.fsFinished) [NSNotificationCenter.defaultCenter removeObserver:self.fsFinished];
         self.fsFinished = nil;
         if (self.fsSeekObserver) [NSNotificationCenter.defaultCenter removeObserver:self.fsSeekObserver];

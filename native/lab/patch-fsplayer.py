@@ -115,3 +115,138 @@ replace(decoder, """    if (is->show_mode == SHOW_MODE_NONE)
 #endif
     if (is->show_mode == SHOW_MODE_NONE)
         is->show_mode = ret >= 0 ? SHOW_MODE_VIDEO : SHOW_MODE_RDFT;""")
+
+# Build 1 returned from objc_msgSend$preferredDrawableSize at crash offset 0x10c18.
+# Older MTKView implements drawableSize and handles autoResizeDrawable during layout.
+journal = Path(__file__).with_name("FSStartupJournal.inc").read_text()
+replace(metal_view, '#import "FSMetalView.h"', '#import "FSMetalView.h"\n' + journal)
+replace(metal_view, "@interface FSMetalView ()", """@interface FSMetalView ()
+@property(nonatomic) CGSize labLastDrawableSize;
+@property(nonatomic) BOOL labRenderFailed;
+@property(nonatomic) BOOL labFirstFrameSubmitted;""")
+replace(metal_view, """    [super layoutSubviews];
+
+    if (!CGSizeEqualToSize(self.drawableSize, self.preferredDrawableSize)) {
+        [self setNeedsRefreshCurrentPic];
+    }
+#if !TARGET_OS_TV
+    [self updatePictureInPictureLayerFrame];
+#endif""", """    if (self.labRenderFailed) return;
+    @try {
+        [super layoutSubviews];
+        CGSize pixels = self.drawableSize;
+        if (pixels.width > 0 && pixels.height > 0 && !CGSizeEqualToSize(pixels, self.labLastDrawableSize)) {
+            BOOL initial = CGSizeEqualToSize(self.labLastDrawableSize, CGSizeZero);
+            self.labLastDrawableSize = pixels;
+            if (initial) FSLabStartupStage(@"drawable-layout", NSStringFromCGSize(pixels));
+            [self setNeedsRefreshCurrentPic];
+        }
+#if !TARGET_OS_TV
+        if (@available(iOS 15.0, *)) [self updatePictureInPictureLayerFrame];
+#endif
+    } @catch (NSException *exception) {
+        [self labFailRendering:[NSString stringWithFormat:@"Layout %@: %@", exception.name, exception.reason]];
+    }""")
+replace(metal_view, "    self.commandQueue = [self.device newCommandQueue];\n    self.autoResizeDrawable", """    self.commandQueue = [self.device newCommandQueue];
+    if (!self.commandQueue) {
+        FSLabStartupStage(@"renderer-error", @"Metal command queue unavailable");
+        return NO;
+    }
+    FSLabStartupStage(@"renderer-initialized", _pictureTextureCache ?
+        @"Direct binding with Core Video texture cache" : @"Direct binding with CPU texture upload available");
+    self.autoResizeDrawable""")
+replace(metal_view, """- (void)drawRect:(NSRect)dirtyRect
+{""", """- (void)labFailRendering:(NSString *)reason
+{
+    if (self.labRenderFailed) return;
+    self.labRenderFailed = YES;
+    FSLabStartupStage(@"renderer-error", reason);
+    [[NSNotificationCenter defaultCenter] postNotificationName:@"FSLabRendererFailure"
+                                                        object:self userInfo:@{@"reason":reason}];
+}
+
+- (void)drawRect:(NSRect)dirtyRect
+{
+    if (self.labRenderFailed) return;
+    @try {
+        [self labDrawFrame];
+    } @catch (NSException *exception) {
+        [self labFailRendering:[NSString stringWithFormat:@"Draw %@: %@", exception.name, exception.reason]];
+    }
+}
+
+- (void)labDrawFrame
+{""")
+source = metal_view.read_text()
+start = source.index("- (void)labDrawFrame\n{")
+end = source.index("#pragma mark - snapshot", start)
+code = source[start:end]
+code = code.replace("    [self.renderSnapshotLock lock];", "    [self.renderSnapshotLock lock];\n    @try {", 1)
+code = code.replace("        [self.renderSnapshotLock unlock];\n", "")
+code = code.replace("    [self.renderSnapshotLock unlock];\n}", "    } @finally {\n        [self.renderSnapshotLock unlock];\n    }\n}")
+source = source[:start] + code + source[end:]
+metal_view.write_text(source)
+replace(metal_view, """    if (![currentFrame prepareTexturesWithDevice:self.device textureCache:self.pictureTextureCache] ||
+        ![self setupPipelineIfNeed:currentFrame.videoPicture blend:currentFrame.hasAlpha]) {
+        return;
+    }""", """    if (![currentFrame prepareTexturesWithDevice:self.device textureCache:self.pictureTextureCache]) {
+        [self labFailRendering:@"Metal could not create textures for the decoded frame"];
+        return;
+    }
+    if (!self.labFirstFrameSubmitted) FSLabStartupStage(@"textures-created", @"Decoded video frame");
+    if (![self setupPipelineIfNeed:currentFrame.videoPicture blend:currentFrame.hasAlpha]) {
+        [self labFailRendering:@"Metal could not create the video render pipeline"];
+        return;
+    }""")
+replace(metal_view, """    //[renderEncoder popDebugGroup];
+    [renderEncoder endEncoding];
+    [commandBuffer presentDrawable:drawable];""", """    if (!renderEncoder) {
+        [self labFailRendering:@"Metal could not create a frame encoder"];
+        return;
+    }
+    [renderEncoder endEncoding];
+    if (!self.labFirstFrameSubmitted) {
+        self.labFirstFrameSubmitted = YES;
+        FSLabStartupStage(@"first-frame-submitted", @"Metal");
+        [drawable addPresentedHandler:^(id<MTLDrawable> presented) {
+            if (presented.presentedTime > 0)
+                FSLabStartupStage(@"first-frame-displayed", @"Metal drawable presentation callback");
+        }];
+        __weak FSMetalView *weakView = self;
+        [commandBuffer addCompletedHandler:^(id<MTLCommandBuffer> buffer) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                FSMetalView *view = weakView;
+                if (!view.window) return;
+                if (buffer.status == MTLCommandBufferStatusCompleted) {
+                    FSLabStartupStage(@"first-frame-gpu-completed", @"Metal command buffer completed");
+                    [[NSNotificationCenter defaultCenter] postNotificationName:@"FSLabFirstFrameReady" object:view];
+                } else {
+                    [view labFailRendering:buffer.error.localizedDescription ?: @"Metal command buffer failed"];
+                }
+            });
+        }];
+    }
+    [commandBuffer presentDrawable:drawable];""")
+
+renderer = Path("ijkmedia/ijksdl/metal/FSMetalRenderer.m")
+replace(renderer, "    NSParameterAssert(defaultLibrary);", "    if (!defaultLibrary) return NO;")
+replace(renderer, '    NSAssert(vertexFunction, @"can\'t find Vertex Function:vertexShader");', "    if (!vertexFunction) return NO;")
+replace(renderer, '    NSAssert(fragmentFunction, @"can\'t find Fragment Function:%@", fragmentName);', "    if (!fragmentFunction) return NO;")
+replace(renderer, '    NSAssert(pipelineState, @"Failed to create pipeline state: %@", error);', "    if (!pipelineState) return NO;")
+
+replace(wrapper, "@implementation FSPlayer {", """extern void FSLabStartupStage(NSString *, NSString *);
+@implementation FSPlayer {""")
+replace(wrapper, "        case FFP_MSG_OPEN_INPUT: {", """        case FFP_MSG_OPEN_INPUT: {
+            FSLabStartupStage(@"demux-open", @"Input opened");""")
+replace(wrapper, "        case FFP_MSG_COMPONENT_OPEN: {", """        case FFP_MSG_COMPONENT_OPEN: {
+            FSLabStartupStage(@"decoder-initialized", @"Stream components open; VideoToolbox frame pending");""")
+replace(wrapper, "            [self updateMonitor4VideoDecoder:avmsg->arg1];", """            [self updateMonitor4VideoDecoder:avmsg->arg1];
+            FSLabStartupStage(@"decoder-output", _monitor.vdecoder);""")
+
+replace(metal_view, "    CVReturn ret = CVMetalTextureCacheCreate", """#if TARGET_OS_IOS
+    if (![self.device supportsFeatureSet:MTLFeatureSet_iOS_GPUFamily1_v1]) {
+        FSLabStartupStage(@"renderer-error", @"Metal GPU family 1 features unavailable");
+        return NO;
+    }
+#endif
+    CVReturn ret = CVMetalTextureCacheCreate""")

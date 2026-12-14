@@ -229,13 +229,14 @@ static NSURL *HTTPSURL(id value) {
     NSNumber *value=[NSUserDefaults.standardUserDefaults objectForKey:key];
     return [value isKindOfClass:NSNumber.class]?MAX(0,MIN(10,value.doubleValue)):fallback;
 }
+extern NSArray *FSLabStartupJournal(void);
 - (void)batteryReport {
     [self send:@"liteBatteryReport" arguments:@[@{@"schema":@2, @"enabled":@([self batteryEnabled]),
         @"version":[self batteryVersion], @"build":NSBundle.mainBundle.infoDictionary[@"CFBundleVersion"] ?: @"", @"totals":[self batteryTotals],
         @"os":UIDevice.currentDevice.systemVersion, @"device":UIDevice.currentDevice.model,
         @"earlyBufferLimit":@([self bufferTolerance:@"liteEarlyBufferLimit" fallback:2]),
         @"ongoingBufferLimit":@([self bufferTolerance:@"liteOngoingBufferLimit" fallback:1]),
-        @"current":[self batterySample], @"sessions":[NSUserDefaults.standardUserDefaults arrayForKey:@"liteBatterySessions"] ?: @[]}]];
+        @"current":[self batterySample], @"mkvStartup":FSLabStartupJournal(), @"sessions":[NSUserDefaults.standardUserDefaults arrayForKey:@"liteBatterySessions"] ?: @[]}]];
 }
 - (void)batteryEvent:(NSString *)event token:(NSString *)token player:(SLPlayer *)player {
     if (![self batteryEnabled]) return;
