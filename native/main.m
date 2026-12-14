@@ -110,6 +110,8 @@ static NSURL *HTTPSURL(id value) {
         NSMutableArray *labels=[NSMutableArray array];
         NSString *engineName=String(engine[@"engine"]), *path=String(engine[@"path"]), *format=String(engine[@"format"]);
         if ([engineName isEqual:@"AVPlayer"] || [engineName isEqual:@"VLC"]) [labels addObject:engineName];
+        if ([path isEqual:@"Direct AVPlayer"] || [path isEqual:@"Direct VLC"]) [labels addObject:path];
+        if (engine[@"saverAtStart"]) [labels addObject:[engine[@"saverAtStart"] boolValue]?@"Battery Saver ON":@"Battery Saver OFF"];
         if ([path isEqual:@"Remuxed AVPlayer"]) [labels addObject:@"Remuxed playback"];
         else if ([format isEqual:@"mp4"]) [labels addObject:@"Direct MP4"];
         else if ([format isEqual:@"mkv"]) [labels addObject:@"Direct MKV"];
@@ -224,10 +226,16 @@ static NSURL *HTTPSURL(id value) {
     if (paused) [self.batteryReasons addObject:@"Playback paused"];
     [self restartBatterySegment:sample];
 }
+- (double)bufferTolerance:(NSString *)key fallback:(double)fallback {
+    NSNumber *value=[NSUserDefaults.standardUserDefaults objectForKey:key];
+    return [value isKindOfClass:NSNumber.class]?MAX(0,MIN(10,value.doubleValue)):fallback;
+}
 - (void)batteryReport {
     [self send:@"liteBatteryReport" arguments:@[@{@"schema":@2, @"enabled":@([self batteryEnabled]),
         @"version":[self batteryVersion], @"totals":[self batteryTotals],
         @"os":UIDevice.currentDevice.systemVersion, @"device":UIDevice.currentDevice.model,
+        @"earlyBufferLimit":@([self bufferTolerance:@"liteEarlyBufferLimit" fallback:2]),
+        @"ongoingBufferLimit":@([self bufferTolerance:@"liteOngoingBufferLimit" fallback:1]),
         @"current":[self batterySample], @"sessions":[NSUserDefaults.standardUserDefaults arrayForKey:@"liteBatterySessions"] ?: @[]}]];
 }
 - (void)batteryEvent:(NSString *)event token:(NSString *)token player:(SLPlayer *)player {
@@ -253,7 +261,6 @@ static NSURL *HTTPSURL(id value) {
         NSDictionary *sample=[self batterySample];
         [self closeBatterySegment:sample];
         self.batteryBuffering=[event isEqual:@"bufferStart"];
-        if(self.batteryBuffering) [self.batteryReasons addObject:@"Playback buffering"];
         [self restartBatterySegment:sample];
         return;
     }
@@ -274,6 +281,11 @@ static NSURL *HTTPSURL(id value) {
         [self.batteryReasons addObject:@"Brightness varied by more than five percentage points"];
     if (Number(start[@"thermal"])!=0 || Number(end[@"thermal"])!=0)
         [self.batteryReasons addObject:@"Thermal state was above nominal at a sample endpoint"];
+    NSDictionary *engine=[player batteryDiagnostics] ?: @{};
+    double earlyLimit=[self bufferTolerance:@"liteEarlyBufferLimit" fallback:2];
+    double ongoingLimit=[self bufferTolerance:@"liteOngoingBufferLimit" fallback:1];
+    if (!SLBatteryBufferComparable(Number(engine[@"earlyBufferSeconds"]),Number(engine[@"ongoingBufferSeconds"]),earlyLimit,ongoingLimit))
+        [self.batteryReasons addObject:@"Observed buffering exceeded benchmark tolerance"];
     BOOL valid = eligible && self.batteryDrain>0 && self.batteryReasons.count == 0;
     if (eligible && self.batteryDrain<=0) [self.batteryReasons addObject:@"Unchanged coarse battery reading; everyday estimate only"];
     NSMutableDictionary *entry = [@{@"date":@([[NSDate date] timeIntervalSince1970]),
@@ -283,7 +295,8 @@ static NSURL *HTTPSURL(id value) {
         @"batteryLevelChanges":@(self.batteryLevelChanges),
         @"minBrightness":@(self.minimumBatteryBrightness), @"maxBrightness":@(self.maximumBatteryBrightness),
         @"secondsSinceBatteryChange":@(self.latestBatteryChange>0?endTime-self.latestBatteryChange:-1), @"reasons":self.batteryReasons.array,
-        @"version":[self batteryVersion], @"result":event, @"engine":[player batteryDiagnostics] ?: @{},
+        @"version":[self batteryVersion], @"result":event, @"engine":engine,
+        @"earlyBufferLimit":@(earlyLimit), @"ongoingBufferLimit":@(ongoingLimit),
         @"bridgeToWeb":@(self.batteryBridgeToWeb), @"bridgeFromWeb":@(self.batteryBridgeFromWeb)} mutableCopy];
     if (self.batterySeconds > 0) entry[@"percentPerHour"] = @(self.batteryDrain * 3600 / self.batterySeconds);
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
@@ -532,6 +545,12 @@ static NSURL *HTTPSURL(id value) {
     }
     NSString *action = String(body[@"action"]);
     if ([action isEqual:@"batteryReport"]) {
+        [self batteryReport];
+    } else if ([action isEqual:@"batteryBufferLimits"]) {
+        if ([body[@"early"] isKindOfClass:NSNumber.class] && [body[@"ongoing"] isKindOfClass:NSNumber.class]) {
+            [NSUserDefaults.standardUserDefaults setDouble:MAX(0,MIN(10,Number(body[@"early"]))) forKey:@"liteEarlyBufferLimit"];
+            [NSUserDefaults.standardUserDefaults setDouble:MAX(0,MIN(10,Number(body[@"ongoing"]))) forKey:@"liteOngoingBufferLimit"];
+        }
         [self batteryReport];
     } else if ([action isEqual:@"batteryEnabled"]) {
         BOOL enabled = [body[@"enabled"] isEqual:@YES];
