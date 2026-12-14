@@ -4,6 +4,10 @@
 
 int main(void) {
     double drain=0;
+    assert(SLBatteryBufferComparable(.4,0,2,1));
+    assert(SLBatteryBufferComparable(1.5,.4,2,1));
+    assert(!SLBatteryBufferComparable(.4,1.5,2,1));
+    assert(!SLBatteryBufferComparable(2.1,0,2,1));
     assert(SLBatterySegment(.52,.51,300,&drain));
     assert(fabs(drain-1)<1e-9);
     assert(SLBatterySegment(.51,.51,300,&drain) && drain==0);

@@ -4,11 +4,11 @@ const vm = require('node:vm');
 const path = require('node:path');
 
 const script = fs.readFileSync(path.join(__dirname, '../native/lite-native.js'), 'utf8');
-const start = script.indexOf('function nativeSource(st)');
+const start = script.indexOf('function nativeBatterySource(st, info)');
 const end = script.indexOf('function ipadCompatibility(st)', start);
 assert(start >= 0 && end > start);
 const preferences = {};
-const context = {pref: (key, fallback) => preferences[key] ?? fallback};
+const context = {nativeSaverEnabled: false, pref: (key, fallback) => preferences[key] ?? fallback};
 vm.createContext(context);
 vm.runInContext(script.slice(start, end), context);
 const score = (source, provider = 'Example') =>
@@ -24,3 +24,20 @@ assert(score({...mp4, name: '1080p x265'}) < score(mkv));
 preferences.lastGoodProvider = 'Known';
 assert(score(mp4, 'Known') > score(mp4, 'New'));
 console.log('Native source ranking checks passed');
+
+const eligible = source => context.nativeBatterySource(source, context.nativeSource(source));
+assert(eligible(mp4));
+assert(eligible({...mp4, name:'720p avc1'}));
+assert(!eligible(mkv));
+assert(!eligible({...mp4, name:'1080p'}));
+assert(!eligible({...mp4, url:'https://mp4.media.test/file', name:'1080p H264 MP4'}));
+assert(!eligible({...mp4, name:'1080p H.264 10-bit'}));
+assert(!eligible({...mp4, name:'1080p H.264 MKV'}));
+assert(!eligible({...mp4, name:'1080p H.264 HDR10+'}));
+assert(!eligible({...mp4, name:'2160p H.264'}));
+assert(!eligible({...mp4, requiresVLC:true}));
+assert(!eligible({...mp4, requiresTranscoding:true}));
+assert(!eligible({...mp4, videoCodec:'HEVC'}));
+context.nativeSaverEnabled=true;
+assert(score({...mp4,audioCodec:'AAC'}) > score(mp4));
+console.log('Battery Saver source eligibility checks passed');
