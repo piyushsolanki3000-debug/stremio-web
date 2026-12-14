@@ -936,9 +936,11 @@ function nativeDownloadAction(actions, m, meta, getEpisodes) {
         ['Drawable misses','drawableMisses'],['Unchanged refreshes skipped','unchangedRefreshes'],
         ['Audio underruns','audioUnderruns'],['Mean absolute clock drift (ms)','meanAbsClockDriftMs'],
         ['Max video ahead (ms)','videoAheadMaxMs'],['Max audio ahead (ms)','audioAheadMaxMs'],
+        ['Engine buffering events','engineBufferEvents'],['Engine buffering (s)','engineBufferSeconds'],
         ['Presentation interruptions','presentationStalls'],['Longest interruption (s)','longestPresentationGap'],
         ['Automatic retriggers','recoveryAttempts'],['Confirmed recoveries','recoverySuccesses'],
-        ['Unconfirmed recoveries','recoveryUnconfirmed'],['GPU submissions per elapsed second','gpuSubmissionsPerSecond']
+        ['Unconfirmed recoveries','recoveryUnconfirmed'],['GPU submissions per elapsed second','gpuSubmissionsPerSecond'],['Open input (ms)','openInputMs'],
+        ['Stream discovery (ms)','streamDiscoveryMs'],['Prepare (ms)','prepareMs'],['First engine output (ms)','decoderFirstOutputMs']
        ].forEach(function(field) {
          var value=s.engine[field[1]];
          if (value != null && (!/Ahead/.test(field[1]) || s.engine.clockSamples>0))

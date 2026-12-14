@@ -26,6 +26,9 @@ extern void FSLabStartupStage(NSString *stage, NSString *detail);
 @property(nonatomic,strong) AVPlayerLayer *appleLayer;
 @property(nonatomic,strong) FSPlayer *fs;
 @property(nonatomic,strong) id fsFinished;
+@property(nonatomic,strong) id fsBufferObserver;
+@property double fsBufferStarted, fsEngineBufferSeconds;
+@property NSUInteger fsEngineBufferEvents;
 @property(nonatomic,strong) id fsRendererFailure;
 @property(nonatomic,strong) id fsFirstFrameObserver;
 @property double fsLastPresentation, fsLastClock, fsWatchTime, fsLongestGap, fsRecoveryAt;
@@ -307,6 +310,21 @@ extern void FSLabStartupStage(NSString *stage, NSString *detail);
             object:self.fs.view queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             SLPlayer *player = weakSelf;
             if (player && !player.closed) player.fsFirstFrameReady = YES;
+        }];
+        self.fsBufferObserver = [NSNotificationCenter.defaultCenter addObserverForName:FSPlayerLoadStateDidChangeNotification
+            object:self.fs queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            SLPlayer *player = weakSelf;
+            if (!player || player.closed || player.fs.isSeekBuffering) return;
+            double now = NSProcessInfo.processInfo.systemUptime;
+            if ((player.fs.loadState & FSPlayerLoadStateStalled) != 0) {
+                if (!player.fsBufferStarted) {
+                    player.fsBufferStarted = now;
+                    player.fsEngineBufferEvents++;
+                }
+            } else if (player.fsBufferStarted > 0) {
+                player.fsEngineBufferSeconds += now - player.fsBufferStarted;
+                player.fsBufferStarted = 0;
+            }
         }];
         self.fsFinished = [NSNotificationCenter.defaultCenter addObserverForName:FSPlayerDidFinishNotification
             object:self.fs queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
@@ -817,6 +835,9 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian) {
         NSDictionary *metrics = FSLabPipelineCounters();
         [d addEntriesFromDictionary:metrics];
         d[@"hardwareSessionStatus"] = @"Session property unavailable through FSPlayer; FFmpeg requires hardware for H.264";
+        d[@"engineBufferEvents"] = @(self.fsEngineBufferEvents);
+        d[@"engineBufferSeconds"] = @(self.fsEngineBufferSeconds + (self.fsBufferStarted > 0 ?
+            NSProcessInfo.processInfo.systemUptime - self.fsBufferStarted : 0));
         d[@"presentationStalls"] = @(self.fsStallCount);
         d[@"longestPresentationGap"] = @(self.fsLongestGap);
         d[@"recoveryAttempts"] = @(self.fsRecoveryAttempts);
@@ -893,6 +914,8 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian) {
     [self.timer invalidate];
     [self removeApple];
     if (self.fs) {
+        if (self.fsBufferObserver) [NSNotificationCenter.defaultCenter removeObserver:self.fsBufferObserver];
+        self.fsBufferObserver = nil;
         if (self.fsRendererFailure) [NSNotificationCenter.defaultCenter removeObserver:self.fsRendererFailure];
         if (self.fsFirstFrameObserver) [NSNotificationCenter.defaultCenter removeObserver:self.fsFirstFrameObserver];
         self.fsRendererFailure = nil;

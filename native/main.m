@@ -38,7 +38,6 @@ static NSURL *HTTPSURL(id value) {
 @property double batterySeconds;
 @property double batteryDrain;
 @property BOOL batteryPaused;
-@property BOOL batteryBuffering;
 @property NSUInteger batteryLevelChanges;
 @property double latestBatteryChange;
 @property double lastBatterySessionEnd;
@@ -245,7 +244,6 @@ extern NSArray *FSLabStartupJournal(void);
         if ([self.batteryToken isEqual:token] && self.batterySession) return;
         self.batteryToken = token;
         self.batteryPaused = NO;
-        self.batteryBuffering = NO;
         self.batteryLevelChanges = 0;
         self.batteryBackground = UIApplication.sharedApplication.applicationState == UIApplicationStateBackground;
         self.batteryReasons = [NSMutableOrderedSet orderedSet];

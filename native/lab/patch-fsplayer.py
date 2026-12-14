@@ -410,3 +410,15 @@ replace(metal_view, """    self.isEnterBackground = NO;
     self.labDisplayDormant = NO;
     self.labIdleVSyncs = 0;
     _displayLinkWrapper.paused = NO;""")
+
+# During an underrun expose the last valid PCM timestamp to the progress client.
+# Never publish a timestamp belonging to the audio queue's pre-seek serial.
+replace(decoder, """        case AV_SYNC_AUDIO_MASTER:
+            val = _get_clock_apply_delay(&is->audclk, apply);
+            break;""", """        case AV_SYNC_AUDIO_MASTER:
+            if (__atomic_load_n(&is->labAudioStarved, __ATOMIC_RELAXED) &&
+                is->audclk.serial == is->audioq.serial)
+                val = is->audclk.pts + (apply ? get_clock_extral_delay(&is->audclk) : 0);
+            else
+                val = _get_clock_apply_delay(&is->audclk, apply);
+            break;""")
