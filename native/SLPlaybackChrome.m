@@ -425,10 +425,10 @@ static UIImage *SLSeekThumb(void) {
     }
 }
 
-- (void)showPlaybackFailure {
+- (void)showPlaybackFailure:(NSString *)message {
     [self setLoading:YES];
     self.status.hidden = NO;
-    self.status.text = @"Playback failed · Choose another source";
+    self.status.text = message.length ? message : @"Playback failed · Choose another source";
 }
 
 - (double)creditsBoundaryForDuration:(double)duration {

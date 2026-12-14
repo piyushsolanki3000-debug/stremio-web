@@ -848,7 +848,7 @@ function nativeDownloadAction(actions, m, meta, getEpisodes) {
    graph.style.cssText='padding:12px 0;margin-bottom:12px;border-bottom:1px solid #444';
    node('h3','Battery consumption per hour',graph);
    var scale=Math.max(20,rate||0);
-   [['Original Stremio Lite',20],['StremIOS benchmark',12],['Stretch target',10],['Apple rated video playback (up to 10 hours, new battery)',10],['Current v'+report.version,rate]].forEach(function(row,i){
+   [['Original Stremio Lite',20],['StremIOS benchmark',12],['Lab stretch target',8],['Apple rated video playback (up to 10 hours, new battery)',10],['Current v'+report.version,rate]].forEach(function(row,i){
      node('p',row[0]+' · '+(row[1]===null?'Collecting data':row[1].toFixed(1)+'%/hr'),graph);
      var track=node('div','',graph);track.style.cssText='height:14px;background:#303030;border-radius:5px;overflow:hidden';
      var bar=node('div','',track);bar.style.cssText='height:100%;background:'+['#777','#aaa','#ddd','#999','#fff'][i]+';width:'+(row[1]===null?0:row[1]/scale*100)+'%';
@@ -868,7 +868,7 @@ function nativeDownloadAction(actions, m, meta, getEpisodes) {
        ' · Controlled '+benchmark+(stat.eligibleSessions==null?' · Legacy aggregation':' · '+stat.eligibleSessions+' eligible'));
      var categories=stat.categories||{};
      if(version===report.version || stat.categories){
-       ['AVPlayer','VLC','Direct AVPlayer','Direct VLC','Direct MP4','Direct MKV','Battery Saver ON','Battery Saver OFF','1080p','720p'].forEach(function(label){
+       ['AVPlayer','FSPlayer','Direct AVPlayer','Direct FSPlayer','Direct MP4','Direct MKV','Battery Saver ON','Battery Saver OFF','1080p','720p'].forEach(function(label){
          var sample=categories[label]||{},rate=estimate(sample);
          line(versions,label,(sample.eligibleSessions||0)+' eligible · '+Math.round((sample.seconds||0)/60)+
            ' min · '+(rate===null?'Collecting data':rate.toFixed(1)+'%/hr · '+(100/rate).toFixed(1)+' h estimated · '+confidence(sample)));
@@ -908,7 +908,7 @@ function nativeDownloadAction(actions, m, meta, getEpisodes) {
      line(d,'Container',s.engine.format||'Unknown');
      line(d,'Playback interface',s.engine.interface||'Unavailable');
      [['Playback path','path'],['Engine selection','routeReason'],['Engine fallback','fallbackReason'],
-       ['Decoder status','decoderStatus']].forEach(function(field){
+       ['Decoder status','decoderStatus'],['Renderer','renderingBackend'],['Playback failure','playbackFailure']].forEach(function(field){
          line(d,field[0],s.engine[field[1]]||'Unavailable');
        });
      if(s.engine.startupSeconds!=null)line(d,'Playback startup',num(s.engine.startupSeconds)+' s');

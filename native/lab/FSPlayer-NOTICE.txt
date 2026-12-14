@@ -1,0 +1,6 @@
+Stremio Lab uses a modified FSPlayer 1.1.4 framework (LGPL-2.1-or-later).
+Corresponding FSPlayer source: https://github.com/debugly/fsplayer/tree/7b6c9ea31f25dd73f674d9d9703c1de1403e6938
+The included FSPlayer-Lab.patch and this project's native-ios12-lab workflow reproduce the changes and build.
+Pinned dependency source, patches and build scripts:
+https://github.com/debugly/MRFFToolChainBuildShell/tree/bfd48e05603c98e48e8d0d30c8aab0c8bf900ee9
+The framework is dynamically linked. Replace Payload/StremioLab.app/Frameworks/FSPlayer.framework with an ABI-compatible build and re-sign the framework and app using the same device installation method.

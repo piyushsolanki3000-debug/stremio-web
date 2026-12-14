@@ -59,7 +59,8 @@ replace('<div class="settingsCard"><h3>Trakt sync</h3>',
         '<p id="batteryStatus" role="status"></p><div id="batteryResults"></div></div>'
         '<div class="settingsCard"><h3>Trakt sync</h3>')
 version = plistlib.loads((root / 'native/Info.plist').read_bytes())['CFBundleShortVersionString']
-replace('Version 156 · Legacy iPad edition', f'Version {version} · Native iPad edition')
+replace('Version 156 · Legacy iPad edition', f'Stremio Lab {version} · Build 1 · Shared accounts read-only')
+html = html.replace('Stremio Lite', 'Stremio Lab')
 seek_input = '<input id="seek" aria-label="Playback position" type="range" min="0" max="1000" value="0">'
 replace(seek_input, '<div id="nativeSeekTarget">' + seek_input + '</div>')
 replace("liteSeek.addEventListener('touchstart',", "el('nativeSeekTarget').addEventListener('touchstart',")

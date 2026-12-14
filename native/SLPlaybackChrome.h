@@ -8,7 +8,7 @@
 - (void)updateTime:(double)time duration:(double)duration confirmed:(BOOL)confirmed;
 - (void)setPlaying:(BOOL)playing;
 - (void)setLoading:(BOOL)loading;
-- (void)showPlaybackFailure;
+- (void)showPlaybackFailure:(NSString *)message;
 - (BOOL)needsFineClockAtTime:(double)time duration:(double)duration;
 - (double)creditsBoundaryForDuration:(double)duration;
 - (void)setCaptionModel:(NSDictionary *)model;

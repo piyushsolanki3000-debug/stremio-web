@@ -109,8 +109,8 @@ static NSURL *HTTPSURL(id value) {
         NSMutableDictionary *categories=[bucket[@"categories"] mutableCopy] ?: [NSMutableDictionary dictionary];
         NSMutableArray *labels=[NSMutableArray array];
         NSString *engineName=String(engine[@"engine"]), *path=String(engine[@"path"]), *format=String(engine[@"format"]);
-        if ([engineName isEqual:@"AVPlayer"] || [engineName isEqual:@"VLC"]) [labels addObject:engineName];
-        if ([path isEqual:@"Direct AVPlayer"] || [path isEqual:@"Direct VLC"]) [labels addObject:path];
+        if ([engineName isEqual:@"AVPlayer"] || [engineName isEqual:@"FSPlayer"]) [labels addObject:engineName];
+        if ([path isEqual:@"Direct AVPlayer"] || [path isEqual:@"Direct FSPlayer"]) [labels addObject:path];
         if (engine[@"saverAtStart"]) [labels addObject:[engine[@"saverAtStart"] boolValue]?@"Battery Saver ON":@"Battery Saver OFF"];
         if ([format isEqual:@"mp4"]) [labels addObject:@"Direct MP4"];
         else if ([format isEqual:@"mkv"]) [labels addObject:@"Direct MKV"];
@@ -263,6 +263,17 @@ static NSURL *HTTPSURL(id value) {
         [self restartBatterySegment:sample];
         return;
     }
+    if ([event isEqual:@"failed"] && !self.batterySession && player) {
+        NSDictionary *sample = [self batterySample];
+        NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+        NSMutableArray *history = [[defaults arrayForKey:@"liteBatterySessions"] mutableCopy] ?: [NSMutableArray array];
+        [history insertObject:@{@"date":@(NSDate.date.timeIntervalSince1970), @"version":[self batteryVersion],
+            @"start":sample, @"end":sample, @"result":event, @"eligible":@NO, @"valid":@NO,
+            @"reasons":@[@"Playback failed before the first frame"], @"engine":[player batteryDiagnostics]} atIndex:0];
+        while (history.count > 20) [history removeLastObject];
+        [defaults setObject:history forKey:@"liteBatterySessions"];
+        return;
+    }
     if ([event isEqual:@"progress"] || [event hasPrefix:@"seek"] || ![self.batteryToken isEqual:token] || !self.batterySession) return;
     NSDictionary *start = self.batterySession, *end = [self batterySample];
     [self closeBatterySegment:end];
@@ -339,6 +350,13 @@ static NSURL *HTTPSURL(id value) {
          [url.path isEqual:@"/oauth/token"] || [url.path isEqual:@"/scrobble/pause"]);
     if (!identifier.length || (!stremio && !trakt) || body.length > 2000000 ||
         (trakt && ![method isEqual:@"GET"] && ![method isEqual:@"POST"])) return;
+    // Lab writes are local. Keep shared accounts read-only, even if the page calls the bridge directly.
+    NSSet *stremioReads = [NSSet setWithArray:@[@"/api/login", @"/api/getUser", @"/api/datastoreGet", @"/api/addonCollectionGet"]];
+    if ((stremio && ![stremioReads containsObject:url.path]) ||
+        (trakt && ![method isEqual:@"GET"] && ![url.path isEqual:@"/oauth/token"])) {
+        [self send:@"__nativeReply" arguments:@[identifier, @403, @"", @"Shared account writes are disabled in Stremio Lab"]];
+        return;
+    }
     NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
     request.HTTPMethod = stremio ? @"POST" : method;
     request.timeoutInterval = 20;

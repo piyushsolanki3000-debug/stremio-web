@@ -3,13 +3,15 @@ set -euxo pipefail
 
 VERSION=$(plutil -extract CFBundleShortVersionString raw native/Info.plist)
 [[ "$VERSION" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]]
-IPA="StremioLite-V$VERSION.ipa"
-APP=Payload/StremioLite.app
-VLC=.cache/vlckit/arm64/MobileVLCKit.framework
+IPA="StremioLab-$VERSION-FSPlayer.ipa"
+APP=Payload/StremioLab.app
+FS="${FSPLAYER_FRAMEWORK:?Set FSPLAYER_FRAMEWORK}"
 mkdir -p "$APP"
 python3 native/bundle-lite.py "$APP/Lite/index.html"
-cp native/Info.plist native/account-bridge.js native/StremIOS-LICENSE.txt Resources/ThirdPartyNotices.txt "$APP/"
+cp native/Info.plist native/account-bridge.js native/StremIOS-LICENSE.txt "$APP/"
 cp LICENSE.md "$APP/Stremio-Web-LICENSE.md"
+sips -z 72 72 native/AppIcon.png --out "$APP/AppIcon72.png"
+sips -z 144 144 native/AppIcon.png --out "$APP/AppIcon72@2x.png"
 sips -z 76 76 native/AppIcon.png --out "$APP/AppIcon76.png"
 sips -z 152 152 native/AppIcon.png --out "$APP/AppIcon76@2x.png"
 sips -z 167 167 native/AppIcon.png --out "$APP/AppIcon83.5@2x.png"
@@ -18,26 +20,33 @@ xcrun --sdk iphoneos ibtool --minimum-deployment-target 12.0 --target-device ipa
 xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=12.0 \
   -fobjc-arc -Werror=unguarded-availability -framework UIKit -framework WebKit \
   -framework CoreGraphics -framework ImageIO -framework AVFoundation -framework AVKit -framework CoreMedia -framework MediaToolbox -framework MediaPlayer -framework VideoToolbox -framework QuartzCore \
-  -F "$(dirname "$VLC")" -framework MobileVLCKit -Wl,-rpath,@executable_path/Frameworks \
-  native/main.m native/SLPlayer.m native/SLPlaybackChrome.m native/SLDownloads.m native/SLAudioSampler.m native/MSPlaybackPolicy.c native/SLContainerProbe.c native/SLBatteryPolicy.c -o "$APP/StremioLite"
-sh native/embed-vlckit.sh "$VLC" "$APP"
+  -F "$(dirname "$FS")" -framework FSPlayer -Wl,-rpath,@executable_path/Frameworks \
+  native/main.m native/SLPlayer.m native/SLPlaybackChrome.m native/SLDownloads.m native/SLAudioSampler.m native/MSPlaybackPolicy.c native/SLContainerProbe.c native/SLBatteryPolicy.c -o "$APP/StremioLab"
+mkdir -p "$APP/Frameworks" "$APP/Licenses"
+ditto "$FS" "$APP/Frameworks/FSPlayer.framework"
+cp fsplayer-build/COPYING.LGPLv2.1 "$APP/Licenses/FSPlayer-LGPL.txt"
+cp fsplayer-build/NOTICE FSPlayer-Lab.patch "$APP/Licenses/"
+cp native/lab/FSPlayer-NOTICE.txt "$APP/Licenses/"
+test -s "$APP/Frameworks/FSPlayer.framework/default.metallib"
+test "$(plutil -extract CFBundleIdentifier raw "$APP/Info.plist")" = com.stremiolite.lab
+test "$(plutil -extract CFBundleVersion raw "$APP/Info.plist")" = 1
+test "$(plutil -extract CFBundleDisplayName raw "$APP/Info.plist")" = 'Stremio Lab'
+codesign --force --sign - --timestamp=none "$APP/Frameworks/FSPlayer.framework"
 plutil -lint "$APP/Info.plist"
 test "$(plutil -extract MinimumOSVersion raw "$APP/Info.plist")" = 12.0
 test "$(plutil -extract CFBundleShortVersionString raw "$APP/Info.plist")" = "$VERSION"
-for binary in "$APP/StremioLite" "$APP/Frameworks/MobileVLCKit.framework/MobileVLCKit"; do
+for binary in "$APP/StremioLab" "$APP/Frameworks/FSPlayer.framework/FSPlayer"; do
   test "$(xcrun lipo -archs "$binary")" = arm64
   xcrun vtool -show-build "$binary" | tee /tmp/stremio-build-metadata.txt
-  if [[ "$binary" = "$APP/StremioLite" ]]; then
-    awk '($1 == "minos" || $1 == "version") && ($2 == "12.0" || $2 == "12.0.0") { found=1 } END { exit !found }' /tmp/stremio-build-metadata.txt
-  else
-    awk '($1 == "minos" || $1 == "version") && ($2+0 <= 12) { found=1 } END { exit !found }' /tmp/stremio-build-metadata.txt
-  fi
+  awk '$1=="minos" && $2=="12.0" {found=1} END {exit !found}' /tmp/stremio-build-metadata.txt
+  xcrun otool -L "$binary" > /tmp/stremio-lab-linked.txt
+  if grep -Ei 'mobilevlc|libvlc' /tmp/stremio-lab-linked.txt; then exit 1; fi
 done
-xcrun otool -L "$APP/StremioLite" | grep -F '@rpath/MobileVLCKit.framework/MobileVLCKit'
+xcrun otool -L "$APP/StremioLab" | grep -F '@rpath/FSPlayer.framework/FSPlayer'
 codesign --force --sign - --timestamp=none "$APP"
 codesign --verify --deep --strict "$APP"
 zip -qr "$IPA" Payload
 unzip -tq "$IPA"
-if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
-  printf 'ipa=%s\nartifact=StremioLite-V%s-iOS12\n' "$IPA" "$VERSION" >> "$GITHUB_OUTPUT"
-fi
+test -z "$(find "$APP" -iname '*vlc*')"
+shasum -a 256 "$IPA" | tee "$IPA.sha256"
+wc -c "$IPA"

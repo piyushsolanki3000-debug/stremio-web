@@ -1,23 +1,25 @@
-name: Stremio Lab FSPlayer compatibility
+name: Stremio Lab FSPlayer IPA
 on:
   push:
     branches: [native-ios12-lab]
-    paths: ['.github/workflows/native-ios12-lab-fsplayer.yml', 'native/lab/**']
+    paths: ['.github/workflows/native-ios12-lab-fsplayer.yml', 'native/**', 'lite/index.html']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  fsplayer-ios12:
+  ipa:
     runs-on: macos-15-intel
-    timeout-minutes: 30
+    timeout-minutes: 25
     steps:
-      - name: Check out pinned FSPlayer source and toolchain
+      - uses: actions/checkout@v4
+      - name: Check out pinned FSPlayer and toolchain
         uses: actions/checkout@v4
         with:
           repository: debugly/fsplayer
           ref: 7b6c9ea31f25dd73f674d9d9703c1de1403e6938
           submodules: recursive
-      - name: Install build tools
+          path: fsplayer-build
+      - name: Install pinned project generator
         run: |
           archive="$RUNNER_TEMP/xcodegen.zip"
           curl -fsSL --retry 3 https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o "$archive"
@@ -25,29 +27,51 @@ jobs:
           unzip -q "$archive" -d "$RUNNER_TEMP"
           tool=$(find "$RUNNER_TEMP" -type f -name xcodegen -print -quit)
           test -x "$tool"
-          "$tool" --version
           dirname "$tool" >> "$GITHUB_PATH"
-      - name: Install iOS dependencies
-        run: ./FFToolChain/main.sh install -p ios -l 'ass ffmpeg'
-      - name: Build the direct-binding ARM64 renderer for iOS 12
+      - name: Build the hardware-only direct-binding FSPlayer framework
+        working-directory: fsplayer-build
         run: |
-          python3 - <<'PYBUILD'
-          from pathlib import Path
-
-          shader = Path("ijkmedia/ijksdl/metal/FSMetalShaders.metal")
-          source = shader.read_text()
-          start = source.index("// MARK: - Argument Buffer Fragment Shaders")
-          end = source.index("// MARK: - Direct Parameter Binding Fragment Shaders")
-          shader.write_text(source[:start] + source[end:])
-          PYBUILD
+          ./FFToolChain/main.sh install -p ios -l 'ass ffmpeg'
+          python3 ../native/lab/patch-fsplayer.py
+          git diff --binary > ../FSPlayer-Lab.patch
           export MY_PROJECT_DIR="$PWD"
           ./generate-proj.sh
           xcodebuild -project FSPlayer.xcodeproj -target FSPlayer-iOS \
             -configuration Release -sdk iphoneos -arch arm64 \
             IPHONEOS_DEPLOYMENT_TARGET=12.0 CODE_SIGNING_ALLOWED=NO \
             GCC_PREPROCESSOR_DEFINITIONS='USE_ARGUMENT_BUFFERS=0' \
-            BUILD_DIR="$RUNNER_TEMP/fsplayer" build
-          binary="$RUNNER_TEMP/fsplayer/Release-iphoneos/FSPlayer.framework/FSPlayer"
-          test "$(lipo -archs "$binary")" = arm64
-          xcrun vtool -show-build "$binary"
-          otool -L "$binary"
+            BUILD_DIR="$RUNNER_TEMP/fsplayer" build > "$RUNNER_TEMP/fsplayer.log" 2>&1 || {
+            tail -n 130 "$RUNNER_TEMP/fsplayer.log"
+            exit 1
+          }
+      - name: Test source filtering and playback policies
+        run: |
+          node tests/native-source-ranking.cjs
+          cc native/tests/playback-clock.c native/MSPlaybackPolicy.c -lm -o "$RUNNER_TEMP/playback-clock"
+          "$RUNNER_TEMP/playback-clock"
+          cc native/tests/battery-policy.c native/SLBatteryPolicy.c -lm -o "$RUNNER_TEMP/battery-policy"
+          "$RUNNER_TEMP/battery-policy"
+          node --check native/lite-native.js
+      - name: Build and verify independent IPA
+        env:
+          FSPLAYER_FRAMEWORK: ${{ runner.temp }}/fsplayer/Release-iphoneos/FSPlayer.framework
+        run: bash native/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StremioLab-0.5.3-FSPlayer
+          path: |
+            StremioLab-0.5.3-FSPlayer.ipa
+            StremioLab-0.5.3-FSPlayer.ipa.sha256
+            FSPlayer-Lab.patch
+          if-no-files-found: error
+      - uses: actions/download-artifact@v4
+        with:
+          name: StremioLab-0.5.3-FSPlayer
+          path: downloaded
+      - name: Verify uploaded archive and checksum
+        run: |
+          cmp StremioLab-0.5.3-FSPlayer.ipa downloaded/StremioLab-0.5.3-FSPlayer.ipa
+          cd downloaded
+          unzip -tq StremioLab-0.5.3-FSPlayer.ipa
+          shasum -a 256 -c StremioLab-0.5.3-FSPlayer.ipa.sha256
+          cat StremioLab-0.5.3-FSPlayer.ipa.sha256
