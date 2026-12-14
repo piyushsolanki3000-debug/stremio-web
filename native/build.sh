@@ -35,7 +35,7 @@ xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=12.0 \
   -framework AVFoundation -framework AVKit -framework CoreMedia -framework MediaToolbox \
   -framework MediaPlayer -framework VideoToolbox -framework QuartzCore \
   -F "$(dirname "$FS")" -framework FSPlayer -Wl,-rpath,@executable_path/Frameworks \
-  "${objects[@]}" -o "$APP/StremioLab"
+  "${objects[@]}" -lobjc -o "$APP/StremioLab"
 mkdir -p "$APP/Frameworks" "$APP/Licenses"
 ditto "$FS" "$APP/Frameworks/FSPlayer.framework"
 cp fsplayer-build/COPYING.LGPLv2.1 "$APP/Licenses/FSPlayer-LGPL.txt"
