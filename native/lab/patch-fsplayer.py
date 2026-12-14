@@ -94,3 +94,24 @@ replace(metal_view, "        } else {\n            CFRelease(cleanAperture);\n  
 # The content-source instance is created only inside the existing OS availability guard.
 replace(wrapper, "    AVPictureInPictureControllerContentSource *_pipContentSource;",
         "    id _pipContentSource;")
+
+replace(decoder, "    /* open the streams */\n    if (st_index[AVMEDIA_TYPE_AUDIO] >= 0) {",
+        """    /* open the streams */
+#ifdef __APPLE__
+    if (strcmp(ic->iformat->name, "matroska,webm") != 0 ||
+        st_index[AVMEDIA_TYPE_VIDEO] < 0 ||
+        ic->streams[st_index[AVMEDIA_TYPE_VIDEO]]->codecpar->codec_id != AV_CODEC_ID_H264) {
+        last_error = AVERROR(ENOTSUP);
+        goto fail;
+    }
+#endif
+    if (st_index[AVMEDIA_TYPE_AUDIO] >= 0) {""")
+replace(decoder, """    if (is->show_mode == SHOW_MODE_NONE)
+        is->show_mode = ret >= 0 ? SHOW_MODE_VIDEO : SHOW_MODE_RDFT;""", """#ifdef __APPLE__
+    if (ret < 0) {
+        last_error = ret;
+        goto fail;
+    }
+#endif
+    if (is->show_mode == SHOW_MODE_NONE)
+        is->show_mode = ret >= 0 ? SHOW_MODE_VIDEO : SHOW_MODE_RDFT;""")
