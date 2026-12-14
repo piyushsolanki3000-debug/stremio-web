@@ -33,8 +33,10 @@ function nativeBatterySource(st, info){
     suffixes.some(function(value){return /\.(?:mkv|webm|m3u8|mov|avi)$/i.test(value)})||
     /\b(?:mkv|matroska|webm|m3u8)\b/i.test(labels);
   var avc=/\b(?:h[. _-]?264|x264|avc1|avc)\b/i.test(labels);
-  var incompatible=/\b(?:hevc|h[. _-]?265|x265|hvc1|hev1|av1|av01|vp[89]|hdr\w*|dolby[. _-]?vision|dovi|hi10p|(?:10|12)[. _-]?bit|2160p?|4k)\b/i.test(labels);
-  return info.format==='mp4'&&mp4&&!conflicting&&avc&&!incompatible&&!info.unsupported&&
+  var incompatible=/\b(?:hevc|h[. _-]?265|x265|hvc1|hev1|av1|av01|vp[89]|hdr\w*|hlg|pq|dolby[. _-]?vision|dovi|hi10p|main[. _-]?10|yuv\d+p(?:10|12)(?:le|be)|(?:10|12)[. _-]?bit|2160p?|4k)\b/i.test(labels);
+  var audio=[st.audioCodec,hints.audioCodec].filter(Boolean).join(' ');
+  var unsupportedAudio=/\b(?:dts(?:-hd)?|dca|true[. _-]?hd)\b/i.test(audio)&&!/\b(?:aac|mp4a)\b/i.test(audio);
+  return info.format==='mp4'&&mp4&&!conflicting&&avc&&!incompatible&&!unsupportedAudio&&!info.unsupported&&
     (info.height===1080||info.height===720)&&!st.requiresVLC&&!hints.requiresVLC&&
     !st.requiresTranscoding&&!hints.requiresTranscoding&&!st.requiresEmbeddedSubtitles&&!hints.requiresEmbeddedSubtitles;
 }

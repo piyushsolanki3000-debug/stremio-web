@@ -34,6 +34,9 @@ assert(!eligible({...mp4, url:'https://mp4.media.test/file', name:'1080p H264 MP
 assert(!eligible({...mp4, name:'1080p H.264 10-bit'}));
 assert(!eligible({...mp4, name:'1080p H.264 MKV'}));
 assert(!eligible({...mp4, name:'1080p H.264 HDR10+'}));
+assert(!eligible({...mp4, name:'1080p H.264 HLG'}));
+assert(!eligible({...mp4, name:'1080p H.264 yuv420p10le'}));
+assert(!eligible({...mp4, audioCodec:'DTS-HD'}));
 assert(!eligible({...mp4, name:'2160p H.264'}));
 assert(!eligible({...mp4, requiresVLC:true}));
 assert(!eligible({...mp4, requiresTranscoding:true}));
