@@ -342,6 +342,7 @@ static UIImage *SLSeekThumb(void) {
     [self.saverButton setImage:SLPlayerIcon(enabled?@"batteryOn":@"battery",22) forState:UIControlStateNormal];
     self.saverButton.accessibilityValue=enabled?@"On":@"Off";
     if (!announce) return;
+    [self reveal];
     self.saverToast.text=enabled?@"Battery Saver enabled":@"Battery Saver disabled";
     self.saverToast.hidden=NO;
     NSUInteger generation=++self.saverToastGeneration;
