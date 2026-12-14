@@ -67,7 +67,19 @@ jobs:
             StremioLab-0.5.3-FSPlayer.ipa.sha256
             FSPlayer-Lab.patch
           if-no-files-found: error
-      - uses: actions/download-artifact@v4
+      - name: Download the uploaded Lab IPA
+        id: lab-download
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: StremioLab-0.5.3-FSPlayer
+          path: downloaded
+      - name: Wait for the artifact index
+        if: steps.lab-download.outcome == 'failure'
+        run: sleep 10
+      - name: Retry the Lab IPA download
+        if: steps.lab-download.outcome == 'failure'
+        uses: actions/download-artifact@v4
         with:
           name: StremioLab-0.5.3-FSPlayer
           path: downloaded
