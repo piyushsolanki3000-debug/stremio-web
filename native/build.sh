@@ -19,7 +19,7 @@ xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=12.0 \
   -fobjc-arc -Werror=unguarded-availability -framework UIKit -framework WebKit \
   -framework CoreGraphics -framework ImageIO -framework AVFoundation -framework AVKit -framework CoreMedia -framework MediaToolbox -framework MediaPlayer -framework VideoToolbox -framework QuartzCore \
   -F "$(dirname "$VLC")" -framework MobileVLCKit -Wl,-rpath,@executable_path/Frameworks \
-  native/main.m native/SLPlayer.m native/SLPlaybackChrome.m native/SLDownloads.m native/SLAudioSampler.m native/MSPlaybackPolicy.c native/SLContainerProbe.c -o "$APP/StremioLite"
+  native/main.m native/SLPlayer.m native/SLPlaybackChrome.m native/SLDownloads.m native/SLAudioSampler.m native/MSPlaybackPolicy.c native/SLContainerProbe.c native/SLBatteryPolicy.c -o "$APP/StremioLite"
 sh native/embed-vlckit.sh "$VLC" "$APP"
 plutil -lint "$APP/Info.plist"
 test "$(plutil -extract MinimumOSVersion raw "$APP/Info.plist")" = 12.0

@@ -2,6 +2,7 @@
 #import <WebKit/WebKit.h>
 #import "SLDownloads.h"
 #import "SLPlayer.h"
+#import "SLBatteryPolicy.h"
 #import <math.h>
 #import <sys/resource.h>
 #import <mach/mach.h>
@@ -37,6 +38,10 @@ static NSURL *HTTPSURL(id value) {
 @property double batterySeconds;
 @property double batteryDrain;
 @property BOOL batteryPaused;
+@property BOOL batteryBuffering;
+@property NSUInteger batteryLevelChanges;
+@property double latestBatteryChange;
+@property double lastBatterySessionEnd;
 @property BOOL batteryBackground;
 @property NSUInteger batteryBridgeToWeb;
 @property NSUInteger batteryBridgeFromWeb;
@@ -73,10 +78,52 @@ static NSURL *HTTPSURL(id value) {
 - (NSString *)batteryVersion {
     return [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"";
 }
+- (void)addBatteryMetrics:(NSDictionary *)entry toBucket:(NSMutableDictionary *)bucket {
+    SLBatteryTotals metrics = {
+        Number(bucket[@"seconds"]), Number(bucket[@"drain"]),
+        Number(bucket[@"benchmarkSeconds"]), Number(bucket[@"benchmarkDrain"]),
+        (unsigned)Number(bucket[@"eligibleSessions"]), (unsigned)Number(bucket[@"benchmarkSessions"])
+    };
+    if (![entry[@"eligible"] boolValue]) return;
+    NSDictionary *start=entry[@"start"], *end=entry[@"end"];
+    if (!SLBatteryAccumulate(&metrics, Number(start[@"uptime"]), Number(end[@"uptime"]), 0,
+        Number(entry[@"observedSeconds"]), Number(entry[@"observedDrain"]), [entry[@"valid"] boolValue])) return;
+    bucket[@"seconds"]=@(metrics.seconds);
+    bucket[@"drain"]=@(metrics.drain);
+    bucket[@"benchmarkSeconds"]=@(metrics.benchmarkSeconds);
+    bucket[@"benchmarkDrain"]=@(metrics.benchmarkDrain);
+    bucket[@"eligibleSessions"]=@(metrics.eligibleSessions);
+    bucket[@"benchmarkSessions"]=@(metrics.benchmarkSessions);
+}
+
 - (void)addBatteryEntry:(NSDictionary *)entry toTotals:(NSMutableDictionary *)totals {
     NSString *version = String(entry[@"version"]);
     if (!version.length) version = @"Unversioned";
     NSMutableDictionary *bucket = [totals[version] mutableCopy] ?: [NSMutableDictionary dictionary];
+    if (entry[@"eligible"]) {
+        bucket[@"sessions"]=@(Number(bucket[@"sessions"])+1);
+        [self addBatteryMetrics:entry toBucket:bucket];
+        NSDictionary *engine=entry[@"engine"];
+        NSMutableDictionary *categories=[bucket[@"categories"] mutableCopy] ?: [NSMutableDictionary dictionary];
+        NSMutableArray *labels=[NSMutableArray array];
+        NSString *engineName=String(engine[@"engine"]), *path=String(engine[@"path"]), *format=String(engine[@"format"]);
+        if ([engineName isEqual:@"AVPlayer"] || [engineName isEqual:@"VLC"]) [labels addObject:engineName];
+        if ([path isEqual:@"Remuxed AVPlayer"]) [labels addObject:@"Remuxed playback"];
+        else if ([format isEqual:@"mp4"]) [labels addObject:@"Direct MP4"];
+        else if ([format isEqual:@"mkv"]) [labels addObject:@"Direct MKV"];
+        NSUInteger width=[engine[@"pixelWidth"] unsignedIntegerValue], height=[engine[@"pixelHeight"] unsignedIntegerValue];
+        // Cropped widescreen fixtures retain their encoded width.
+        if (width>=1850 || height>=1040) [labels addObject:@"1080p"];
+        else if (width>=1240 || height>=700) [labels addObject:@"720p"];
+        for (NSString *label in labels) {
+            NSMutableDictionary *sample=[categories[label] mutableCopy] ?: [NSMutableDictionary dictionary];
+            [self addBatteryMetrics:entry toBucket:sample];
+            categories[label]=sample;
+        }
+        bucket[@"categories"]=categories;
+        totals[version]=bucket;
+        return;
+    }
     double seconds = Number(entry[@"observedSeconds"]), drain = Number(entry[@"observedDrain"]);
     if (!entry[@"observedSeconds"]) {
         NSDictionary *start = entry[@"start"], *end = entry[@"end"];
@@ -125,20 +172,27 @@ static NSURL *HTTPSURL(id value) {
     if (!start) return;
     double before = Number(start[@"battery"]), after = Number(end[@"battery"]);
     double elapsed = Number(end[@"uptime"]) - Number(start[@"uptime"]);
-    if (before < 0 || after < 0) { [self.batteryReasons addObject:@"Battery level unavailable"]; return; }
-    if (elapsed <= 0) return;
-    if (after > before) { [self.batteryReasons addObject:@"Battery reading increased"]; return; }
+    double drain=0;
+    if (!SLBatterySegment(before,after,elapsed,&drain)) {
+        if (elapsed>0) [self.batteryReasons addObject:after>before?@"Battery reading increased":@"Battery level unavailable"];
+        return;
+    }
     self.batterySeconds += elapsed;
-    self.batteryDrain += (before - after) * 100;
+    self.batteryDrain += drain;
 }
 - (void)restartBatterySegment:(NSDictionary *)sample {
-    if (self.batteryPaused || self.batteryBackground) return;
+    if (self.batteryPaused || self.batteryBackground || self.batteryBuffering) return;
     if ([sample[@"charging"] integerValue] == UIDeviceBatteryStateUnplugged)
         self.batterySegmentStart = sample;
     else
         [self.batteryReasons addObject:@"Device charging or power state unknown"];
 }
 - (void)batteryChanged:(NSNotification *)note {
+    if ([note.name isEqual:UIDeviceBatteryLevelDidChangeNotification]) {
+        self.latestBatteryChange=NSProcessInfo.processInfo.systemUptime;
+        if(self.batterySession) self.batteryLevelChanges++;
+        return;
+    }
     if (!self.batterySession) return;
     NSDictionary *sample = [self batterySample];
     [self closeBatterySegment:sample];
@@ -169,8 +223,11 @@ static NSURL *HTTPSURL(id value) {
 - (void)batteryEvent:(NSString *)event token:(NSString *)token player:(SLPlayer *)player {
     if (![self batteryEnabled]) return;
     if ([event isEqual:@"ready"]) {
+        if ([self.batteryToken isEqual:token] && self.batterySession) return;
         self.batteryToken = token;
         self.batteryPaused = NO;
+        self.batteryBuffering = NO;
+        self.batteryLevelChanges = 0;
         self.batteryBackground = UIApplication.sharedApplication.applicationState == UIApplicationStateBackground;
         self.batteryReasons = [NSMutableOrderedSet orderedSet];
         self.batterySeconds = 0;
@@ -181,16 +238,35 @@ static NSURL *HTTPSURL(id value) {
         [self restartBatterySegment:self.batterySession];
         return;
     }
+    if ([event hasPrefix:@"buffer"] && [self.batteryToken isEqual:token] && self.batterySession) {
+        NSDictionary *sample=[self batterySample];
+        [self closeBatterySegment:sample];
+        self.batteryBuffering=[event isEqual:@"bufferStart"];
+        if(self.batteryBuffering) [self.batteryReasons addObject:@"Playback buffering"];
+        [self restartBatterySegment:sample];
+        return;
+    }
     if ([event isEqual:@"progress"] || [event hasPrefix:@"seek"] || ![self.batteryToken isEqual:token] || !self.batterySession) return;
     NSDictionary *start = self.batterySession, *end = [self batterySample];
     [self closeBatterySegment:end];
     if (self.batterySeconds < 600) [self.batteryReasons addObject:@"Less than 10 unplugged playback minutes"];
     if ([event isEqual:@"failed"]) [self.batteryReasons addObject:@"Playback failed"];
-    BOOL valid = self.batteryReasons.count == 0;
+    if (SLBatterySuspicious(self.batterySeconds,self.batteryDrain))
+        [self.batteryReasons addObject:@"Unchanged battery reading across at least 30 minutes; retained for review"];
+    double startTime=Number(start[@"uptime"]), endTime=Number(end[@"uptime"]);
+    SLBatteryTotals check={0};
+    BOOL eligible=SLBatteryAccumulate(&check,startTime,endTime,self.lastBatterySessionEnd,
+        self.batterySeconds,self.batteryDrain,false);
+    if (startTime<self.lastBatterySessionEnd) [self.batteryReasons addObject:@"Overlapping playback interval"];
+    self.lastBatterySessionEnd=MAX(self.lastBatterySessionEnd,endTime);
+    BOOL valid = eligible && self.batteryDrain>0 && self.batteryReasons.count == 0;
+    if (eligible && self.batteryDrain<=0) [self.batteryReasons addObject:@"Unchanged coarse battery reading; everyday estimate only"];
     NSMutableDictionary *entry = [@{@"date":@([[NSDate date] timeIntervalSince1970]),
         @"seconds":@(MAX(0, Number(end[@"uptime"]) - Number(start[@"uptime"]))),
         @"observedSeconds":@(self.batterySeconds), @"observedDrain":@(self.batteryDrain),
-        @"start":start, @"end":end, @"valid":@(valid), @"reasons":self.batteryReasons.array,
+        @"start":start, @"end":end, @"valid":@(valid), @"eligible":@(eligible),
+        @"batteryLevelChanges":@(self.batteryLevelChanges),
+        @"secondsSinceBatteryChange":@(self.latestBatteryChange>0?endTime-self.latestBatteryChange:-1), @"reasons":self.batteryReasons.array,
         @"version":[self batteryVersion], @"result":event, @"engine":[player batteryDiagnostics] ?: @{},
         @"bridgeToWeb":@(self.batteryBridgeToWeb), @"bridgeFromWeb":@(self.batteryBridgeFromWeb)} mutableCopy];
     if (self.batterySeconds > 0) entry[@"percentPerHour"] = @(self.batteryDrain * 3600 / self.batterySeconds);
@@ -304,6 +380,7 @@ static NSURL *HTTPSURL(id value) {
         report:^(NSString *event, double time, double duration) {
             App *self = weakSelf;
             [self batteryEvent:event token:token player:self.player];
+            if ([event hasPrefix:@"buffer"]) return;
             NSUInteger sequence = self.player.seekSequence;
             if ([self.playerToken isEqual:token] && [event isEqual:@"closed"]) [self dismissPlayback];
             BOOL ended = [event isEqual:@"ended"];
@@ -547,7 +624,7 @@ static NSURL *HTTPSURL(id value) {
 
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {
     UIDevice.currentDevice.batteryMonitoringEnabled = [self batteryEnabled];
-    for (NSString *name in @[UIDeviceBatteryStateDidChangeNotification, UIApplicationDidEnterBackgroundNotification, UIApplicationDidBecomeActiveNotification])
+    for (NSString *name in @[UIDeviceBatteryStateDidChangeNotification, UIDeviceBatteryLevelDidChangeNotification, UIApplicationDidEnterBackgroundNotification, UIApplicationDidBecomeActiveNotification])
         [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(batteryChanged:) name:name object:nil];
     NSBundle *bundle = NSBundle.mainBundle;
     self.shellURL = [bundle URLForResource:@"index" withExtension:@"html" subdirectory:@"Lite"];
