@@ -222,7 +222,7 @@ replace("el('backPlayer').onclick=function(){liteCheckpoint();el('video').pause(
 replace("el('retrySources').onclick=function(){el('backPlayer').click()}", "el('retrySources').onclick=function(){el('liteSources').click()}")
 replace("var ok=!el('compat').checked||rows[i].getAttribute('data-incompatible')!=='yes';",
         "var ok=(el('nativeMkv').checked||rows[i].getAttribute('data-format')!=='mkv')&&"
-        "(!nativeSaverEnabled||rows[i].getAttribute('data-saver')==='yes')&&"
+        "(!nativeSaverEnabled||rows[i].getAttribute('data-saver')==='yes'||(nativeSaverRejected=true,false))&&"
         "(!el('compat').checked||rows[i].getAttribute('data-incompatible')!=='yes');")
 replace('No MP4 720p / 1080p sources identified.', 'No compatible sources up to 1080p.')
 replace("var reason=ipadCompatibility(st),bad=!!reason;",
@@ -270,8 +270,9 @@ replace("autoChoices.sort(function(a,b){return b.score-a.score});",
         "if(nativeSaverEnabled&&!available.length){if(pending>0){autoWaiting=true;return}liteShowSources();if(nativeUIKitOnline)nativeUIKitMirrorMenu('sources');return}"
         "available.sort(function(a,b){return b.score-a.score});")
 replace("var c=autoChoices.shift();autoCount++;", "var c=available[0];autoChoices.splice(autoChoices.indexOf(c),1);autoCount++;")
+replace("liteSourceBatch=null;liteTarget=positionFor(id);", "liteSourceBatch=null;nativeSourceRefresh=null;nativeSourceRetry=null;liteTarget=positionFor(id);")
 replace("liteSourceCancel=function(){autoCancelled=true};", "liteSourceCancel=function(){autoCancelled=true};nativeSourceRefresh=refreshRows;nativeSourceRetry=function(){streams(id,false,true)};")
-replace("function draw(){\n if(!p.contains(mirror))return;", "function draw(){\n if(!p.contains(mirror))return;")
+
 replace("return !row.hidden||row===active", "return (!row.hidden||row===active)&&(!nativeSaverEnabled||row.getAttribute('data-saver')==='yes')")
 replace("if(!mirror.children.length)node('p','Waiting for sources…',mirror);", "if(!mirror.children.length){if(nativeSaverEnabled)nativeSaverNotice(mirror);else node('p','Waiting for sources…',mirror)}")
 replace("if(custom&&!manual&&!autoStarted", "if(custom&&(!nativeSaverEnabled||pending===0)&&!manual&&!autoStarted")

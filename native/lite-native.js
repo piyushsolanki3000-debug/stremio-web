@@ -25,9 +25,13 @@ function nativeMkvEngine(){
 function nativeBatterySource(st, info){
   var hints=st.behaviorHints||{};
   var labels=[st.name,st.title,st.description,hints.filename,st.videoCodec,hints.videoCodec].filter(Boolean).join(' ');
-  var explicit=[st.container,hints.container,hints.filename,(st.url||'').split(/[?#]/)[0]].filter(Boolean).join(' ');
-  var mp4=/\b(?:mp4|m4v)\b/i.test(explicit);
-  var conflicting=/\b(?:mkv|matroska|webm|m3u8|mov|avi)\b/i.test(explicit);
+  var typeHints=[st.container,hints.container].filter(Boolean);
+  var suffixes=[hints.filename, (st.url||'').split(/[?#]/)[0].split('/').pop()].filter(Boolean);
+  var mp4=typeHints.some(function(value){return /^(?:video\/)?(?:mp4|m4v)$/i.test(value)})||
+    suffixes.some(function(value){return /\.(?:mp4|m4v)$/i.test(value)});
+  var conflicting=typeHints.some(function(value){return !/^(?:video\/)?(?:mp4|m4v)$/i.test(value)})||
+    suffixes.some(function(value){return /\.(?:mkv|webm|m3u8|mov|avi)$/i.test(value)})||
+    /\b(?:mkv|matroska|webm|m3u8)\b/i.test(labels);
   var avc=/\b(?:h[. _-]?264|x264|avc1|avc)\b/i.test(labels);
   var incompatible=/\b(?:hevc|h[. _-]?265|x265|hvc1|hev1|av1|av01|vp[89]|hdr\w*|dolby[. _-]?vision|dovi|hi10p|(?:10|12)[. _-]?bit|2160p?|4k)\b/i.test(labels);
   return info.format==='mp4'&&mp4&&!conflicting&&avc&&!incompatible&&!info.unsupported&&
