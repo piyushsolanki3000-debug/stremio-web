@@ -388,7 +388,7 @@ window.liteNativePlayback = function(token, event, time, duration, sequence) {
   function done() {
     if (playingRecord !== rec) return;
     if (rec.offline) {
-      if (event === 'ended' && rec.nextDownloaded && (rec.skipToNext || el('autoNext').checked))
+      if (event === 'ended' && rec.nextDownloaded && (!nativeSaverEnabled||rec.nextDownloaded.saverEligible) && (rec.skipToNext || el('autoNext').checked))
         playNativeDownload(rec.nextDownloaded);
       else {nativeSend('dismissPlayback',{token:token});show('nativeDownloads');nativeSend('list');}
       return;
@@ -705,7 +705,7 @@ function nativeDownloadSources(m, video, done) {
         seen[st.url] = true;
         sources.push({url:st.url, info:info, provider:a.name || 'Streaming source',
           score:nativeSourceRank(st,info,a.name || 'Streaming source',index),
-          size:nativeDownloadSize(st),segments:liteRawPlaybackSegments(st,null,null)});
+          saverEligible:nativeBatterySource(st,info),size:nativeDownloadSize(st),segments:liteRawPlaybackSegments(st,null,null)});
       });
       if (!--remaining) {
         sources.sort(function(a,b) { return b.score-a.score; });
@@ -742,6 +742,7 @@ function nativeDownloadTitle(m, meta, getEpisodes, trigger, episode) {
     var payload = nativeDownloadMetadata(m,meta,video);
     payload.url = source.url;
     payload.format = source.info.format;
+    payload.saverEligible=!!source.saverEligible;
     payload.title = payload.name + (episode.label ? ' · ' + episode.label : '');
     payload.item = m.id;
     payload.video = episode.id;
@@ -830,6 +831,8 @@ function nativeDownloadAction(actions, m, meta, getEpisodes) {
  window.liteBatteryReport = function(report) {
    batteryReportData = report;
    el('batteryEnabled').checked = !!report.enabled;
+   if(report.earlyBufferLimit!=null)el('batteryEarlyLimit').value=report.earlyBufferLimit;
+   if(report.ongoingBufferLimit!=null)el('batteryOngoingLimit').value=report.ongoingBufferLimit;
    var out = el('batteryResults'); out.textContent = '';
    function line(parent, label, value) { node('p',label + ': ' + value,parent); }
    function pct(v) { return typeof v==='number' && v>=0 ? Math.round(v*100)+'%' : 'Unavailable'; }
@@ -875,10 +878,10 @@ function nativeDownloadAction(actions, m, meta, getEpisodes) {
        ' · Controlled '+benchmark+(stat.eligibleSessions==null?' · Legacy aggregation':' · '+stat.eligibleSessions+' eligible'));
      var categories=stat.categories||{};
      if(version===report.version || stat.categories){
-       ['AVPlayer','VLC','Direct MP4','Direct MKV','Remuxed playback','1080p','720p'].forEach(function(label){
+       ['AVPlayer','VLC','Direct AVPlayer','Direct VLC','Direct MP4','Direct MKV','Remuxed playback','Battery Saver ON','Battery Saver OFF','1080p','720p'].forEach(function(label){
          var sample=categories[label]||{},rate=estimate(sample);
          line(versions,label,(sample.eligibleSessions||0)+' eligible · '+Math.round((sample.seconds||0)/60)+
-           ' min · '+(rate===null?'Collecting data':rate.toFixed(1)+'%/hr · '+(100/rate).toFixed(1)+' h estimated'));
+           ' min · '+(rate===null?'Collecting data':rate.toFixed(1)+'%/hr · '+(100/rate).toFixed(1)+' h estimated · '+confidence(sample)));
        });
      }
      Object.keys(stat.engines||{}).forEach(function(engine){
@@ -904,6 +907,14 @@ function nativeDownloadAction(actions, m, meta, getEpisodes) {
        node('p','Legacy review flag · Unchanged reading for at least 30 minutes. Historical totals are retained.',d);
      line(d,'Battery',pct(s.start.battery)+' → '+pct(s.end.battery));
      line(d,'Engine',s.engine.engine||'Unknown');
+     if(s.engine.requestedEngine)line(d,'Requested engine',s.engine.requestedEngine);
+     if(s.engine.saverAtStart!=null){
+       line(d,'Battery Saver at start',s.engine.saverAtStart?'On':'Off');
+       line(d,'Battery Saver changes',s.engine.saverChanges||0);
+       line(d,'Source filter',s.engine.saverEligible?'MP4 H.264 metadata eligible':'No positive Saver eligibility');
+       if(s.engine.saverRejected)line(d,'Incompatible source or fallback rejected','Yes');
+       if(s.engine.saverRelaxed)line(d,'User turned off Battery Saver','Yes');
+     }
      line(d,'Container',s.engine.format||'Unknown');
      line(d,'Playback interface',s.engine.interface||'Unavailable');
      [['Playback path','path'],['Engine selection','routeReason'],['Engine fallback','fallbackReason'],
@@ -919,6 +930,10 @@ function nativeDownloadAction(actions, m, meta, getEpisodes) {
      line(d,'Hardware decoding',s.engine.hardware||'Unverified');
      line(d,'Decoder evidence',s.engine.decoderEvidence||'Unavailable');
      if(s.engine.bufferEvents!=null)line(d,'Observed buffering',s.engine.bufferEvents+' events · '+num(s.engine.bufferSeconds)+' sec');
+     if(s.engine.earlyBufferSeconds!=null)line(d,'Startup and ongoing buffering',num(s.engine.earlyBufferSeconds)+' / '+num(s.engine.ongoingBufferSeconds)+' sec');
+     if(s.engine.nominalFPS>0)line(d,'Nominal frame rate',num(s.engine.nominalFPS)+' fps');
+     if(s.engine.selectedAudioCodec)line(d,'Selected audio codec',s.engine.selectedAudioCodec);
+     if(s.engine.indicatedBitrate>0)line(d,'Indicated bitrate',num(s.engine.indicatedBitrate/1000000)+' Mb/s');
      if(s.seconds>0&&s.bridgeToWeb!=null)
        line(d,'Bridge traffic per minute',num(s.bridgeToWeb*60/s.seconds)+' to WebKit · '+num(s.bridgeFromWeb*60/s.seconds)+' from WebKit');
      line(d,'Resolution',s.engine.resolution||'Unavailable');
@@ -940,6 +955,11 @@ function nativeDownloadAction(actions, m, meta, getEpisodes) {
    });
    el('batteryStatus').textContent='Battery readings are device-wide and coarse. Short unchanged readings can contribute to everyday totals. Unchanged readings of 30 minutes or more stay in history for review. Multiple short episodes can contribute together.';
  };
+ function nativeSaveBufferLimits(){
+   var early=el('batteryEarlyLimit'),ongoing=el('batteryOngoingLimit');
+   if(early.value!==''&&ongoing.value!=='')nativeSend('batteryBufferLimits',{early:Number(early.value),ongoing:Number(ongoing.value)});
+ }
+ el('batteryEarlyLimit').onchange=el('batteryOngoingLimit').onchange=nativeSaveBufferLimits;
  el('batteryRefresh').onclick=function(){nativeSend('batteryReport')};
  el('batteryEnabled').onchange=function(){nativeSend('batteryEnabled',{enabled:this.checked})};
  el('batteryClear').onclick=function(){if(confirm('Clear local battery diagnostic history?'))nativeSend('batteryClear')};
@@ -1290,7 +1310,7 @@ window.liteNativeInterfaceAction = function(token, action, value, confirmedTime,
     liteUpdateSkip();
     if(!el('liteSkipSegment').hidden)el('liteSkipSegment').click();
   }else if(action==='next'){
-    if(rec.offline&&rec.nextDownloaded){rec.skipToNext=true;rec.finishOffline()}
+    if(rec.offline&&rec.nextDownloaded&&(!nativeSaverEnabled||rec.nextDownloaded.saverEligible)){rec.skipToNext=true;rec.finishOffline()}
     else el('nextEpisode').click();
   }else if(action==='previous'){
     el('litePrevious').click();

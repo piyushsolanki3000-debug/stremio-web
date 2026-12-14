@@ -54,6 +54,10 @@
 @property BOOL saverEnabledNow;
 @property double bufferingSince;
 @property double bufferingDuration;
+@property double earlyBufferDuration;
+@property BOOL earlyBuffer;
+@property double readyAt;
+@property double observedAppleFPS;
 @property NSUInteger bufferingEvents;
 @property NSInteger appleDroppedAtReady;
 @property(nonatomic,copy) NSString *observedAppleCodec;
@@ -426,14 +430,18 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian);
     [asset loadValuesAsynchronouslyForKeys:@[@"tracks"] completionHandler:^{
         if ([asset statusOfValueForKey:@"tracks" error:NULL]!=AVKeyValueStatusLoaded) return;
         AVAssetTrack *track=[asset tracksWithMediaType:AVMediaTypeVideo].firstObject;
-        [track loadValuesAsynchronouslyForKeys:@[@"formatDescriptions"] completionHandler:^{
+        [track loadValuesAsynchronouslyForKeys:@[@"formatDescriptions",@"nominalFrameRate"] completionHandler:^{
             if ([track statusOfValueForKey:@"formatDescriptions" error:NULL]!=AVKeyValueStatusLoaded) return;
             id format=track.formatDescriptions.firstObject;
             if(!format)return;
             NSString *codec=SLCodecLabel(CMFormatDescriptionGetMediaSubType((__bridge CMFormatDescriptionRef)format),NO);
             dispatch_async(dispatch_get_main_queue(),^{
                 SLPlayer *player=weakSelf;
-                if (player.apple.currentItem.asset==asset && !player.closed) player.observedAppleCodec=codec;
+                if (player.apple.currentItem.asset==asset && !player.closed) {
+                    player.observedAppleCodec=codec;
+                    if ([track statusOfValueForKey:@"nominalFrameRate" error:NULL]==AVKeyValueStatusLoaded)
+                        player.observedAppleFPS=track.nominalFrameRate;
+                }
             });
         }];
     }];
@@ -442,10 +450,13 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian);
 - (void)trackBuffering:(BOOL)buffering uptime:(double)uptime {
     if (buffering && self.bufferingSince<=0) {
         self.bufferingSince=uptime;
+        self.earlyBuffer=uptime-self.readyAt<10;
         self.bufferingEvents++;
         self.report(@"bufferStart",self.savedTime,self.savedDuration);
     } else if (!buffering && self.bufferingSince>0) {
-        self.bufferingDuration+=MAX(0,uptime-self.bufferingSince);
+        double seconds=MAX(0,uptime-self.bufferingSince);
+        self.bufferingDuration+=seconds;
+        if(self.earlyBuffer) self.earlyBufferDuration+=seconds;
         self.bufferingSince=0;
         self.report(@"bufferEnd",self.savedTime,self.savedDuration);
     }
@@ -453,7 +464,8 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian);
 
 - (void)tick {
     double time = self.vlc ? self.vlc.time.value.doubleValue / 1000 : CMTimeGetSeconds(self.apple.currentTime);
-    double duration = self.vlc ? self.vlc.media.length.value.doubleValue / 1000 : CMTimeGetSeconds(self.apple.currentItem.duration);
+    double duration = self.vlc ?
+        (self.ready && [self.format isEqual:@"mkv"] && self.savedDuration>0 ? self.savedDuration : self.vlc.media.length.value.doubleValue / 1000) : CMTimeGetSeconds(self.apple.currentItem.duration);
     BOOL expired = -self.started.timeIntervalSinceNow > 18;
     VLCMediaPlayerState vlcState = self.vlc.state;
     BOOL failed = self.vlc ? vlcState == VLCMediaPlayerStateError :
@@ -520,7 +532,8 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian);
         }
         if (self.apple && time <= 0) return;
         self.ready = YES;
-        self.startupSeconds=NSProcessInfo.processInfo.systemUptime-self.startupStarted;
+        self.readyAt=NSProcessInfo.processInfo.systemUptime;
+        self.startupSeconds=self.readyAt-self.startupStarted;
         if (self.collectBatteryDiagnostics) {
             if (self.vlc) self.vlcLostAtReady=self.vlc.media.statistics.lostPictures;
             else {
@@ -593,6 +606,8 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian) {
 
 - (NSDictionary *)batteryDiagnostics {
     if (self.finalDiagnostics) return self.finalDiagnostics;
+    double pendingBuffer=self.bufferingSince>0?NSProcessInfo.processInfo.systemUptime-self.bufferingSince:0;
+    double earlyBuffer=self.earlyBufferDuration+(self.earlyBuffer?pendingBuffer:0);
     NSMutableDictionary *d = [@{@"engine": self.vlc ? @"VLC" : (self.apple ? @"AVPlayer" : @"Unavailable"),
         @"hardware": self.vlc ? @"Requested; actual decoder unverified" : @"System managed; actual decoder unverified",
         @"format": self.format ?: @"Unknown", @"interface":@"UIKit", @"webKit":@"Browsing view hidden",
@@ -607,7 +622,9 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian) {
         @"startupSeconds":@(self.startupSeconds), @"decoderStatus":@"Unavailable",
         @"remuxOverhead":@"No remux for this session",
         @"bufferEvents":@(self.bufferingEvents),
-        @"bufferSeconds":@(self.bufferingDuration+(self.bufferingSince>0?NSProcessInfo.processInfo.systemUptime-self.bufferingSince:0)),
+        @"bufferSeconds":@(self.bufferingDuration+pendingBuffer),
+        @"earlyBufferSeconds":@(earlyBuffer),
+        @"ongoingBufferSeconds":@(MAX(0,self.bufferingDuration+pendingBuffer-earlyBuffer)),
         @"decoderEvidence":self.vlc?@"libVLC hardware request; active decoder not exposed":@"AVPlayer active decoder not exposed"} mutableCopy];
     if (self.vlc) {
         VLCMediaStats stats = self.vlc.media.statistics;
@@ -622,10 +639,13 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian) {
             d[@"pixelWidth"]=@(size.width); d[@"pixelHeight"]=@(size.height);
         }
         for (NSDictionary *track in self.vlc.media.tracksInformation) {
-            if (![track[VLCMediaTracksInformationType] isEqual:VLCMediaTracksInformationTypeVideo]) continue;
-            NSNumber *codec = track[VLCMediaTracksInformationCodec];
-            if ([codec isKindOfClass:NSNumber.class]) d[@"codec"] = SLCodecLabel(codec.unsignedIntValue, YES);
-            break;
+            NSNumber *codec=track[VLCMediaTracksInformationCodec];
+            if (![codec isKindOfClass:NSNumber.class]) continue;
+            if (!d[@"codec"] && [track[VLCMediaTracksInformationType] isEqual:VLCMediaTracksInformationTypeVideo])
+                d[@"codec"]=SLCodecLabel(codec.unsignedIntValue,YES);
+            if ([track[VLCMediaTracksInformationType] isEqual:VLCMediaTracksInformationTypeAudio] &&
+                [track[VLCMediaTracksInformationId] intValue]==self.vlc.currentAudioTrackIndex)
+                d[@"selectedAudioCodec"]=SLCodecLabel(codec.unsignedIntValue,YES);
         }
     } else if (self.apple) {
         AVPlayerItemAccessLogEvent *log = self.apple.currentItem.accessLog.events.lastObject;
@@ -639,6 +659,7 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian) {
             d[@"pixelWidth"]=@(size.width); d[@"pixelHeight"]=@(size.height);
         }
         if(self.observedAppleCodec)d[@"codec"]=self.observedAppleCodec;
+        if(self.observedAppleFPS>0)d[@"nominalFPS"]=@(self.observedAppleFPS);
     }
     NSString *codec = [d[@"codec"] lowercaseString];
     if ([codec isEqual:@"h264"] || [codec isEqual:@"avc1"])

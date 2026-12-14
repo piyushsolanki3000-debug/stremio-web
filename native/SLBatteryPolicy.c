@@ -9,6 +9,10 @@ bool SLBatterySegment(double before, double after, double elapsed, double *drain
     return true;
 }
 
+bool SLBatteryBufferComparable(double startup, double ongoing, double startupLimit, double ongoingLimit) {
+    return startup >= 0 && ongoing >= 0 && startup <= startupLimit && ongoing <= ongoingLimit;
+}
+
 bool SLBatterySuspicious(double seconds, double drain) {
     return seconds >= 1800 && drain <= 0;
 }

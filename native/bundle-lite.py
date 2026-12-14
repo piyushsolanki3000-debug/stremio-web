@@ -55,6 +55,8 @@ replace('<div class="settingsCard"><h3>Trakt sync</h3>',
         '<div class="settingsCard"><h3>Battery Efficiency</h3>'
         '<p>Local playback diagnostics. No background polling or uploads.</p>'
         '<label><input type="checkbox" id="batteryEnabled" checked> Record playback sessions</label>'
+        '<label>Benchmark startup buffer allowance (seconds) <input id="batteryEarlyLimit" type="number" min="0" max="10" step="0.5" value="2"></label>'
+        '<label>Benchmark ongoing buffer allowance (seconds) <input id="batteryOngoingLimit" type="number" min="0" max="10" step="0.5" value="1"></label>'
         '<button id="batteryRefresh">Refresh diagnostics</button>'
         '<button id="batteryCopy">Copy diagnostic report</button>'
         '<button id="batteryClear">Clear session history</button>'
