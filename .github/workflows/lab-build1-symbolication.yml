@@ -23,3 +23,6 @@ jobs:
           grep -iF A8CEE260-09B9-3F4A-B7F6-52AF6F22F2AF uuid.txt
           xcrun atos -arch arm64 -o "$binary" -l 0x100c64000 0x100c74c18
           xcrun nm -n "$binary" | awk '$1 >= "0000000000010800" && $1 <= "0000000000011200"'
+          xcrun otool -tvV "$binary" | awk '/^-\[FSMetalView layoutSubviews\]:/{show=1} show{print} show && /^0000000000010c[456]/ {exit}'
+          sdk=$(xcrun --sdk iphoneos --show-sdk-path)
+          grep -B 8 -A 3 preferredDrawableSize "$sdk/System/Library/Frameworks/MetalKit.framework/Headers/MTKView.h"
