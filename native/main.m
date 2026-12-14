@@ -78,7 +78,8 @@ static NSURL *HTTPSURL(id value) {
         [NSUserDefaults.standardUserDefaults boolForKey:@"liteBatteryEnabled"];
 }
 - (NSString *)batteryVersion {
-    return [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"";
+    NSDictionary *info = NSBundle.mainBundle.infoDictionary;
+    return [NSString stringWithFormat:@"%@ Build %@", info[@"CFBundleShortVersionString"], info[@"CFBundleVersion"]];
 }
 - (void)addBatteryMetrics:(NSDictionary *)entry toBucket:(NSMutableDictionary *)bucket {
     SLBatteryTotals metrics = {
@@ -184,7 +185,7 @@ static NSURL *HTTPSURL(id value) {
     self.batteryDrain += drain;
 }
 - (void)restartBatterySegment:(NSDictionary *)sample {
-    if (self.batteryPaused || self.batteryBackground || self.batteryBuffering) return;
+    if (self.batteryPaused || self.batteryBackground) return;
     if ([sample[@"charging"] integerValue] == UIDeviceBatteryStateUnplugged)
         self.batterySegmentStart = sample;
     else
@@ -258,10 +259,7 @@ extern NSArray *FSLabStartupJournal(void);
         return;
     }
     if ([event hasPrefix:@"buffer"] && [self.batteryToken isEqual:token] && self.batterySession) {
-        NSDictionary *sample=[self batterySample];
-        [self closeBatterySegment:sample];
-        self.batteryBuffering=[event isEqual:@"bufferStart"];
-        [self restartBatterySegment:sample];
+        // Foreground stalls still consume power and remain in everyday measurements.
         return;
     }
     if ([event isEqual:@"failed"] && !self.batterySession && player) {

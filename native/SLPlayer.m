@@ -832,6 +832,10 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian) {
             if (elapsed > 0) d[@"gpuSubmissionsPerSecond"] = @([metrics[@"gpuSubmissions"] doubleValue] / elapsed);
         }
         FSMonitor *monitor = self.fs.monitor;
+        if (monitor.openInputLatency > 0) d[@"openInputMs"] = @(monitor.openInputLatency);
+        if (monitor.findStreamInfoLatency > 0) d[@"streamDiscoveryMs"] = @(monitor.findStreamInfoLatency);
+        if (monitor.prepareLatency > 0) d[@"prepareMs"] = @(monitor.prepareLatency);
+        if (monitor.firstVideoFrameLatency > 0) d[@"decoderFirstOutputMs"] = @(monitor.firstVideoFrameLatency);
         d[@"renderingBackend"] = @"Metal direct binding";
         d[@"decoderStatus"] = [self fsVideoToolboxOutput] ? @"VideoToolbox frame output observed" : @"Unavailable";
         d[@"droppedFrames"] = @([self.fs dropFrameCount]);

@@ -287,10 +287,16 @@ replace_audio_callback("""    /* Let's assume the audio driver that is used by S
         !(is->eof && is->auddec.finished == is->audioq.serial);
     if (__atomic_exchange_n(&is->labAudioStarved, starved, __ATOMIC_RELAXED) == 0 && starved)
         FSLabCount(8, 1);
-    if (len_want == len) return;
-
     if (!isnan(is->audio_clock)) {
         double pts = 0.0;""")
+source = decoder.read_text()
+start = source.index("static void sdl_audio_callback(void *opaque, Uint8 *stream, int len)\n{")
+end = source.index("static int audio_open(", start)
+audio = source[start:end]
+silence = audio.index("        if (len_want - len == 0) {")
+pcm = audio.index("        } else {\n            int audio_write_buf_size", silence)
+audio = audio[:silence] + "        if (len_want != len) {\n" + audio[pcm + len("        } else {\n"):]
+decoder.write_text(source[:start] + audio + source[end:])
 replace(decoder, """            /* compute nominal last_duration */
             last_duration = vp_duration""", """            if (!is->step && !is->step_on_seeking && get_master_sync_type(is) == AV_SYNC_AUDIO_MASTER &&
                 __atomic_load_n(&is->labAudioStarved, __ATOMIC_RELAXED)) {
@@ -339,3 +345,68 @@ replace(wrapper, "        case FFP_MSG_FIND_STREAM_INFO: {",
         '        case FFP_MSG_FIND_STREAM_INFO: {\n            FSLabStartupStage(@"stream-discovery", @"Stream information ready");')
 replace(wrapper, "        case FFP_MSG_AUDIO_RENDERING_START: {",
         '        case FFP_MSG_AUDIO_RENDERING_START: {\n            FSLabStartupStage(@"audio-output", @"First audio output callback");')
+
+# Keep display-link vsync during motion. Park it only after consecutive callbacks
+# without a new picture. A newly published picture or changed overlay wakes it.
+replace(metal_view, "@property(nonatomic) BOOL labFirstFrameSubmitted;", """@property(nonatomic) BOOL labFirstFrameSubmitted;
+@property(atomic) BOOL labDisplayDormant;
+@property(nonatomic) NSUInteger labIdleVSyncs;""")
+replace(metal_view, "- (BOOL)refreshAttach:(SDL_TextureOverlay *)overlay", """- (void)labWakeDisplayLink
+{
+#if TARGET_OS_IOS
+    if (!self.labDisplayDormant) return;
+    __weak FSMetalView *weakView = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        FSMetalView *view = weakView;
+        if (!view || !view.labDisplayDormant || view.isEnterBackground || view.labRenderFailed) return;
+        view.labDisplayDormant = NO;
+        view.labIdleVSyncs = 0;
+        view.displayLinkWrapper.paused = NO;
+    });
+#endif
+}
+
+- (BOOL)refreshAttach:(SDL_TextureOverlay *)overlay""")
+replace(metal_view, "    if (frame.overlay != overlay) {",
+        "    BOOL overlayChanged = frame.overlay != overlay;\n    if (overlayChanged) {\n        self.lastDrawnFrame = nil;")
+replace(metal_view, """        SDL_TextureOverlay_Release(&previous);
+    }
+    [self.renderSnapshotLock unlock];
+    return YES;""", """        SDL_TextureOverlay_Release(&previous);
+    }
+    [self.renderSnapshotLock unlock];
+    if (overlayChanged) [self labWakeDisplayLink];
+    return YES;""")
+replace(metal_view, """    self.currentFrame = frame;
+    return frame != nil;""", """    self.currentFrame = frame;
+    if (frame) [self labWakeDisplayLink];
+    return frame != nil;""")
+replace(metal_view, """        if (currentAttach) FSLabCount(7, 1);
+        [self.renderSnapshotLock unlock];
+        return;
+    }
+
+    self.drawingFrame = currentAttach;""", """        if (currentAttach) FSLabCount(7, 1);
+#if TARGET_OS_IOS
+        if (++self.labIdleVSyncs >= 8) {
+            self.labDisplayDormant = YES;
+            // Recheck after publishing dormant so a concurrent publisher either
+            // wakes us itself or is visible before we pause.
+            FSMetalRenderFrame *published = self.currentFrame;
+            if (!published || published == self.lastDrawnFrame)
+                self.displayLinkWrapper.paused = YES;
+            else
+                self.labDisplayDormant = NO;
+        }
+#endif
+        [self.renderSnapshotLock unlock];
+        return;
+    }
+
+    self.labIdleVSyncs = 0;
+    self.drawingFrame = currentAttach;""")
+replace(metal_view, """    self.isEnterBackground = NO;
+    _displayLinkWrapper.paused = NO;""", """    self.isEnterBackground = NO;
+    self.labDisplayDormant = NO;
+    self.labIdleVSyncs = 0;
+    _displayLinkWrapper.paused = NO;""")

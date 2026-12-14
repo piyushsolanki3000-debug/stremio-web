@@ -52,7 +52,11 @@ jobs:
           node tests/native-source-ranking.cjs
           node tests/lab-account-isolation.cjs
           cc native/tests/playback-clock.c native/MSPlaybackPolicy.c -lm -o "$RUNNER_TEMP/playback-clock"
+          cc native/tests/stall-policy.c native/MSPlaybackPolicy.c -lm -o "$RUNNER_TEMP/stall-policy"
+          "$RUNNER_TEMP/stall-policy"
           "$RUNNER_TEMP/playback-clock"
+          cc native/tests/stall-policy.c native/MSPlaybackPolicy.c -lm -o "$RUNNER_TEMP/stall-policy"
+          "$RUNNER_TEMP/stall-policy"
           cc native/tests/battery-policy.c native/SLBatteryPolicy.c -lm -o "$RUNNER_TEMP/battery-policy"
           "$RUNNER_TEMP/battery-policy"
           node --check native/lite-native.js
