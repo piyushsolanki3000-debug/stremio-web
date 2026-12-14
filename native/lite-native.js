@@ -928,6 +928,25 @@ function nativeDownloadAction(actions, m, meta, getEpisodes) {
      line(d,'Bridge messages',s.bridgeToWeb==null?'Unavailable':s.bridgeToWeb+' to WebKit · '+s.bridgeFromWeb+' from WebKit');
      line(d,'Playback progress messages',s.engine.progressMessages==null?'Unavailable':s.engine.progressMessages);
      line(d,'Hardware decoding',s.engine.hardware||'Unverified');
+     if (s.engine.engine === 'FSPlayer' && s.engine.gpuSubmissions != null) {
+       [['Hardware session','hardwareSessionStatus'],['VideoToolbox frames','videoToolboxFrames'],
+        ['Software frames rejected','softwareFramesRejected'],['Decoder initializations','decoderInitializations'],
+        ['GPU submissions','gpuSubmissions'],['GPU completions','gpuCompletions'],
+        ['Texture cache planes','textureCachePlanes'],['CPU upload planes','cpuUploadPlanes'],
+        ['Drawable misses','drawableMisses'],['Unchanged refreshes skipped','unchangedRefreshes'],
+        ['Audio underruns','audioUnderruns'],['Mean absolute clock drift (ms)','meanAbsClockDriftMs'],
+        ['Max video ahead (ms)','videoAheadMaxMs'],['Max audio ahead (ms)','audioAheadMaxMs'],
+        ['Presentation interruptions','presentationStalls'],['Longest interruption (s)','longestPresentationGap'],
+        ['Automatic retriggers','recoveryAttempts'],['Confirmed recoveries','recoverySuccesses'],
+        ['Unconfirmed recoveries','recoveryUnconfirmed'],['GPU submissions per elapsed second','gpuSubmissionsPerSecond']
+       ].forEach(function(field) {
+         var value=s.engine[field[1]];
+         if (value != null && (!/Ahead/.test(field[1]) || s.engine.clockSamples>0))
+           line(d,field[0],typeof value==='number' ? Math.round(value*10)/10 : value);
+       });
+       if (s.engine.recoveryReasons && s.engine.recoveryReasons.length)
+         line(d,'Recovery evidence',s.engine.recoveryReasons.join(' · '));
+     }
      line(d,'Decoder evidence',s.engine.decoderEvidence||'Unavailable');
      if(s.engine.bufferEvents!=null)line(d,'Observed buffering',s.engine.bufferEvents+' events · '+num(s.engine.bufferSeconds)+' sec');
      if(s.engine.earlyBufferSeconds!=null)line(d,'Startup and ongoing buffering',num(s.engine.earlyBufferSeconds)+' / '+num(s.engine.ongoingBufferSeconds)+' sec');

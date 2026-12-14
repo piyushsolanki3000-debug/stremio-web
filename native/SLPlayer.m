@@ -6,6 +6,9 @@
 #import <AVKit/AVKit.h>
 #import <VideoToolbox/VideoToolbox.h>
 #import <FSPlayer/FSPlayer.h>
+extern void FSLabResetCounters(void);
+extern uint64_t FSLabReadCounter(unsigned kind);
+extern NSDictionary *FSLabPipelineCounters(void);
 extern void FSLabStartupStage(NSString *stage, NSString *detail);
 #include <errno.h>
 #import <math.h>
@@ -25,6 +28,11 @@ extern void FSLabStartupStage(NSString *stage, NSString *detail);
 @property(nonatomic,strong) id fsFinished;
 @property(nonatomic,strong) id fsRendererFailure;
 @property(nonatomic,strong) id fsFirstFrameObserver;
+@property double fsLastPresentation, fsLastClock, fsWatchTime, fsLongestGap, fsRecoveryAt;
+@property uint64_t fsCompletedFrames, fsLastUnderruns;
+@property NSUInteger fsStallCount, fsRecoveryAttempts, fsRecoverySuccesses, fsRecoveryGeneration;
+@property BOOL fsRecoveryPending, fsStallActive, fsWasStalled, fsManualRecovery;
+@property(nonatomic,strong) NSMutableArray<NSString *> *fsRecoveryReasons;
 @property BOOL fsFirstFrameReady;
 @property(nonatomic,strong) id fsSeekObserver;
 @property BOOL fsResumeConfirmed;
@@ -251,6 +259,8 @@ extern void FSLabStartupStage(NSString *stage, NSString *detail);
 
 - (void)startFS {
     self.started = [NSDate date];
+    FSLabResetCounters();
+    self.fsRecoveryReasons = [NSMutableArray array];
     FSLabStartupStage(@"attempt", self.localPlayback ? @"Local MKV" : @"Streaming MKV");
     if (!VTIsHardwareDecodeSupported(kCMVideoCodecType_H264)) {
         self.playbackFailure = @"H.264 VideoToolbox hardware decoding is unavailable";
@@ -263,6 +273,9 @@ extern void FSLabStartupStage(NSString *stage, NSString *detail);
         [options setPlayerOptionIntValue:0 forKey:@"copy_hw_frame"];
         [options setPlayerOptionIntValue:-1 forKey:@"max-fps"];
         [options setPlayerOptionIntValue:1 forKey:@"enable-accurate-seek"];
+        [options setPlayerOptionIntValue:250 forKey:@"first-high-water-mark-ms"];
+        [options setPlayerOptionIntValue:700 forKey:@"next-high-water-mark-ms"];
+        [options setPlayerOptionIntValue:1800 forKey:@"last-high-water-mark-ms"];
         options.automaticallySetupAudioSession = NO;
         [options setFormatOptionIntValue:1 forKey:@"tls_verify"];
         NSString *roots = [NSBundle.mainBundle pathForResource:@"media-roots" ofType:@"pem" inDirectory:@"Licenses"];
@@ -276,6 +289,7 @@ extern void FSLabStartupStage(NSString *stage, NSString *detail);
         self.fs.shouldShowHudView = NO;
         self.fs.scalingMode = FSScalingModeAspectFit;
         self.fs.shouldAutoplay = YES;
+        [self.fs autoResumeOnForeground:YES];
         self.fs.view.frame = self.surface.bounds;
         self.fs.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         [self.fs enableAccurateSeek:YES];
@@ -339,6 +353,10 @@ extern void FSLabStartupStage(NSString *stage, NSString *detail);
 }
 
 - (void)setPlaybackPaused:(BOOL)paused {
+    if (self.fs && paused && self.fsStallActive) self.fsManualRecovery = YES;
+    self.fsRecoveryGeneration++;
+    self.fsLastPresentation = 0;
+    self.fsRecoveryPending = NO;
     self.paused = paused;
     [self.chrome setPlaying:!paused];
     if (self.ready && paused && !self.seekPending) [self.timer invalidate];
@@ -367,6 +385,9 @@ extern void FSLabStartupStage(NSString *stage, NSString *detail);
 
 - (void)seekTo:(double)time sequence:(NSUInteger)sequence {
     if (!self.ready || self.closed || sequence <= self.seekSequence || !isfinite(time)) return;
+    self.fsRecoveryGeneration++;
+    self.fsLastPresentation = 0;
+    self.fsRecoveryPending = NO;
     BOOL pending = self.seekPending;
     self.seekSequence = sequence;
     self.seekPending = YES;
@@ -588,6 +609,62 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian);
     }
 }
 
+- (BOOL)watchFSPlaybackAt:(double)uptime time:(double)time networkWaiting:(BOOL)networkWaiting {
+    if (self.paused || self.seekPending || UIApplication.sharedApplication.applicationState != UIApplicationStateActive) {
+        self.fsRecoveryGeneration++;
+        self.fsRecoveryPending = NO;
+        self.fsLastPresentation = 0;
+        self.fsStallActive = NO;
+        return NO;
+    }
+    uint64_t completed = FSLabReadCounter(3);
+    if (!self.fsLastPresentation || completed != self.fsCompletedFrames) {
+        if (self.fsStallActive) {
+            self.fsLongestGap = MAX(self.fsLongestGap, uptime - self.fsLastPresentation);
+            if (self.fsRecoveryPending) self.fsRecoverySuccesses++;
+        }
+        self.fsCompletedFrames = completed;
+        self.fsLastPresentation = uptime;
+        self.fsStallActive = NO;
+        self.fsRecoveryPending = NO;
+    }
+    if (!self.fsLastClock || fabs(time - self.fsWatchTime) >= .05) {
+        self.fsWatchTime = time;
+        self.fsLastClock = uptime;
+    }
+    double presentationGap = uptime - self.fsLastPresentation;
+    MSStallKind kind = MSClassifyStall(presentationGap, uptime - self.fsLastClock, networkWaiting);
+    if (kind == MSStallNone) return NO;
+    self.fsLongestGap = MAX(self.fsLongestGap, presentationGap);
+    if (!self.fsStallActive) {
+        self.fsStallCount++;
+        self.fsStallActive = YES;
+        self.fsWasStalled = YES;
+    }
+    if (MSCanRecoverStall(kind, presentationGap, uptime - self.fsRecoveryAt, (unsigned)self.fsRecoveryAttempts)) {
+        uint64_t underruns = FSLabReadCounter(8);
+        NSString *reason = kind == MSStallNetwork ? @"Buffering still active" :
+            (kind == MSStallPresentation ? @"Clock advanced without GPU completion" :
+            (underruns > self.fsLastUnderruns ? @"Presentation and clock stopped after audio underrun" :
+                                                @"Presentation and clock stopped; cause unavailable"));
+        self.fsLastUnderruns = underruns;
+        [self.fsRecoveryReasons addObject:reason];
+        self.fsRecoveryAttempts++;
+        self.fsRecoveryAt = uptime;
+        self.fsRecoveryPending = YES;
+        NSUInteger generation = ++self.fsRecoveryGeneration;
+        [self.fs pause];
+        __weak SLPlayer *weakSelf = self;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 150 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+            SLPlayer *player = weakSelf;
+            if (player && !player.closed && !player.paused && player.fsRecoveryGeneration == generation &&
+                UIApplication.sharedApplication.applicationState == UIApplicationStateActive)
+                [player.fs play];
+        });
+    }
+    return YES;
+}
+
 - (void)tick {
     double time = self.fs ? self.fs.currentPlaybackTime : CMTimeGetSeconds(self.apple.currentTime);
     double duration = self.fs ?
@@ -603,8 +680,6 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian);
         return;
     }
     if (!isfinite(duration) || duration <= 0) duration = 0;
-    if (self.ready && UIApplication.sharedApplication.applicationState == UIApplicationStateBackground && self.fs.isPlaying)
-        [self.fs pause];
     if (!isfinite(time) || time < 0) time = 0;
     if (!self.ready) {
         BOOL output = self.fs ? [self fsVideoToolboxOutput] && self.fsFirstFrameReady && time > 0 :
@@ -674,8 +749,10 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian);
     double uptime = NSProcessInfo.processInfo.systemUptime;
     BOOL waiting=self.fs ? (self.fs.loadState & FSPlayerLoadStateStalled) != 0 :
         self.apple.timeControlStatus==AVPlayerTimeControlStatusWaitingToPlayAtSpecifiedRate;
+    BOOL stalled = self.fs && [self watchFSPlaybackAt:uptime time:time networkWaiting:waiting];
     if (self.collectBatteryDiagnostics)
-        [self trackBuffering:waiting && !self.paused && !self.seekPending && time<=self.savedTime uptime:uptime];
+        [self trackBuffering:(waiting || stalled) && !self.paused && !self.seekPending &&
+            (self.fs || time <= self.savedTime) uptime:uptime];
     if (self.seekPending) {
         BOOL expiredSeek = uptime >= self.seekExpires;
         if (expiredSeek) [self completeSeek:NO time:0];
@@ -691,7 +768,7 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian);
         [self scheduleTick:MSPlaybackTickInterval(self.localPlayback,self.ready,self.seekPending,
             waiting||self.bufferingSince>0,fineClock)];
     }
-    if (time == self.savedTime && duration == self.savedDuration) return;
+    if (stalled || (time == self.savedTime && duration == self.savedDuration)) return;
     double boundary = [self.chrome creditsBoundaryForDuration:duration];
     BOOL crossedCredits = boundary > 0 && self.savedTime < boundary && time >= boundary;
     self.savedTime = time;
@@ -737,6 +814,23 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian) {
         @"ongoingBufferSeconds":@(MAX(0,self.bufferingDuration+pendingBuffer-earlyBuffer)),
         @"decoderEvidence":self.fs?(self.fs.monitor.vdecoder ?: @"No decoded frame observed"):@"AVPlayer active decoder not exposed"} mutableCopy];
     if (self.fs) {
+        NSDictionary *metrics = FSLabPipelineCounters();
+        [d addEntriesFromDictionary:metrics];
+        d[@"hardwareSessionStatus"] = @"Session property unavailable through FSPlayer; FFmpeg requires hardware for H.264";
+        d[@"presentationStalls"] = @(self.fsStallCount);
+        d[@"longestPresentationGap"] = @(self.fsLongestGap);
+        d[@"recoveryAttempts"] = @(self.fsRecoveryAttempts);
+        d[@"recoverySuccesses"] = @(self.fsRecoverySuccesses);
+        d[@"recoveryUnconfirmed"] = @(self.fsRecoveryAttempts - self.fsRecoverySuccesses);
+        d[@"recoveryReasons"] = self.fsRecoveryReasons ?: @[];
+        d[@"manualRecovery"] = @(self.fsManualRecovery);
+        if ([metrics[@"clockSamples"] doubleValue] > 0)
+            d[@"meanAbsClockDriftMs"] = @([metrics[@"absoluteDriftTotalMs"] doubleValue] /
+                                         [metrics[@"clockSamples"] doubleValue]);
+        if (self.readyAt > 0) {
+            double elapsed = NSProcessInfo.processInfo.systemUptime - self.readyAt;
+            if (elapsed > 0) d[@"gpuSubmissionsPerSecond"] = @([metrics[@"gpuSubmissions"] doubleValue] / elapsed);
+        }
         FSMonitor *monitor = self.fs.monitor;
         d[@"renderingBackend"] = @"Metal direct binding";
         d[@"decoderStatus"] = [self fsVideoToolboxOutput] ? @"VideoToolbox frame output observed" : @"Unavailable";

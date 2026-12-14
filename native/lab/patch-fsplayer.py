@@ -42,15 +42,14 @@ replace(decoder, "                            int vdec_type = (frame->format", "
                             }
 #endif
                             int vdec_type = (frame->format""")
-# The ordinary audio output already copies into AudioUnit's buffer. Observe that
-# buffer only during optional subtitle sync, without copying to a second ring.
-source = decoder.read_text()
-start = source.index("    //以下计算以 2 bytes", source.index("/* copy samples for viewing"))
-end = source.index("\n}", start)
-source = source[:start] + """    if (ffp->audio_samples_callback)
-        ffp->audio_samples_callback(ffp->inject_opaque, (int16_t *)samples, samples_size,
-                                    is->audio_tgt.freq, is->audio_tgt.ch_layout.nb_channels);""" + source[end:]
-decoder.write_text(source)
+# Keep the upstream PCM staging for opt-in observation. With observation off,
+# skip the staging entirely. Label the observed PCM with the output layout.
+replace(decoder, "    //以下计算以 2 bytes（int16_t) 为单位",
+        "    if (!ffp->audio_samples_callback) return;\n    //以下计算以 2 bytes（int16_t) 为单位")
+replace(decoder, "is->audio_tgt.freq,\n                                        is->audio_src.ch_layout.nb_channels",
+        "is->audio_tgt.freq,\n                                        is->audio_tgt.ch_layout.nb_channels")
+replace(decoder, "            memcpy(is->sample_array, (int8_t*)is->sample_array + windowSize * i,",
+        "            memmove(is->sample_array, (int8_t*)is->sample_array + windowSize * i,")
 
 wrapper = Path("ijkmedia/wrapper/apple/FSPlayer.m")
 replace(wrapper, "    _audioSamplesCallback = audioSamplesCallback;",
@@ -119,6 +118,7 @@ replace(decoder, """    if (is->show_mode == SHOW_MODE_NONE)
 # Build 1 returned from objc_msgSend$preferredDrawableSize at crash offset 0x10c18.
 # Older MTKView implements drawableSize and handles autoResizeDrawable during layout.
 journal = Path(__file__).with_name("FSStartupJournal.inc").read_text()
+journal += Path(__file__).with_name("FSPipelineCounters.inc").read_text()
 replace(metal_view, '#import "FSMetalView.h"', '#import "FSMetalView.h"\n' + journal)
 replace(metal_view, "@interface FSMetalView ()", """@interface FSMetalView ()
 @property(nonatomic) CGSize labLastDrawableSize;
@@ -250,3 +250,92 @@ replace(metal_view, "    CVReturn ret = CVMetalTextureCacheCreate", """#if TARGE
     }
 #endif
     CVReturn ret = CVMetalTextureCacheCreate""")
+
+defs = Path("ijkmedia/ijkplayer/ff_ffplay_def.h")
+replace(defs, "    double audio_clock;", """    int labAudioStarved;
+    int64_t labLastDriftSample;
+    double audio_clock;""")
+replace(decoder, '#include "ff_heic_tile.h"', '''#include "ff_heic_tile.h"
+extern void FSLabCount(unsigned, uint64_t);
+extern void FSLabMax(unsigned, uint64_t);''')
+replace(decoder, "                            if (frame->format != AV_PIX_FMT_VIDEOTOOLBOX) {",
+        "                            if (frame->format != AV_PIX_FMT_VIDEOTOOLBOX) {\n                                FSLabCount(1, 1);")
+replace(decoder, "                            int vdec_type = (frame->format",
+        "                            FSLabCount(0, 1);\n                            int vdec_type = (frame->format")
+replace(decoder, "    ctx->hw_device_ctx = hw_device_ctx;",
+        "    ctx->hw_device_ctx = hw_device_ctx;\n    FSLabCount(13, 1);")
+# Do not wait for a decoder on the AudioUnit realtime callback. A subsequent
+# callback consumes PCM as soon as it is available.
+replace(decoder, "#if defined(_WIN32) || defined(__APPLE__)\n        while (frame_queue_nb_remaining(&is->sampq) == 0) {",
+        """#if defined(__APPLE__)
+        if (frame_queue_nb_remaining(&is->sampq) == 0) return -1;
+#elif defined(_WIN32)
+        while (frame_queue_nb_remaining(&is->sampq) == 0) {""")
+def replace_audio_callback(old, new):
+    source = decoder.read_text()
+    start = source.index("static void sdl_audio_callback(void *opaque, Uint8 *stream, int len)\n{")
+    prefix, callback = source[:start], source[start:]
+    if callback.count(old) != 1:
+        raise SystemExit("Audio callback patch marker changed")
+    decoder.write_text(prefix + callback.replace(old, new, 1))
+
+replace_audio_callback("""    /* Let's assume the audio driver that is used by SDL has two periods. */
+    if (!isnan(is->audio_clock)) {
+        double pts = 0.0;""", """    /* Silence inserted in an underrun is not media time. Keep the last real
+       audio PTS and stop advancing video until the audio callback has PCM. */
+    int starved = len_want == len && !is->paused &&
+        !(is->eof && is->auddec.finished == is->audioq.serial);
+    if (__atomic_exchange_n(&is->labAudioStarved, starved, __ATOMIC_RELAXED) == 0 && starved)
+        FSLabCount(8, 1);
+    if (len_want == len) return;
+
+    if (!isnan(is->audio_clock)) {
+        double pts = 0.0;""")
+replace(decoder, """            /* compute nominal last_duration */
+            last_duration = vp_duration""", """            if (!is->step && !is->step_on_seeking && get_master_sync_type(is) == AV_SYNC_AUDIO_MASTER &&
+                __atomic_load_n(&is->labAudioStarved, __ATOMIC_RELAXED)) {
+                is->frame_timer = av_gettime_relative() / 1000000.0;
+                goto display;
+            }
+
+            /* compute nominal last_duration */
+            last_duration = vp_duration""")
+replace(decoder, """        /* -- by bbcallen: replace is->max_frame_duration with AV_NOSYNC_THRESHOLD */""",
+        """        int64_t now = av_gettime_relative();
+        if (get_master_sync_type(is) == AV_SYNC_AUDIO_MASTER && isfinite(diff) &&
+            now - is->labLastDriftSample >= 1000000) {
+            is->labLastDriftSample = now;
+            uint64_t ms = (uint64_t)(fmin(fabs(diff), 3600) * 1000);
+            FSLabCount(9, 1);
+            FSLabCount(10, ms);
+            FSLabMax(diff >= 0 ? 11 : 12, ms);
+        }
+        /* -- by bbcallen: replace is->max_frame_duration with AV_NOSYNC_THRESHOLD */""")
+# Re-evaluate the low-water gate promptly once enough packets arrive. Do not
+# repeatedly run the more expensive aggregate cache calculation while playing.
+replace(decoder, "if (abs((int)(io_tick_counter - prev_io_tick_counter)) > BUFFERING_CHECK_PER_MILLISECONDS) {",
+        "if (abs((int)(io_tick_counter - prev_io_tick_counter)) > (is->buffering_on ? 50 : BUFFERING_CHECK_PER_MILLISECONDS)) {")
+replace(decoder, "SDL_CondWaitTimeout(is->continue_read_thread, wait_mutex, 10);\n            SDL_UnlockMutex(wait_mutex);\n            continue;",
+        "SDL_CondWaitTimeout(is->continue_read_thread, wait_mutex, 25);\n            SDL_UnlockMutex(wait_mutex);\n            continue;")
+replace(metal_view, "    if (!currentAttach || currentAttach == self.lastDrawnFrame) {",
+        "    if (!currentAttach || currentAttach == self.lastDrawnFrame) {\n        if (currentAttach) FSLabCount(7, 1);")
+replace(metal_view, """    if (!drawable) {
+        return;
+    }""", """    if (!drawable) {
+        FSLabCount(6, 1);
+        return;
+    }""")
+replace(metal_view, "        keepAliveAttach = nil;",
+        "        if (buf.status == MTLCommandBufferStatusCompleted) FSLabCount(3, 1);\n        keepAliveAttach = nil;")
+replace(metal_view, "    self.lastDrawnFrame = currentFrame;",
+        "    FSLabCount(2, 1);\n    self.lastDrawnFrame = currentFrame;")
+replace(textures, "    NSMutableArray *result = [NSMutableArray array];",
+        "    extern void FSLabCount(unsigned, uint64_t);\n    NSMutableArray *result = [NSMutableArray array];")
+replace(textures, "        if (texture == nil && !cpuLocked)",
+        "        if (texture != nil) FSLabCount(4, 1);\n        if (texture == nil && !cpuLocked)")
+replace(textures, "device:device];\n        }\n\n        if (texture == nil)",
+        "device:device];\n            if (texture) FSLabCount(5, 1);\n        }\n\n        if (texture == nil)")
+replace(wrapper, "        case FFP_MSG_FIND_STREAM_INFO: {",
+        '        case FFP_MSG_FIND_STREAM_INFO: {\n            FSLabStartupStage(@"stream-discovery", @"Stream information ready");')
+replace(wrapper, "        case FFP_MSG_AUDIO_RENDERING_START: {",
+        '        case FFP_MSG_AUDIO_RENDERING_START: {\n            FSLabStartupStage(@"audio-output", @"First audio output callback");')

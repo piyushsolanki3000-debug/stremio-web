@@ -297,6 +297,14 @@ extern NSArray *FSLabStartupJournal(void);
     double ongoingLimit=[self bufferTolerance:@"liteOngoingBufferLimit" fallback:1];
     if (!SLBatteryBufferComparable(Number(engine[@"earlyBufferSeconds"]),Number(engine[@"ongoingBufferSeconds"]),earlyLimit,ongoingLimit))
         [self.batteryReasons addObject:@"Observed buffering exceeded benchmark tolerance"];
+    if (Number(engine[@"presentationStalls"]) > 0)
+        [self.batteryReasons addObject:@"A sustained presentation interruption was detected"];
+    if ([engine[@"manualRecovery"] boolValue])
+        [self.batteryReasons addObject:@"Manual pause during a detected stall"];
+    if (MAX(Number(engine[@"videoAheadMaxMs"]), Number(engine[@"audioAheadMaxMs"])) > 250)
+        [self.batteryReasons addObject:@"Sampled engine clock drift exceeded 250 ms"];
+    if (Number(engine[@"softwareFramesRejected"]) > 0)
+        [self.batteryReasons addObject:@"A software video frame was rejected"];
     BOOL valid = eligible && self.batteryDrain>0 && self.batteryReasons.count == 0;
     if (eligible && self.batteryDrain<=0) [self.batteryReasons addObject:@"Unchanged coarse battery reading; everyday estimate only"];
     NSMutableDictionary *entry = [@{@"date":@([[NSDate date] timeIntervalSince1970]),
