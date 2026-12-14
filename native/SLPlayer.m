@@ -200,7 +200,7 @@
     }
     if ([self.format isEqualToString:@"mkv"]) [self startFS];
     else [self startApple];
-    [self scheduleTick:0.4];
+    if (!self.closed) [self scheduleTick:0.4];
 }
 
 - (void)scheduleTick:(NSTimeInterval)interval {
@@ -250,6 +250,9 @@
     FSOptions *options = [FSOptions optionsByDefault];
     [options setPlayerOptionIntValue:1 forKey:@"videotoolbox_hwaccel"];
     [options setPlayerOptionIntValue:0 forKey:@"copy_hw_frame"];
+    [options setPlayerOptionIntValue:-1 forKey:@"max-fps"];
+    [options setPlayerOptionIntValue:1 forKey:@"enable-accurate-seek"];
+    options.automaticallySetupAudioSession = NO;
     [options setFormatOptionIntValue:1 forKey:@"tls_verify"];
     NSString *roots = [NSBundle.mainBundle pathForResource:@"media-roots" ofType:@"pem" inDirectory:@"Licenses"];
     if (roots.length) [options setFormatOptionValue:roots forKey:@"ca_file"];

@@ -20,4 +20,17 @@ FSPlayer ships under LGPL-2.1-or-later. An IPA would need the FSPlayer and bundl
 
 ## Application and physical validation
 
-This branch contains a dependency audit and Intel CI build probe. It has no Lab IPA, icon, app-level FSPlayer integration, or account-write isolation. Before releasing an IPA, verify `com.stremiolite.lab`, separate installation and data directories, and read-only shared accounts by default. The baseline forwards account methods through a native bridge. Bundle isolation by itself cannot prevent shared account writes. Verify the server mutation gates, shipped framework dependencies and signing, then test remote and local playback, tracks and subtitles, seek, resume and lifecycle on the A7. Compare fixed-brightness 1080p H.264 MKV runs only after the decoder and renderer pass. The 8%/hr target remains unmeasured.
+Stremio Lab 0.5.3 build 1 uses `com.stremiolite.lab`, a distinct blue LAB home-screen icon, and its own sandbox, WebKit store, preferences, downloads and diagnostics. Its ad hoc signature uses the existing legacy installation approach. Verify side-by-side installation on the device without removing Stremio Lite. The native bridge allows authentication and shared-account reads. Local library edits are overlaid on Stremio reads in Lab's own WebKit storage, while the bridge denies shared Stremio and Trakt writes. Trakt membership and login are independent of the stable app.
+
+The UIKit player routes direct MP4 playback to AVPlayer. MKV playback uses the pinned FSPlayer framework. The patched Apple decoder requires H.264 and exclusively negotiates VideoToolbox pixel output. It rejects a non-VideoToolbox frame before it reaches rendering. FFmpeg 8.1.2 configures the H.264 VideoToolbox session with `RequireHardwareAcceleratedVideoDecoder`. The diagnostic label reports observed VideoToolbox frame output. It does not claim that the app queried the session property directly.
+
+The Lab selects the existing Metal direct-binding path and uses Core Video texture-cache wrapping where available. It locks pixel-buffer memory only if a CPU texture upload is needed. Diagnostics report the renderer. They do not count CPU-side texture uploads or inspect the hardware compositor. FSPlayer removes the separate per-buffer audio sample copy and installs an audio observer only for optional subtitle sync. The inherited adaptive playback clock remains in place. Direct source playback retains the stream's resolution and frame-rate policy, without remuxing or transcoding. The HTTPS path requests certificate verification and includes a pinned Mozilla root bundle for OpenSSL.
+
+The IPA carries the FSPlayer license, upstream notice, build patch and links to the pinned dependency source and build recipes. Packaging checks the final binary for the expected FFmpeg redistributable configuration, FSPlayer linkage, and absence of VLC dependencies.
+
+Physical acceptance on iPad mini 2:
+
+1. Install Lab next to Build 58 and confirm the blue icon, independent data and read-only shared account behavior.
+2. Play a known 1080p H.264 MKV over HTTPS. Confirm actual picture and audio, VideoToolbox output in diagnostics, sound track switching, subtitles, seeks and resumed positions. Try unsupported MKV and confirm it fails without VLC or a software video decoder.
+3. Verify local MKV and MP4 downloads, skip actions, next episode, Battery Saver and MP4 AVPlayer regression behavior.
+4. Compare full-length fixed-brightness playback across Build 58 and Lab under comparable Wi-Fi conditions. Export diagnostics for startup, dropped frames, buffering, thermal state, CPU, memory and battery. The 8%/hr target remains unmeasured.

@@ -67,3 +67,20 @@ source = shader.read_text()
 start = source.index("// MARK: - Argument Buffer Fragment Shaders")
 end = source.index("// MARK: - Direct Parameter Binding Fragment Shaders")
 shader.write_text(source[:start] + source[end:])
+
+textures = Path("ijkmedia/ijksdl/metal/FSMetalTextureUtils.m")
+source = textures.read_text()
+start = source.index("+ (NSArray<id<MTLTexture>> *)doGenerateTexture:")
+code = source[start:]
+lock = "CVPixelBufferLockBaseAddress(pixelBuffer, kCVPixelBufferLock_ReadOnly);"
+unlock = "CVPixelBufferUnlockBaseAddress(pixelBuffer, kCVPixelBufferLock_ReadOnly);"
+if code.count(lock) != 1 or code.count(unlock) != 3:
+    raise SystemExit("FSPlayer CVPixelBuffer lock markers changed")
+code = code.replace(lock, "BOOL cpuLocked = NO;")
+code = code.replace(unlock, f"if (cpuLocked) {unlock}")
+code = code.replace("        if (texture == nil) {\n            texture = [self uploadPlane:",
+                    f"""        if (texture == nil && !cpuLocked)
+            cpuLocked = {lock[:-1]} == kCVReturnSuccess;
+        if (texture == nil && cpuLocked) {{
+            texture = [self uploadPlane:""")
+textures.write_text(source[:start] + code)
