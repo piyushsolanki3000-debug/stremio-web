@@ -776,6 +776,56 @@ el('serviceBrowse').onclick=function(){var id=el('serviceFilter').value,root=el(
   }catch(error){return false}
 }
 
+// Watch history is presented from the library's completion state. Keep
+// history removals local so they never modify resume or watched records.
+var liteHistoryLedgerKey='', liteHistoryLedger=Object.create(null);
+function historyLedger(){
+  var owner=typeof nativeOwner!=='undefined'&&nativeOwner;
+  var digest=2166136261;
+  if(!owner)for(var i=0;i<(auth||'').length;i++)digest=Math.imul(digest^auth.charCodeAt(i),16777619);
+  var key='liteHistoryHiddenV1:'+(owner?'owner:'+owner:'session:'+digest.toString(16));
+  if(key!==liteHistoryLedgerKey){
+    liteHistoryLedgerKey=key;
+    liteHistoryLedger=Object.create(null);
+    try{Object.assign(liteHistoryLedger,JSON.parse(localStorage.getItem(key)||'{}'))}catch(error){}
+  }
+  return liteHistoryLedger;
+}
+function historyHiddenEpisodes(item){
+  var entry=historyLedger()[item._id];
+  return entry&&entry.episodes||[];
+}
+function visibleWatchHistory(item){
+  if(!hasWatchHistory(item))return false;
+  var entry=historyLedger()[item._id];
+  if(!entry)return true;
+  if(item.type==='movie')return (Number(item.state.timesWatched)||0)>entry.count;
+  if(item.state.watched===entry.bitmap&&entry.hideTitle)return false;
+  var cached=settingsHistorySeries[item._id];
+  if(!cached)return true;
+  try{
+    var watched=decodeWatch(item.state.watched,cached.ids);
+    return cached.ids.some(function(id){return watched[id]&&entry.episodes.indexOf(id)<0});
+  }catch(error){return true}
+}
+function updateHistoryLedger(item,ids,clearAll){
+  var ledger=historyLedger(), next=Object.assign(Object.create(null),ledger);
+  var earlier=ledger[item._id];
+  if(item.type==='movie')next[item._id]={count:Number(item.state.timesWatched)||0};
+  else next[item._id]={episodes:(earlier&&earlier.episodes||[]).concat(ids).filter(function(id,i,all){return all.indexOf(id)===i}),
+    bitmap:item.state.watched||'',hideTitle:clearAll};
+  localStorage.setItem(liteHistoryLedgerKey,JSON.stringify(next));
+  liteHistoryLedger=next;
+}
+function showNewHistoryCompletion(rec){
+  var ledger=historyLedger(),entry=ledger[rec.item];
+  if(!entry)return;
+  var next=Object.assign(Object.create(null),ledger);
+  if(rec.mediaType==='movie')delete next[rec.item];
+  else next[rec.item]=Object.assign({},entry,{hideTitle:false,episodes:entry.episodes.filter(function(id){return id!==rec.video})});
+  try{localStorage.setItem(liteHistoryLedgerKey,JSON.stringify(next));liteHistoryLedger=next}catch(error){}
+}
+
 var settingsHistoryCard, settingsHistoryRows, settingsHistoryStatus;
 var settingsHistoryLimit=30, settingsHistorySeries=Object.create(null);
 
@@ -783,7 +833,7 @@ function drawSettingsHistory(){
   var root=settingsHistoryRows;
   if(!root||settingsHistoryCard.hidden)return;
   root.textContent='';
-  var items=libraryItems.filter(hasWatchHistory).sort(function(a,b){
+  var items=libraryItems.filter(visibleWatchHistory).sort(function(a,b){
     return (Date.parse(b.state.lastWatched)||0)-(Date.parse(a.state.lastWatched)||0);
   });
   if(!items.length){node('p','No watched titles yet.',root);return}
@@ -832,7 +882,8 @@ function drawSettingsHistory(){
       var watched;
       try{watched=decodeWatch(item.state.watched,known.ids)}
       catch(error){node('p','Watched episodes could not be read.',episodes);return}
-      var targets=known.ids.filter(function(id){return watched[id]});
+      var hidden=historyHiddenEpisodes(item);
+      var targets=known.ids.filter(function(id){return watched[id]&&hidden.indexOf(id)<0});
       if(!targets.length){node('p','No individual episodes recorded.',episodes);return}
       addClear(actions,'Clear series',name,item,known.ids,targets);
       targets.slice().reverse().forEach(function(id){
@@ -861,17 +912,17 @@ function drawSettingsHistory(){
     button.className='settingsHistoryClear';
     button.setAttribute('aria-label','Clear watch history for '+name);
     button.onclick=function(){
-      if(!confirm('Clear watch history for '+name+'? This updates your Stremio account.'))return;
-      button.disabled=true;
-      settingsHistoryStatus.textContent='Updating watch history…';
-      cloudWatch({id:item._id,type:item.type},ids,targets,false,function(ok){
-        button.disabled=false;
-        settingsHistoryStatus.textContent=ok?'Watch history updated.':'Watch history could not be updated.';
-        if(ok){
-          targets.forEach(function(id){try{localStorage.removeItem('liteProgress:'+item._id+':'+id)}catch(error){}});
-          drawSettingsHistory();
-        }
-      },item.type==='series'&&label==='Clear');
+      if(!confirm('Clear watch history for '+name+' on this device?'))return;
+      try{
+        var watched=item.type==='series'?decodeWatch(item.state.watched,ids):{};
+        var hidden=historyHiddenEpisodes(item);
+        updateHistoryLedger(item,targets,item.type==='series'&&ids.every(function(id){
+          return !watched[id]||targets.indexOf(id)>=0||hidden.indexOf(id)>=0;
+        }));
+        settingsHistoryStatus.textContent='Cleared from watch history on this device.';
+        renderHomeWatchHistory();
+        drawSettingsHistory();
+      }catch(error){settingsHistoryStatus.textContent='Watch history could not be saved on this device. Try again.';}
     };
   }
 }
@@ -892,7 +943,7 @@ function appendHomeWatchHistory(count){
 
 function renderHomeWatchHistory(){
   var root=el('homeWatchHistoryRows'), more=el('homeWatchHistoryMore'), seen=Object.create(null);
-  var items=libraryItems.filter(hasWatchHistory).sort(function(a,b){
+  var items=libraryItems.filter(visibleWatchHistory).sort(function(a,b){
     return (Date.parse(b.state.lastWatched||b._mtime)||0)-(Date.parse(a.state.lastWatched||a._mtime)||0);
   }).filter(function(item){
     if(!item._id||seen[item._id])return false;
@@ -2967,6 +3018,9 @@ function liteFlushCompletions(){
       renderContinue();
       if(!el('cwPanel').hidden)renderCwVertical();
       liteRefreshDetailPosition(rec,0);
+      showNewHistoryCompletion(rec);
+      renderHomeWatchHistory();
+      drawSettingsHistory();
       cloudReport('Completion saved to Stremio');
       release(true);
     });
