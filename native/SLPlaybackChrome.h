@@ -9,6 +9,7 @@
 - (void)setPlaying:(BOOL)playing;
 - (void)setLoading:(BOOL)loading;
 - (void)showPlaybackFailure;
+- (BOOL)needsFineClockAtTime:(double)time duration:(double)duration;
 - (double)creditsBoundaryForDuration:(double)duration;
 - (void)setCaptionModel:(NSDictionary *)model;
 - (void)showMenu:(NSDictionary *)menu;

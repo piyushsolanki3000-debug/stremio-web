@@ -559,6 +559,23 @@ static UIImage *SLSeekThumb(void) {
     return self.metadata[@"catalogIntro"];
 }
 
+- (BOOL)needsFineClockAtTime:(double)time duration:(double)duration {
+    if (!self.controls.hidden || self.cues.count || self.scrubbing || !self.skipButton.hidden) return YES;
+    NSArray *intro=self.introSkipped?nil:[self introMarker];
+    if (intro.count==2 && time>=[intro[0] doubleValue]-2 && time<[intro[1] doubleValue]) return YES;
+    if (duration<=0) return YES;
+    double credits=[self creditsBoundaryForDuration:duration];
+    double next=duration-MIN(45,duration*.05);
+    return duration-time<=2 || (credits>0 && fabs(credits-time)<=2) ||
+        ([self.metadata[@"hasNext"] boolValue] && fabs(next-time)<=2);
+}
+
+- (void)showSkipTitle:(NSString *)title {
+    if (![self.skipButton.currentTitle isEqualToString:title])
+        [self.skipButton setTitle:title forState:UIControlStateNormal];
+    if (self.skipButton.hidden) self.skipButton.hidden=NO;
+}
+
 - (void)refreshSkip {
     if (self.loading || !self.panel.hidden || self.duration <= 0) {
         self.skipButton.hidden = YES;
@@ -567,8 +584,7 @@ static UIImage *SLSeekThumb(void) {
     NSArray *intro = [self introMarker];
     if (!self.introSkipped && intro.count==2 && self.time >= [intro[0] doubleValue] &&
         self.time < [intro[1] doubleValue] && [intro[1] doubleValue]<self.duration) {
-        [self.skipButton setTitle:@"Skip intro" forState:UIControlStateNormal];
-        self.skipButton.hidden = NO;
+        [self showSkipTitle:@"Skip intro"];
         return;
     }
     double outro = [self.metadata[@"outro"] doubleValue];
@@ -576,8 +592,9 @@ static UIImage *SLSeekThumb(void) {
     if (outro<=0 && catalog.count==2 && fabs([catalog[1] doubleValue]-self.duration)<=120) outro=[catalog[0] doubleValue];
     BOOL marked = outro>0 && outro<self.duration-5;
     double threshold = marked ? outro : self.duration-MIN(45,self.duration*.05);
-    [self.skipButton setTitle:marked ? @"Skip credits" : @"Next episode" forState:UIControlStateNormal];
-    self.skipButton.hidden = self.loading || !self.panel.hidden || ![self.metadata[@"hasNext"] boolValue] || self.time<threshold;
+    if ([self.metadata[@"hasNext"] boolValue] && self.time>=threshold)
+        [self showSkipTitle:marked?@"Skip credits":@"Next episode"];
+    else if (!self.skipButton.hidden) self.skipButton.hidden=YES;
 }
 
 - (void)updateTime:(double)time duration:(double)duration confirmed:(BOOL)confirmed {
@@ -620,11 +637,17 @@ static UIImage *SLSeekThumb(void) {
         if ([self.cues[mid][0] doubleValue]<=time) low=mid+1;
         else high=mid;
     }
-    NSMutableArray *strings = [NSMutableArray array];
-    for (NSUInteger i=low; i>0 && [self.cueEnds[i-1] doubleValue]>time; i--)
-        if ([self.cues[i-1][1] doubleValue]>time) [strings insertObject:self.cues[i-1][2] atIndex:0];
-    NSString *text = [strings componentsJoinedByString:@"\n"];
-    if (![self.caption.text isEqual:text]) {
+    NSString *text=@"";
+    if (low && [self.cueEnds[low-1] doubleValue]>time) {
+        if (low==1 || [self.cueEnds[low-2] doubleValue]<=time) text=self.cues[low-1][2];
+        else {
+            NSMutableArray *strings=[NSMutableArray array];
+            for (NSUInteger i=low; i>0 && [self.cueEnds[i-1] doubleValue]>time; i--)
+                if ([self.cues[i-1][1] doubleValue]>time) [strings insertObject:self.cues[i-1][2] atIndex:0];
+            text=[strings componentsJoinedByString:@"\n"];
+        }
+    }
+    if (![(self.caption.text ?: @"") isEqual:text]) {
         self.caption.text = text;
         self.caption.hidden = !text.length;
         [self setNeedsLayout];

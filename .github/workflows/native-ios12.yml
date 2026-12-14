@@ -1,14 +1,14 @@
 name: Native iOS 12 IPA
 on:
   push:
-    branches: [native-ios12]
+    branches: [native-ios12, native-ios12-efficiency]
     paths: ['native/**', 'lite/index.html', 'Vendor/MobileVLCKit/**', 'Resources/ThirdPartyNotices.txt', '.github/workflows/native-ios12.yml']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4

@@ -466,7 +466,7 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian);
     double time = self.vlc ? self.vlc.time.value.doubleValue / 1000 : CMTimeGetSeconds(self.apple.currentTime);
     double duration = self.vlc ?
         (self.ready && [self.format isEqual:@"mkv"] && self.savedDuration>0 ? self.savedDuration : self.vlc.media.length.value.doubleValue / 1000) : CMTimeGetSeconds(self.apple.currentItem.duration);
-    BOOL expired = -self.started.timeIntervalSinceNow > 18;
+    BOOL expired = !self.ready && -self.started.timeIntervalSinceNow > 18;
     VLCMediaPlayerState vlcState = self.vlc.state;
     BOOL failed = self.vlc ? vlcState == VLCMediaPlayerStateError :
         self.apple.currentItem.status == AVPlayerItemStatusFailed;
@@ -558,11 +558,10 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian);
         self.report(@"ready", time, duration);
     }
     double uptime = NSProcessInfo.processInfo.systemUptime;
-    if (self.collectBatteryDiagnostics) {
-        BOOL waiting=self.vlc ? vlcState==VLCMediaPlayerStateBuffering :
-            self.apple.timeControlStatus==AVPlayerTimeControlStatusWaitingToPlayAtSpecifiedRate;
+    BOOL waiting=self.vlc ? vlcState==VLCMediaPlayerStateBuffering :
+        self.apple.timeControlStatus==AVPlayerTimeControlStatusWaitingToPlayAtSpecifiedRate;
+    if (self.collectBatteryDiagnostics)
         [self trackBuffering:waiting && !self.paused && !self.seekPending && time<=self.savedTime uptime:uptime];
-    }
     if (self.seekPending) {
         BOOL reached = self.vlc && fabs(time - self.vlcIssuedTarget) <= 1.0;
         BOOL expiredSeek = uptime >= self.seekExpires;
@@ -579,6 +578,11 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian);
     if (self.vlc && vlcState == VLCMediaPlayerStateEnded) {
         [self finish:@"ended"];
         return;
+    }
+    if (!self.paused) {
+        BOOL fineClock=[self.chrome needsFineClockAtTime:time duration:duration];
+        [self scheduleTick:MSPlaybackTickInterval(self.localPlayback,self.ready,self.seekPending,
+            waiting||self.bufferingSince>0,fineClock)];
     }
     if (time == self.savedTime && duration == self.savedDuration) return;
     double boundary = [self.chrome creditsBoundaryForDuration:duration];

@@ -10,3 +10,7 @@ int MSShouldPersistProgress(double seconds, double durationSeconds) {
 double MSResumePosition(double savedSeconds, double durationSeconds) {
     return MSShouldPersistProgress(savedSeconds, durationSeconds) ? savedSeconds : 0.0;
 }
+
+double MSPlaybackTickInterval(int localPlayback, int ready, int seeking, int buffering, int needsFineClock) {
+    return localPlayback || !ready || seeking || buffering || needsFineClock ? 0.4 : 0.8;
+}
