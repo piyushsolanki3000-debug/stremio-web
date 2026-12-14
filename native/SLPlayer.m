@@ -572,7 +572,7 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian) {
         [MSVLCRetirement retire:self.vlc completion:nil];
         self.vlc = nil;
     }
-    if (self.started) [AVAudioSession.sharedInstance setActive:NO withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation error:NULL];
+    if (self.startupStarted>0) [AVAudioSession.sharedInstance setActive:NO withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation error:NULL];
     [self.chrome setPlaying:NO];
     if ([event isEqual:@"failed"]) [self.chrome showPlaybackFailure];
     else [self.chrome setLoading:NO];

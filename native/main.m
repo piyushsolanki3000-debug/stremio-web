@@ -47,6 +47,9 @@ static NSURL *HTTPSURL(id value) {
 @end
 @implementation SLRootController
 - (UIViewController *)childViewControllerForStatusBarHidden { return self.playback; }
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations {
+    return self.playback ? UIInterfaceOrientationMaskLandscape : UIInterfaceOrientationMaskAll;
+}
 @end
 
 @implementation App
@@ -341,6 +344,7 @@ static NSURL *HTTPSURL(id value) {
     [player didMoveToParentViewController:root];
     ((SLRootController *)root).playback = player;
     [root setNeedsStatusBarAppearanceUpdate];
+    [UIViewController attemptRotationToDeviceOrientation];
     [player start];
 }
 
@@ -367,6 +371,7 @@ static NSURL *HTTPSURL(id value) {
     [player didMoveToParentViewController:root];
     ((SLRootController *)root).playback = player;
     [root setNeedsStatusBarAppearanceUpdate];
+    [UIViewController attemptRotationToDeviceOrientation];
     self.web.hidden = YES;
     [player updateInterface:data];
 }
@@ -379,6 +384,7 @@ static NSURL *HTTPSURL(id value) {
     SLRootController *root = (SLRootController *)self.window.rootViewController;
     root.playback = nil;
     [root setNeedsStatusBarAppearanceUpdate];
+    [UIViewController attemptRotationToDeviceOrientation];
 }
 
 - (void)dismissTrakt {

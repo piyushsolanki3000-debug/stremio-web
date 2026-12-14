@@ -574,6 +574,7 @@ static UIImage *SLSeekThumb(void) {
 }
 
 - (void)updateCaption {
+    if (!self.cues.count && !self.caption.text.length) return;
     double rate = [self.captionModel[@"rate"] doubleValue];
     double time = self.time - [self.captionModel[@"delay"] doubleValue] -
         rate*(self.time-[self.captionModel[@"anchor"] doubleValue]);

@@ -793,7 +793,15 @@ function historyLedger(){
 }
 function historyHiddenEpisodes(item){
   var entry=historyLedger()[item._id];
-  return entry&&entry.episodes||[];
+  if(!entry)return [];
+  var hidden=(entry.episodes||[]).slice(), cached=settingsHistorySeries[item._id];
+  if(entry.bulkBitmap&&cached){
+    try{
+      var original=decodeWatch(entry.bulkBitmap,cached.ids);
+      cached.ids.forEach(function(id){if(original[id]&&(entry.restored||[]).indexOf(id)<0)hidden.push(id)});
+    }catch(error){}
+  }
+  return hidden;
 }
 function visibleWatchHistory(item){
   if(!hasWatchHistory(item))return false;
@@ -805,15 +813,16 @@ function visibleWatchHistory(item){
   if(!cached)return true;
   try{
     var watched=decodeWatch(item.state.watched,cached.ids);
-    return cached.ids.some(function(id){return watched[id]&&entry.episodes.indexOf(id)<0});
+    var hidden=historyHiddenEpisodes(item);
+    return cached.ids.some(function(id){return watched[id]&&hidden.indexOf(id)<0});
   }catch(error){return true}
 }
 function updateHistoryLedger(item,ids,clearAll){
   var ledger=historyLedger(), next=Object.assign(Object.create(null),ledger);
   var earlier=ledger[item._id];
   if(item.type==='movie')next[item._id]={count:Number(item.state.timesWatched)||0};
-  else next[item._id]={episodes:(earlier&&earlier.episodes||[]).concat(ids).filter(function(id,i,all){return all.indexOf(id)===i}),
-    bitmap:item.state.watched||'',hideTitle:clearAll};
+  else next[item._id]=Object.assign({},earlier,{episodes:(earlier&&earlier.episodes||[]).concat(ids).filter(function(id,i,all){return all.indexOf(id)===i}),
+    bitmap:item.state.watched||'',hideTitle:clearAll});
   localStorage.setItem(liteHistoryLedgerKey,JSON.stringify(next));
   liteHistoryLedger=next;
 }
@@ -822,7 +831,7 @@ function showNewHistoryCompletion(rec){
   if(!entry)return;
   var next=Object.assign(Object.create(null),ledger);
   if(rec.mediaType==='movie')delete next[rec.item];
-  else next[rec.item]=Object.assign({},entry,{hideTitle:false,episodes:entry.episodes.filter(function(id){return id!==rec.video})});
+  else next[rec.item]=Object.assign({},entry,{hideTitle:false,episodes:(entry.episodes||[]).filter(function(id){return id!==rec.video}),restored:(entry.restored||[]).concat([rec.video])});
   try{localStorage.setItem(liteHistoryLedgerKey,JSON.stringify(next));liteHistoryLedger=next}catch(error){}
 }
 
@@ -837,6 +846,21 @@ function drawSettingsHistory(){
     return (Date.parse(b.state.lastWatched)||0)-(Date.parse(a.state.lastWatched)||0);
   });
   if(!items.length){node('p','No watched titles yet.',root);return}
+  node('button','Clear Watch History',root).onclick=function(){
+    if(!confirm('Clear the displayed watch history on this device?'))return;
+    var next=Object.assign(Object.create(null),historyLedger());
+    libraryItems.filter(hasWatchHistory).forEach(function(item){
+      next[item._id]=item.type==='movie'?{count:Number(item.state.timesWatched)||0}:
+        {episodes:[],bitmap:item.state.watched||'',bulkBitmap:item.state.watched||'',hideTitle:true};
+    });
+    try{
+      localStorage.setItem(liteHistoryLedgerKey,JSON.stringify(next));
+      liteHistoryLedger=next;
+      settingsHistoryStatus.textContent='Cleared from watch history on this device.';
+      renderHomeWatchHistory();
+      drawSettingsHistory();
+    }catch(error){settingsHistoryStatus.textContent='Watch history could not be saved on this device. Try again.';}
+  };
   items.slice(0,settingsHistoryLimit).forEach(function(item){
     var row=node('article','',root);
     row.className='settingsHistoryRow';
