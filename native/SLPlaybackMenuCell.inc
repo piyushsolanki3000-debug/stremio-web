@@ -43,8 +43,10 @@
     self.detail.textColor = [UIColor colorWithWhite:.68 alpha:1];
     self.progress = [[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleDefault];
     self.progress.progressTintColor = UIColor.whiteColor;
+    self.progress.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.thumbnail addSubview:self.progress];
     self.progress.trackTintColor = [UIColor colorWithWhite:.26 alpha:1];
-    self.textStack = [[UIStackView alloc] initWithArrangedSubviews:@[self.heading,self.detail,self.progress]];
+    self.textStack = [[UIStackView alloc] initWithArrangedSubviews:@[self.heading,self.detail]];
     self.textStack.axis = UILayoutConstraintAxisVertical;
     self.textStack.spacing = 4;
     self.textColumn = [UIView new];
@@ -73,6 +75,10 @@
     self.topPadding = [self.textStack.topAnchor constraintGreaterThanOrEqualToAnchor:self.contentView.topAnchor constant:7];
     self.bottomPadding = [self.textStack.bottomAnchor constraintLessThanOrEqualToAnchor:self.contentView.bottomAnchor constant:-7];
     [NSLayoutConstraint activateConstraints:@[
+        [self.progress.leadingAnchor constraintEqualToAnchor:self.thumbnail.leadingAnchor],
+        [self.progress.trailingAnchor constraintEqualToAnchor:self.thumbnail.trailingAnchor],
+        [self.progress.bottomAnchor constraintEqualToAnchor:self.thumbnail.bottomAnchor],
+        [self.progress.heightAnchor constraintEqualToConstant:3],
         self.artSpan, self.stepSpan, self.indicatorSpan, self.rowHeight, self.topPadding, self.bottomPadding,
         [self.thumbnail.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:15],
         [self.thumbnail.centerYAnchor constraintEqualToAnchor:self.contentView.centerYAnchor],

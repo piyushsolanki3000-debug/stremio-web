@@ -42,6 +42,13 @@ static NSURL *HTTPSURL(id value) {
 @property NSUInteger batteryBridgeFromWeb;
 @end
 
+@interface SLRootController : UIViewController
+@property(nonatomic,weak) SLPlayer *playback;
+@end
+@implementation SLRootController
+- (UIViewController *)childViewControllerForStatusBarHidden { return self.playback; }
+@end
+
 @implementation App
 - (NSDictionary *)batterySample {
     UIDevice *device = UIDevice.currentDevice;
@@ -331,6 +338,8 @@ static NSURL *HTTPSURL(id value) {
         [player.view.trailingAnchor constraintEqualToAnchor:root.view.trailingAnchor]
     ]];
     [player didMoveToParentViewController:root];
+    ((SLRootController *)root).playback = player;
+    [root setNeedsStatusBarAppearanceUpdate];
     [player start];
 }
 
@@ -355,6 +364,8 @@ static NSURL *HTTPSURL(id value) {
     player.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     [root.view addSubview:player.view];
     [player didMoveToParentViewController:root];
+    ((SLRootController *)root).playback = player;
+    [root setNeedsStatusBarAppearanceUpdate];
     self.web.hidden = YES;
     [player updateInterface:data];
 }
@@ -364,6 +375,9 @@ static NSURL *HTTPSURL(id value) {
     self.player = nil;
     self.playerToken = nil;
     self.web.hidden = NO;
+    SLRootController *root = (SLRootController *)self.window.rootViewController;
+    root.playback = nil;
+    [root setNeedsStatusBarAppearanceUpdate];
 }
 
 - (void)dismissTrakt {
@@ -536,7 +550,7 @@ static NSURL *HTTPSURL(id value) {
     self.downloads.changed = ^(NSArray *items) { [weakSelf send:@"liteNativeDownloads" arguments:@[items]]; };
 
     self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
-    UIViewController *root = [UIViewController new];
+    SLRootController *root = [SLRootController new];
     root.view.backgroundColor = UIColor.blackColor;
     WKWebViewConfiguration *config = [WKWebViewConfiguration new];
     config.allowsInlineMediaPlayback = YES;

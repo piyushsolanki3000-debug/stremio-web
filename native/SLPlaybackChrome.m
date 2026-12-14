@@ -72,6 +72,7 @@ static UIImage *SLSeekThumb(void) {
 @property(nonatomic,strong) UIButton *loadingSources;
 @property(nonatomic,strong) UIButton *panelClose;
 @property(nonatomic,strong) UIButton *panelBack;
+@property(nonatomic,strong) UIButton *seasonButton;
 @property(nonatomic,strong) UILabel *caption;
 @property(nonatomic,strong) UIButton *pauseButton;
 @property(nonatomic,strong) UIButton *skipButton;
@@ -254,6 +255,11 @@ static UIImage *SLSeekThumb(void) {
     self.panelBack = [self iconButton:@"back" action:@"menuBack" label:@"Back" size:22];
     [self.panel addSubview:self.panelClose];
     [self.panel addSubview:self.panelBack];
+    self.seasonButton = [self button:nil action:@"seasons"];
+    self.seasonButton.hidden = YES;
+    self.seasonButton.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+    self.seasonButton.titleLabel.font = [UIFont systemFontOfSize:18 weight:UIFontWeightSemibold];
+    [self.panel addSubview:self.seasonButton];
     self.table = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
     self.table.backgroundColor = UIColor.clearColor;
     self.table.separatorStyle = UITableViewCellSeparatorStyleNone;
@@ -288,6 +294,7 @@ static UIImage *SLSeekThumb(void) {
     self.panel.frame = CGRectMake(w-panelWidth,0,panelWidth,h);
     CGFloat headingX = self.panelBack.hidden ? 15 : 48;
     self.panelTitle.frame = CGRectMake(headingX,4,panelWidth-headingX-50,44);
+    self.seasonButton.frame = self.panelTitle.frame;
     self.panelClose.frame = CGRectMake(panelWidth-49,4,44,44);
     self.panelBack.frame = CGRectMake(2,4,44,44);
     self.table.frame = CGRectMake(0,52,panelWidth,h-52);
@@ -373,8 +380,8 @@ static UIImage *SLSeekThumb(void) {
     self.controls.hidden = loading;
     self.loadingTools.hidden = !loading || !self.panel.hidden;
     self.artwork.hidden = !loading;
-    self.status.hidden = !loading;
-    self.status.text = loading ? @"Loading video…" : nil;
+    self.status.hidden = YES;
+    self.status.text = nil;
     if (!loading) {
         [self.artworkTask cancel];
         self.artworkTask = nil;
@@ -384,6 +391,7 @@ static UIImage *SLSeekThumb(void) {
 
 - (void)showPlaybackFailure {
     [self setLoading:YES];
+    self.status.hidden = NO;
     self.status.text = @"Playback failed · Choose another source";
 }
 
@@ -593,12 +601,28 @@ static UIImage *SLSeekThumb(void) {
     self.menuGeneration++;
     self.rows = menu[@"rows"];
     self.panelTitle.text = menu[@"title"];
+    self.panelTitle.hidden = [menu[@"seasonPicker"] boolValue];
+    self.seasonButton.hidden = !self.panelTitle.hidden;
+    [self.seasonButton setTitle:[menu[@"title"] stringByAppendingString:@" ▾"] forState:UIControlStateNormal];
+    self.seasonButton.accessibilityLabel = [NSString stringWithFormat:@"%@, choose season",menu[@"title"]];
     self.panelBack.hidden = ![menu[@"back"] boolValue];
     self.panel.hidden = NO;
     self.skipButton.hidden = YES;
     [self setNeedsLayout];
     [self.table reloadData];
-    if (changedPage) [self.table setContentOffset:CGPointMake(0,-self.table.contentInset.top) animated:NO];
+    if (changedPage) {
+        [self.table setContentOffset:CGPointMake(0,-self.table.contentInset.top) animated:NO];
+        if ([menu[@"focusCurrent"] boolValue]) {
+            NSUInteger index = [self.rows indexOfObjectPassingTest:^BOOL(NSDictionary *row, NSUInteger i, BOOL *stop) {
+                return [row[@"current"] boolValue];
+            }];
+            if (index != NSNotFound) {
+                [self layoutIfNeeded];
+                [self.table scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:index inSection:0]
+                                 atScrollPosition:UITableViewScrollPositionMiddle animated:NO];
+            }
+        }
+    }
     [self reveal];
 }
 

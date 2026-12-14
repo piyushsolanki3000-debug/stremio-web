@@ -865,7 +865,7 @@ function liteNativeCaptionAt(time) {
 
 var nativeUIKitMenuObserver, nativeUIKitMenuType, nativeUIKitActions = Object.create(null);
 var nativeUIKitMenuSerial = 0;
-var nativeUIKitMenuBack, nativeUIKitMenuSignature;
+var nativeUIKitMenuBack, nativeUIKitMenuSignature, nativeUIKitSeasonPicker;
 var nativeUIKitOnline = !!window.liteNativeUIKit;
 var nativeUIKitPendingState;
 function nativeUIKitPrepare(media,title){
@@ -960,6 +960,7 @@ function nativeUIKitStopMenu() {
   nativeUIKitMenuObserver=null;
   nativeUIKitMenuType='';
   nativeUIKitMenuBack=null;
+  nativeUIKitSeasonPicker=null;
   nativeUIKitMenuSignature='';
   nativeUIKitActions=Object.create(null);
 }
@@ -1108,11 +1109,6 @@ function nativeUIKitEpisodes(season) {
     var rows=[];
     nativeUIKitActions=Object.create(null);
     nativeUIKitMenuSerial=0;
-    nativeUIKitRow(rows,'Seasons',null,null,null,'section');
-    keys.forEach(function(key){
-      nativeUIKitRow(rows,title(key),function(){nativeUIKitEpisodes(key)}).selected=key===season;
-    });
-    nativeUIKitRow(rows,'Episodes',null,null,null,'section');
     list.filter(function(ep){return String(ep.season==null?'Other':ep.season)===season})
       .sort(function(a,b){return a.episode-b.episode}).forEach(function(ep){
       var percent=liteEpisodeProgress(ctx.item,ep.id,history[ep.id]);
@@ -1125,9 +1121,20 @@ function nativeUIKitEpisodes(season) {
       row.current=row.selected=ep.id===rec.video;
       if(percent>0)row.progress=percent;
     });
-    nativeUIKitSendMenu({title:title(season),page:'episodes:'+season,rows:rows});
+    nativeUIKitSendMenu({title:title(season),page:'episodes:'+season,seasonPicker:keys.length>1,
+      focusCurrent:true,rows:rows});
   }
   draw();
+  nativeUIKitSeasonPicker=function(){
+    nativeUIKitMenuType='seasons';
+    nativeUIKitMenuBack=function(){nativeUIKitEpisodes(season)};
+    nativeUIKitActions=Object.create(null);
+    var rows=[];
+    keys.forEach(function(key){
+      nativeUIKitRow(rows,title(key),function(){nativeUIKitEpisodes(key)}).selected=key===season;
+    });
+    nativeUIKitSendMenu({title:'Choose season',page:'seasons',back:true,rows:rows});
+  };
   if(season==='0')liteLoadSpecialArtwork(ctx,draw);
 }
 
@@ -1153,6 +1160,8 @@ window.liteNativeInterfaceAction = function(token, action, value, confirmedTime,
     nativeUIKitEpisodes();
   }else if(action==='dismissMenu'){
     nativeUIKitStopMenu();liteClosePanel();
+  }else if(action==='seasons'){
+    if(nativeUIKitSeasonPicker)nativeUIKitSeasonPicker();
   }else if(action==='menuBack'){
     if(nativeUIKitMenuBack)nativeUIKitMenuBack();
   }else if(action==='select'){

@@ -103,6 +103,8 @@
     if ([payload[@"dismissMenu"] boolValue]) [self.chrome clearMenu];
 }
 
+- (BOOL)prefersStatusBarHidden { return YES; }
+
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
     CGSize size = self.view.bounds.size;
