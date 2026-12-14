@@ -84,3 +84,13 @@ code = code.replace("        if (texture == nil) {\n            texture = [self 
         if (texture == nil && cpuLocked) {{
             texture = [self uploadPlane:""")
 textures.write_text(source[:start] + code)
+
+# The borrowed attachment is used only for the nil check and works on iOS 12.
+metal_view = Path("ijkmedia/ijksdl/metal/FSMetalView.m")
+replace(metal_view,
+        "CFDictionaryRef cleanAperture = CVBufferCopyAttachment(pixelBuffer, kCVImageBufferCleanApertureKey, NULL);",
+        "CFTypeRef cleanAperture = CVBufferGetAttachment(pixelBuffer, kCVImageBufferCleanApertureKey, NULL);")
+replace(metal_view, "        } else {\n            CFRelease(cleanAperture);\n        }", "        }")
+# The content-source instance is created only inside the existing OS availability guard.
+replace(wrapper, "    AVPictureInPictureControllerContentSource *_pipContentSource;",
+        "    id _pipContentSource;")
