@@ -825,6 +825,16 @@ function nativeDownloadAction(actions, m, meta, getEpisodes) {
    if(report.ongoingBufferLimit!=null)el('batteryOngoingLimit').value=report.ongoingBufferLimit;
    var out = el('batteryResults'); out.textContent = '';
    function line(parent, label, value) { node('p',label + ': ' + value,parent); }
+   if (Array.isArray(report.mkvStartup) && report.mkvStartup.length) {
+     var startup = node('details', '', out);
+     node('summary', 'Recent MKV startup attempts', startup);
+     report.mkvStartup.slice().reverse().forEach(function(attempt) {
+       var list = node('ol', '', startup);
+       attempt.forEach(function(entry) {
+         node('li', entry.stage + (entry.detail ? ' · ' + entry.detail : ''), list);
+       });
+     });
+   }
    function pct(v) { return typeof v==='number' && v>=0 ? Math.round(v*100)+'%' : 'Unavailable'; }
    function num(v) { return typeof v==='number' && isFinite(v) && v>=0 ? v.toFixed(1) : 'Unavailable'; }
    var c=report.current||{};

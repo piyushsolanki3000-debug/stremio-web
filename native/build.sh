@@ -19,11 +19,23 @@ sips -z 152 152 native/AppIcon.png --out "$APP/AppIcon76@2x.png"
 sips -z 167 167 native/AppIcon.png --out "$APP/AppIcon83.5@2x.png"
 xcrun --sdk iphoneos ibtool --minimum-deployment-target 12.0 --target-device ipad \
   --compile "$APP/LaunchScreen.storyboardc" native/LaunchScreen.storyboard
+objects_dir=$(mktemp -d)
+trap 'rm -rf "$objects_dir"' EXIT
+objects=()
+for source in native/main.m native/SLPlayer.m native/SLPlaybackChrome.m native/SLDownloads.m \
+    native/SLAudioSampler.m native/MSPlaybackPolicy.c native/SLContainerProbe.c native/SLBatteryPolicy.c; do
+  object="$objects_dir/$(basename "$source").o"
+  xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=12.0 \
+    -g -fobjc-arc -Werror=unguarded-availability -F "$(dirname "$FS")" \
+    -c "$source" -o "$object"
+  objects+=("$object")
+done
 xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=12.0 \
-  -g -fobjc-arc -Werror=unguarded-availability -framework UIKit -framework WebKit \
-  -framework CoreGraphics -framework ImageIO -framework AVFoundation -framework AVKit -framework CoreMedia -framework MediaToolbox -framework MediaPlayer -framework VideoToolbox -framework QuartzCore \
+  -framework UIKit -framework WebKit -framework CoreGraphics -framework ImageIO \
+  -framework AVFoundation -framework AVKit -framework CoreMedia -framework MediaToolbox \
+  -framework MediaPlayer -framework VideoToolbox -framework QuartzCore \
   -F "$(dirname "$FS")" -framework FSPlayer -Wl,-rpath,@executable_path/Frameworks \
-  native/main.m native/SLPlayer.m native/SLPlaybackChrome.m native/SLDownloads.m native/SLAudioSampler.m native/MSPlaybackPolicy.c native/SLContainerProbe.c native/SLBatteryPolicy.c -o "$APP/StremioLab"
+  "${objects[@]}" -o "$APP/StremioLab"
 mkdir -p "$APP/Frameworks" "$APP/Licenses"
 ditto "$FS" "$APP/Frameworks/FSPlayer.framework"
 cp fsplayer-build/COPYING.LGPLv2.1 "$APP/Licenses/FSPlayer-LGPL.txt"
@@ -68,6 +80,7 @@ for binary in "$APP/StremioLab" "$APP/Frameworks/FSPlayer.framework/FSPlayer"; d
     xcrun dsymutil "$binary" -o "LabDebug/$name.dSYM"
   fi
   uuid=$(xcrun dwarfdump --uuid "$binary" | awk '{print $2}')
+  test -s "LabDebug/$name.dSYM/Contents/Resources/DWARF/$name"
   test -n "$uuid"
   test "$uuid" = "$(xcrun dwarfdump --uuid "LabDebug/$name.dSYM" | awk '{print $2}')"
   printf '%s arm64 %s\n' "$name" "$uuid" | tee -a LabDebug/UUIDs.txt
