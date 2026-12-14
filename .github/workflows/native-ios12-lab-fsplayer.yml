@@ -47,6 +47,7 @@ jobs:
       - name: Test source filtering and playback policies
         run: |
           node tests/native-source-ranking.cjs
+          node tests/lab-account-isolation.cjs
           cc native/tests/playback-clock.c native/MSPlaybackPolicy.c -lm -o "$RUNNER_TEMP/playback-clock"
           "$RUNNER_TEMP/playback-clock"
           cc native/tests/battery-policy.c native/SLBatteryPolicy.c -lm -o "$RUNNER_TEMP/battery-policy"

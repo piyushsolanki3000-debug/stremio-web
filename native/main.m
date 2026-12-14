@@ -231,7 +231,7 @@ static NSURL *HTTPSURL(id value) {
 }
 - (void)batteryReport {
     [self send:@"liteBatteryReport" arguments:@[@{@"schema":@2, @"enabled":@([self batteryEnabled]),
-        @"version":[self batteryVersion], @"totals":[self batteryTotals],
+        @"version":[self batteryVersion], @"build":NSBundle.mainBundle.infoDictionary[@"CFBundleVersion"] ?: @"", @"totals":[self batteryTotals],
         @"os":UIDevice.currentDevice.systemVersion, @"device":UIDevice.currentDevice.model,
         @"earlyBufferLimit":@([self bufferTolerance:@"liteEarlyBufferLimit" fallback:2]),
         @"ongoingBufferLimit":@([self bufferTolerance:@"liteOngoingBufferLimit" fallback:1]),
@@ -437,7 +437,8 @@ static NSURL *HTTPSURL(id value) {
                 lastOfflineSave = ended ? 0 : time;
                 [self.downloads savePosition:lastOfflineSave identifier:identifier];
             }
-            [self send:@"liteNativePlayback" arguments:@[token, event, @(time), @(duration), @(sequence)]];
+            [self send:@"liteNativePlayback" arguments:@[token, event, @(time), @(duration), @(sequence),
+                [event isEqual:@"failed"] ? ([self.player batteryDiagnostics][@"playbackFailure"] ?: @"") : @""]];
         }];
     player.collectBatteryDiagnostics = [self batteryEnabled];
     player.batterySaverAtStart=saver;
@@ -700,6 +701,10 @@ static NSURL *HTTPSURL(id value) {
     config.allowsInlineMediaPlayback = YES;
     for (NSString *name in @[@"stremioAPI", @"stremioMedia"])
         [config.userContentController addScriptMessageHandler:self name:name];
+    NSURL *overlay = [bundle URLForResource:@"library-overlay" withExtension:@"js"];
+    NSString *isolation = [NSString stringWithContentsOfURL:overlay encoding:NSUTF8StringEncoding error:NULL];
+    if (isolation.length) [config.userContentController addUserScript:[[WKUserScript alloc]
+        initWithSource:isolation injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
     NSURL *bridge = [bundle URLForResource:@"account-bridge" withExtension:@"js"];
     NSString *source = [NSString stringWithContentsOfURL:bridge encoding:NSUTF8StringEncoding error:NULL];
     [config.userContentController addUserScript:[[WKUserScript alloc] initWithSource:@"window.liteNativeUIKit = true;"

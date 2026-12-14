@@ -8,7 +8,7 @@ APP=Payload/StremioLab.app
 FS="${FSPLAYER_FRAMEWORK:?Set FSPLAYER_FRAMEWORK}"
 mkdir -p "$APP"
 python3 native/bundle-lite.py "$APP/Lite/index.html"
-cp native/Info.plist native/account-bridge.js native/StremIOS-LICENSE.txt "$APP/"
+cp native/Info.plist native/account-bridge.js native/lab/library-overlay.js native/StremIOS-LICENSE.txt "$APP/"
 cp LICENSE.md "$APP/Stremio-Web-LICENSE.md"
 sips -z 72 72 native/AppIcon.png --out "$APP/AppIcon72.png"
 sips -z 144 144 native/AppIcon.png --out "$APP/AppIcon72@2x.png"
@@ -28,6 +28,11 @@ cp fsplayer-build/COPYING.LGPLv2.1 "$APP/Licenses/FSPlayer-LGPL.txt"
 cp fsplayer-build/NOTICE FSPlayer-Lab.patch "$APP/Licenses/"
 cp native/lab/FSPlayer-NOTICE.txt "$APP/Licenses/"
 test -s "$APP/Frameworks/FSPlayer.framework/default.metallib"
+curl -fsSL --retry 3 https://curl.se/ca/cacert-2026-12-03.pem -o "$APP/Licenses/media-roots.pem"
+echo "e356a5219f234da64b8589947e3a6f1ed9fc0906358c8d354d804bf3c0ff2f12  $APP/Licenses/media-roots.pem" | shasum -a 256 -c
+xcrun strings "$APP/Frameworks/FSPlayer.framework/FSPlayer" > /tmp/stremio-lab-framework-strings.txt
+grep -F -- '--disable-nonfree' /tmp/stremio-lab-framework-strings.txt > /dev/null
+if grep -E -- '(^| )--enable-nonfree( |$)' /tmp/stremio-lab-framework-strings.txt; then exit 1; fi
 test "$(plutil -extract CFBundleIdentifier raw "$APP/Info.plist")" = com.stremiolite.lab
 test "$(plutil -extract CFBundleVersion raw "$APP/Info.plist")" = 1
 test "$(plutil -extract CFBundleDisplayName raw "$APP/Info.plist")" = 'Stremio Lab'

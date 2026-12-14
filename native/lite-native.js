@@ -311,7 +311,7 @@ function playbackMatches() {
     v.getAttribute('src') === playingRecord.url;
 }
 
-window.liteNativePlayback = function(token, event, time, duration, sequence) {
+window.liteNativePlayback = function(token, event, time, duration, sequence, failure) {
   var rec = playingRecord, state = rec && rec.native;
   if (!state || token !== state.token) return;
   if (state.phase === 'closed' && event !== 'closed') return;
@@ -347,10 +347,10 @@ window.liteNativePlayback = function(token, event, time, duration, sequence) {
     if (rec.offline) {
       nativeSend('dismissPlayback',{token:token});
       show('nativeDownloads');
-      el('nativeDownloadStatus').textContent = 'This download could not play.';
+      el('nativeDownloadStatus').textContent = failure || 'This download could not play.';
     } else if (!rec.automatic) {
       liteHideLoadingArt();
-      el('litePlayerStatus').textContent = 'Playback failed. Choose another source.';
+      el('litePlayerStatus').textContent = failure || 'Playback failed. Choose another source.';
       liteShowSources();
       if(nativeUIKitOnline)nativeUIKitMirrorMenu('sources');
     }

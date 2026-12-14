@@ -4,3 +4,7 @@ The included FSPlayer-Lab.patch and this project's native-ios12-lab workflow rep
 Pinned dependency source, patches and build scripts:
 https://github.com/debugly/MRFFToolChainBuildShell/tree/bfd48e05603c98e48e8d0d30c8aab0c8bf900ee9
 The framework is dynamically linked. Replace Payload/StremioLab.app/Frameworks/FSPlayer.framework with an ABI-compatible build and re-sign the framework and app using the same device installation method.
+
+The media TLS root bundle is derived from Mozilla NSS, distributed by curl under MPL 2.0:
+https://curl.se/docs/caextract.html
+https://www.mozilla.org/MPL/2.0/

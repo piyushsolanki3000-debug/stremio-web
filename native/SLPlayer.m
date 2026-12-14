@@ -6,6 +6,7 @@
 #import <AVKit/AVKit.h>
 #import <VideoToolbox/VideoToolbox.h>
 #import <FSPlayer/FSPlayer.h>
+#include <errno.h>
 #import <math.h>
 
 // StremIOS, Siddhant Rai. See StremIOS-LICENSE.txt.
@@ -21,6 +22,8 @@
 @property(nonatomic,strong) AVPlayerLayer *appleLayer;
 @property(nonatomic,strong) FSPlayer *fs;
 @property(nonatomic,strong) id fsFinished;
+@property(nonatomic,strong) id fsSeekObserver;
+@property BOOL fsResumeConfirmed;
 @property(nonatomic,copy) NSString *playbackFailure;
 @property(nonatomic,strong) UIView *surface;
 @property BOOL resumeRequested;
@@ -128,7 +131,11 @@
         self.saverRelaxed=self.saverRelaxed||[payload[@"relaxed"] boolValue];
         [self.chrome updateBatterySaver:[payload[@"batterySaver"] boolValue] announce:YES];
     }
-    if ([payload[@"captions"] isKindOfClass:NSDictionary.class]) [self.chrome setCaptionModel:payload[@"captions"]];
+    if ([payload[@"captions"] isKindOfClass:NSDictionary.class]) {
+        NSDictionary *model = payload[@"captions"];
+        [self.chrome setCaptionModel:model];
+        self.fs.currentSubtitleExtraDelay = [model[@"delay"] floatValue];
+    }
     if ([payload[@"menu"] isKindOfClass:NSDictionary.class]) [self.chrome showMenu:payload[@"menu"]];
     if ([payload[@"dismissMenu"] boolValue]) [self.chrome clearMenu];
 }
@@ -243,6 +250,8 @@
     [options setPlayerOptionIntValue:1 forKey:@"videotoolbox_hwaccel"];
     [options setPlayerOptionIntValue:0 forKey:@"copy_hw_frame"];
     [options setFormatOptionIntValue:1 forKey:@"tls_verify"];
+    NSString *roots = [NSBundle.mainBundle pathForResource:@"media-roots" ofType:@"pem" inDirectory:@"Licenses"];
+    if (roots.length) [options setFormatOptionValue:roots forKey:@"ca_file"];
     self.fs = [[FSPlayer alloc] initWithContent:self.url.absoluteString options:options];
     if (!self.fs || !self.fs.view) {
         self.playbackFailure = @"FSPlayer could not create a Metal renderer";
@@ -266,10 +275,26 @@
             if (reason == FSFinishReasonPlaybackEnded && player.ready) [player finish:@"ended"];
             else if (reason == FSFinishReasonPlaybackError) {
                 NSString *message = note.userInfo[@"msg"];
-                player.playbackFailure = [NSString stringWithFormat:@"FSPlayer: %@", message ?: @"Playback error"];
+                int code = [note.userInfo[@"code"] intValue];
+                player.playbackFailure = code == -ENOTSUP ?
+                    @"FSPlayer requires hardware-decoded H.264 for MKV" :
+                    [NSString stringWithFormat:@"FSPlayer: %@", message ?: @"Playback error"];
                 [player finish:@"failed"];
             }
         });
+    }];
+    self.fsSeekObserver = [NSNotificationCenter.defaultCenter addObserverForName:FSPlayerAccurateSeekCompleteNotification
+        object:self.fs queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+        SLPlayer *player = weakSelf;
+        if (!player || player.closed || player.fs != note.object) return;
+        double position = [note.userInfo[FSPlayerDidAccurateSeekCompleteCurPos] doubleValue] / 1000;
+        if (!player.ready && player.resumeRequested) {
+            if (fabs(position - MSResumePosition(player.offset, player.fs.duration)) <= 2)
+                player.fsResumeConfirmed = YES;
+        } else if (player.seekPending && fabs(position - player.fsIssuedTarget) <= 2) {
+            if (player.fsIssuedTarget != player.seekTarget) [player issueFSSeek];
+            else [player completeSeek:YES time:position];
+        }
     }];
     [self.fs prepareToPlay];
     if (self.offset > 0) self.fs.playbackVolume = 0;
@@ -347,14 +372,16 @@
     NSMutableArray<NSDictionary *> *tracks = [NSMutableArray array];
     for (NSDictionary *stream in streams) {
         if (![stream[FS_KEY_STREAM_TYPE] isEqual:type]) continue;
-        NSNumber *identifier = stream[FS_KEY_STREAM_IDX];
-        if (![identifier isKindOfClass:NSNumber.class] || identifier.integerValue < 0) continue;
+        id index = stream[FS_KEY_STREAM_IDX];
+        if (![index respondsToSelector:@selector(integerValue)] || [index integerValue] < 0) continue;
+        NSNumber *identifier = @([index integerValue]);
+        id selectedIndex = selected[FS_KEY_STREAM_IDX];
         NSString *name = stream[FS_KEY_TITLE];
         if (!name.length) name = stream[FS_KEY_LANGUAGE];
         if (!name.length) name = stream[FS_KEY_CODEC_NAME];
         [tracks addObject:@{@"id":identifier, @"name":name.length ? name :
             [NSString stringWithFormat:@"Track %lu", (unsigned long)tracks.count + 1],
-            @"selected":@([identifier isEqual:selected[FS_KEY_STREAM_IDX]])}];
+            @"selected":@(selectedIndex && [selectedIndex integerValue] == identifier.integerValue)}];
     }
     return tracks;
 }
@@ -512,7 +539,7 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian);
         double target = MSResumePosition(self.offset, duration);
         if (target > 0) {
             if (self.fs) {
-                if (fabs(time - target) > 2) {
+                if (!self.fsResumeConfirmed) {
                     if (!self.seeking && !self.resumeRequested) {
                         self.resumeRequested = YES;
                         self.fs.currentPlaybackTime = target;
@@ -574,11 +601,8 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian);
     if (self.collectBatteryDiagnostics)
         [self trackBuffering:waiting && !self.paused && !self.seekPending && time<=self.savedTime uptime:uptime];
     if (self.seekPending) {
-        BOOL reached = self.fs && fabs(time - self.fsIssuedTarget) <= 1.0;
         BOOL expiredSeek = uptime >= self.seekExpires;
-        if (self.fs && (reached || expiredSeek) && self.fsIssuedTarget != self.seekTarget) [self issueFSSeek];
-        else if (reached) [self completeSeek:YES time:time];
-        else if (expiredSeek) [self completeSeek:NO time:0];
+        if (expiredSeek) [self completeSeek:NO time:0];
         return;
     }
     if (self.seekConfirmedAt > 0) {
@@ -695,6 +719,8 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian) {
     if (self.fs) {
         if (self.fsFinished) [NSNotificationCenter.defaultCenter removeObserver:self.fsFinished];
         self.fsFinished = nil;
+        if (self.fsSeekObserver) [NSNotificationCenter.defaultCenter removeObserver:self.fsSeekObserver];
+        self.fsSeekObserver = nil;
         [self.fs.view removeFromSuperview];
         [self.fs shutdown];
         self.fs = nil;
