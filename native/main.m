@@ -93,7 +93,8 @@ static NSURL *HTTPSURL(id value) {
         bucket[@"benchmarkSeconds"] = @(Number(bucket[@"benchmarkSeconds"]) + seconds);
         bucket[@"benchmarkDrain"] = @(Number(bucket[@"benchmarkDrain"]) + drain);
     }
-    NSString *engine = String(entry[@"engine"][@"engine"]);
+    NSString *engine = String(entry[@"engine"][@"path"]);
+    if (!engine.length) engine = String(entry[@"engine"][@"engine"]);
     if (engine.length && ![engine isEqual:@"Unavailable"]) {
         NSMutableDictionary *engines = [bucket[@"engines"] mutableCopy] ?: [NSMutableDictionary dictionary];
         NSMutableDictionary *engineBucket = [engines[engine] mutableCopy] ?: [NSMutableDictionary dictionary];

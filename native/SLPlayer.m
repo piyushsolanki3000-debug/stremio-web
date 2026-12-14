@@ -2,6 +2,7 @@
 #import "SLPlaybackChrome.h"
 #import "SLAudioSampler.h"
 #import "MSPlaybackPolicy.h"
+#import "SLContainerProbe.h"
 #import <AVKit/AVKit.h>
 #import <VideoToolbox/VideoToolbox.h>
 #import <MobileVLCKit/MobileVLCKit.h>
@@ -9,6 +10,7 @@
 
 // StremIOS, Siddhant Rai. See StremIOS-LICENSE.txt.
 #include "SLVLCRetirement.inc"
+#include "SLRangeProbe.inc"
 
 @interface SLPlayer ()
 @property(nonatomic,strong) NSURL *url;
@@ -43,6 +45,11 @@
 @property double lastBridgeUpdate;
 @property NSUInteger progressMessages;
 @property NSInteger vlcLostAtReady;
+@property(nonatomic,strong) SLRangeProbe *probe;
+@property(nonatomic,copy) NSString *routeReason;
+@property(nonatomic,copy) NSString *fallbackReason;
+@property double startupStarted;
+@property double startupSeconds;
 @end
 
 @implementation SLPlayer
@@ -120,10 +127,40 @@
 }
 
 - (void)start {
-    if (self.started || self.closed) return;
+    if (self.started || self.probe || self.closed) return;
     AVAudioSession *audio = AVAudioSession.sharedInstance;
     [audio setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeMoviePlayback options:0 error:NULL];
     [audio setActive:YES error:NULL];
+    self.startupStarted=NSProcessInfo.processInfo.systemUptime;
+    if (self.url.isFileURL) {
+        NSFileHandle *file = [NSFileHandle fileHandleForReadingFromURL:self.url error:NULL];
+        NSData *bytes = [file readDataOfLength:64];
+        [file closeFile];
+        [self routeContainer:SLDetectContainer(bytes.bytes,bytes.length)];
+    } else if (!self.format.length || [self.format isEqual:@"unknown"]) {
+        self.probe=[SLRangeProbe new];
+        __weak SLPlayer *weakSelf=self;
+        [self.probe start:self.url completion:^(SLContainer container) {
+            SLPlayer *player=weakSelf;
+            player.probe=nil;
+            [player routeContainer:container];
+        }];
+    } else [self routeContainer:SLContainerUnknown];
+}
+
+- (void)routeContainer:(SLContainer)container {
+    if (self.closed) return;
+    if (container==SLContainerEBML) {
+        self.format=@"mkv";
+        self.routeReason=@"EBML container detected; retain embedded tracks";
+    } else if(container==SLContainerISO) {
+        self.format=@"mp4";
+        self.routeReason=@"ISO media header; AVPlayer checks stream compatibility";
+    } else if(container==SLContainerHLS) {
+        self.format=@"hls";
+        self.routeReason=@"HLS playlist header";
+    } else if([self.format isEqual:@"mkv"]) self.routeReason=@"Matroska source hint; retain embedded tracks";
+    else self.routeReason=@"AVPlayer compatibility trial";
     if ([self.format isEqualToString:@"mkv"]) [self startVLC];
     else [self startApple];
     [self scheduleTick:0.4];
@@ -355,6 +392,7 @@
     if (failed || (!self.ready && expired)) {
         if (!self.vlc && !self.ready && ![self.format isEqualToString:@"hls"]) {
             self.seeking = NO;
+            self.fallbackReason=failed ? @"AVPlayer reported an item error" : @"AVPlayer startup timed out";
             [self startVLC];
         } else {
             [self finish:@"failed"];
@@ -407,6 +445,7 @@
         }
         if (self.apple && time <= 0) return;
         self.ready = YES;
+        self.startupSeconds=NSProcessInfo.processInfo.systemUptime-self.startupStarted;
         if (self.collectBatteryDiagnostics && self.vlc) self.vlcLostAtReady = self.vlc.media.statistics.lostPictures;
         self.lastBridgeUpdate = NSProcessInfo.processInfo.systemUptime;
         NSLog(@"Lite playback engine: %@; hardware decoding requested for VLC, actual decoder not verified", self.vlc ? @"VLC" : @"AVPlayer");
@@ -466,7 +505,12 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian) {
     NSMutableDictionary *d = [@{@"engine": self.vlc ? @"VLC" : (self.apple ? @"AVPlayer" : @"Unavailable"),
         @"hardware": self.vlc ? @"Requested; actual decoder unverified" : @"System managed; actual decoder unverified",
         @"format": self.format ?: @"Unknown", @"interface":@"UIKit", @"webKit":@"Browsing view hidden",
-        @"progressMessages":@(self.progressMessages)} mutableCopy];
+        @"progressMessages":@(self.progressMessages),
+        @"path":self.vlc ? @"Direct VLC" : @"Direct AVPlayer",
+        @"routeReason":self.routeReason ?: @"Unavailable",
+        @"fallbackReason":self.fallbackReason ?: @"None",
+        @"startupSeconds":@(self.startupSeconds), @"decoderStatus":@"Unavailable",
+        @"remuxOverhead":@"No remux for this session"} mutableCopy];
     if (self.vlc) {
         VLCMediaStats stats = self.vlc.media.statistics;
         d[@"displayedPictures"] = @(stats.displayedPictures);
@@ -520,6 +564,8 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian) {
     }
     if (self.collectBatteryDiagnostics && self.ready) self.finalDiagnostics = [self batteryDiagnostics];
     self.closed = YES;
+    [self.probe cancel];
+    self.probe=nil;
     [self.timer invalidate];
     [self removeApple];
     if (self.vlc) {

@@ -806,6 +806,11 @@ function nativeDownloadAction(actions, m, meta, getEpisodes) {
      line(d,'Engine',s.engine.engine||'Unknown');
      line(d,'Container',s.engine.format||'Unknown');
      line(d,'Playback interface',s.engine.interface||'Unavailable');
+     [['Playback path','path'],['Engine selection','routeReason'],['Engine fallback','fallbackReason'],
+       ['Decoder status','decoderStatus'],['Remux overhead','remuxOverhead']].forEach(function(field){
+         line(d,field[0],s.engine[field[1]]||'Unavailable');
+       });
+     if(s.engine.startupSeconds!=null)line(d,'Playback startup',num(s.engine.startupSeconds)+' s');
      line(d,'VideoToolbox capability',s.engine.hardwareCapability||'Unavailable');
      line(d,'WebKit',s.engine.webKit||'Unavailable');
      line(d,'WebKit process CPU and memory','Unavailable via public API');
