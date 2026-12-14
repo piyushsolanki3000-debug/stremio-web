@@ -52,7 +52,7 @@ test "$(plutil -extract CFBundleVersion raw "$APP/Info.plist")" = "$BUILD"
 test "$(plutil -extract CFBundleDisplayName raw "$APP/Info.plist")" = 'Stremio Lab'
 codesign --force --sign - --timestamp=none "$APP/Frameworks/FSPlayer.framework"
 plutil -lint "$APP/Info.plist"
-test "$(plutil -extract MinimumOSVersion raw "$APP/Info.plist")" = "$BUILD"2.0
+test "$(plutil -extract MinimumOSVersion raw "$APP/Info.plist")" = 12.0
 test "$(plutil -extract CFBundleShortVersionString raw "$APP/Info.plist")" = "$VERSION"
 for binary in "$APP/StremioLab" "$APP/Frameworks/FSPlayer.framework/FSPlayer"; do
   test "$(xcrun lipo -archs "$binary")" = arm64
