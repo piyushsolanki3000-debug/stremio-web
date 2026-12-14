@@ -321,6 +321,7 @@ extern void FSLabStartupStage(NSString *stage, NSString *detail);
             if (player && !player.closed) {
                 player.fsFirstFrameReady = YES;
                 player.fsGPUReadyAt = NSProcessInfo.processInfo.systemUptime;
+                if (!player.ready) [player tick];
             }
         }];
         self.fsBufferObserver = [NSNotificationCenter.defaultCenter addObserverForName:FSPlayerLoadStateDidChangeNotification
@@ -362,7 +363,12 @@ extern void FSLabStartupStage(NSString *stage, NSString *detail);
             double position = [note.userInfo[FSPlayerDidAccurateSeekCompleteCurPos] doubleValue] / 1000;
             if (!player.ready && player.resumeRequested) {
                 if (fabs(position - MSResumePosition(player.offset, player.fs.duration)) <= 2)
+                {
                     player.fsResumeConfirmed = YES;
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        if (!player.closed && !player.ready) [player tick];
+                    });
+                }
             } else if (player.seekPending && fabs(position - player.fsIssuedTarget) <= 2) {
                 if (player.fsIssuedTarget != player.seekTarget) [player issueFSSeek];
                 else [player completeSeek:YES time:position];

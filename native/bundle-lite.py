@@ -57,6 +57,7 @@ replace('<div class="settingsCard"><h3>Trakt sync</h3>',
         '<label><input id="labLegacyScheduler" type="checkbox"> Use Build 3 scheduling and bridge cadence for the next MKV</label>'
         '<label><input id="labProfileThreads" type="checkbox"> Profile native threads for 30 seconds on the next MKV</label>'
         '<p>Profiling runs are excluded from controlled benchmarks.</p></details>'
+        '<button id="labExportRaw">Share raw session archive</button>'
         '<button id="batteryRefresh">Refresh diagnostics</button>'
         '<button id="batteryCopy">Copy diagnostic report</button>'
         '<button id="batteryClear">Clear session history</button>'

@@ -991,6 +991,7 @@ function nativeDownloadAction(actions, m, meta, getEpisodes) {
  ['labLegacyScheduler','labProfileThreads'].forEach(function(id){
    el(id).onchange=function(){nativeSend('labExperiment',{legacy:el('labLegacyScheduler').checked,profile:el('labProfileThreads').checked})};
  });
+ el('labExportRaw').onclick=function(){nativeSend('labExportRaw')};
  el('batteryRefresh').onclick=function(){nativeSend('batteryReport')};
  el('batteryEnabled').onchange=function(){nativeSend('batteryEnabled',{enabled:this.checked})};
  el('batteryClear').onclick=function(){if(confirm('Clear local battery diagnostic history?'))nativeSend('batteryClear')};

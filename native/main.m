@@ -229,6 +229,43 @@ static NSURL *HTTPSURL(id value) {
     NSNumber *value=[NSUserDefaults.standardUserDefaults objectForKey:key];
     return [value isKindOfClass:NSNumber.class]?MAX(0,MIN(10,value.doubleValue)):fallback;
 }
+- (NSURL *)rawDiagnosticsURL {
+    NSURL *library = [NSFileManager.defaultManager URLsForDirectory:NSLibraryDirectory
+                                                         inDomains:NSUserDomainMask].firstObject;
+    return [library URLByAppendingPathComponent:@"StremioLab-BatterySessions.jsonl"];
+}
+
+- (void)appendRawDiagnostics:(NSDictionary *)entry {
+    NSURL *url = [self rawDiagnosticsURL];
+    if (!url) return;
+    NSFileManager *files = NSFileManager.defaultManager;
+    if (![files fileExistsAtPath:url.path]) {
+        // Seed the archive with still-available legacy entries, oldest first.
+        NSArray *recent = [NSUserDefaults.standardUserDefaults arrayForKey:@"liteBatterySessions"] ?: @[];
+        NSMutableData *seed = [NSMutableData data];
+        for (NSDictionary *record in recent.reverseObjectEnumerator) {
+            if (![NSJSONSerialization isValidJSONObject:record]) continue;
+            NSData *json = [NSJSONSerialization dataWithJSONObject:record options:0 error:NULL];
+            if (json.length) { [seed appendData:json]; [seed appendBytes:"\n" length:1]; }
+        }
+        if (![seed writeToURL:url atomically:YES]) return;
+    }
+    if (![NSJSONSerialization isValidJSONObject:entry]) return;
+    NSData *json = [NSJSONSerialization dataWithJSONObject:entry options:0 error:NULL];
+    if (!json.length) return;
+    NSMutableData *line = [json mutableCopy];
+    [line appendBytes:"\n" length:1];
+    NSFileHandle *handle = [NSFileHandle fileHandleForWritingToURL:url error:NULL];
+    @try {
+        [handle seekToEndOfFile];
+        [handle writeData:line];
+    } @catch (NSException *exception) {
+        NSLog(@"Lab diagnostics archive write failed: %@", exception.name);
+    } @finally {
+        [handle closeFile];
+    }
+}
+
 extern NSArray *FSLabStartupJournal(void);
 - (void)batteryReport {
     [self send:@"liteBatteryReport" arguments:@[@{@"schema":@2, @"enabled":@([self batteryEnabled]),
@@ -266,9 +303,11 @@ extern NSArray *FSLabStartupJournal(void);
         NSDictionary *sample = [self batterySample];
         NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
         NSMutableArray *history = [[defaults arrayForKey:@"liteBatterySessions"] mutableCopy] ?: [NSMutableArray array];
-        [history insertObject:@{@"date":@(NSDate.date.timeIntervalSince1970), @"version":[self batteryVersion],
+        NSDictionary *record = @{@"date":@(NSDate.date.timeIntervalSince1970), @"version":[self batteryVersion],
             @"start":sample, @"end":sample, @"result":event, @"eligible":@NO, @"valid":@NO,
-            @"reasons":@[@"Playback failed before the first frame"], @"engine":[player batteryDiagnostics]} atIndex:0];
+            @"reasons":@[@"Playback failed before the first frame"], @"engine":[player batteryDiagnostics]};
+        [self appendRawDiagnostics:record];
+        [history insertObject:record atIndex:0];
         while (history.count > 20) [history removeLastObject];
         [defaults setObject:history forKey:@"liteBatterySessions"];
         return;
@@ -325,6 +364,7 @@ extern NSArray *FSLabStartupJournal(void);
     [self addBatteryEntry:entry toTotals:totals];
     [defaults setObject:totals forKey:@"liteBatteryTotalsV2"];
     NSMutableArray *history = [[defaults arrayForKey:@"liteBatterySessions"] mutableCopy] ?: [NSMutableArray array];
+    [self appendRawDiagnostics:entry];
     [history insertObject:entry atIndex:0];
     while (history.count > 20) [history removeLastObject];
     [defaults setObject:history forKey:@"liteBatterySessions"];
@@ -593,7 +633,17 @@ extern NSArray *FSLabStartupJournal(void);
         self.player.collectBatteryDiagnostics = enabled;
         if (!enabled) { self.batterySession = nil; self.batteryToken = nil; self.batterySegmentStart = nil; }
         [self batteryReport];
+    } else if ([action isEqual:@"labExportRaw"]) {
+        NSURL *archive = [self rawDiagnosticsURL];
+        UIViewController *root = self.window.rootViewController;
+        if (![NSFileManager.defaultManager fileExistsAtPath:archive.path] || root.presentedViewController) return;
+        UIActivityViewController *share = [[UIActivityViewController alloc] initWithActivityItems:@[archive] applicationActivities:nil];
+        share.popoverPresentationController.sourceView = root.view;
+        share.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(root.view.bounds),
+            CGRectGetMidY(root.view.bounds), 1, 1);
+        [root presentViewController:share animated:YES completion:nil];
     } else if ([action isEqual:@"batteryClear"]) {
+        [NSFileManager.defaultManager removeItemAtURL:[self rawDiagnosticsURL] error:NULL];
         [NSUserDefaults.standardUserDefaults removeObjectForKey:@"liteBatterySessions"];
         [NSUserDefaults.standardUserDefaults removeObjectForKey:@"liteBatteryTotalsV2"];
         [self batteryReport];

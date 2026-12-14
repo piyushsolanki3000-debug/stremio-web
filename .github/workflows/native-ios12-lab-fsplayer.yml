@@ -51,6 +51,8 @@ jobs:
         run: |
           node tests/native-source-ranking.cjs
           node tests/lab-account-isolation.cjs
+          cc native/tests/deadline-policy.c -o "$RUNNER_TEMP/deadline-policy"
+          "$RUNNER_TEMP/deadline-policy"
           cc native/tests/playback-clock.c native/MSPlaybackPolicy.c -lm -o "$RUNNER_TEMP/playback-clock"
           cc native/tests/stall-policy.c native/MSPlaybackPolicy.c -lm -o "$RUNNER_TEMP/stall-policy"
           "$RUNNER_TEMP/stall-policy"
