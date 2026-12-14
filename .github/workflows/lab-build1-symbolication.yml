@@ -1,0 +1,25 @@
+name: Symbolicate Lab Build 1
+on:
+  push:
+    branches: [native-ios12-lab]
+    paths: ['.github/workflows/lab-build1-symbolication.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  symbolicate:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: StremioLab-0.5.3-FSPlayer
+          github-token: ${{ github.token }}
+          run-id: 49281910795
+      - run: |
+          shasum -a 256 -c StremioLab-0.5.3-FSPlayer.ipa.sha256
+          unzip -q StremioLab-0.5.3-FSPlayer.ipa
+          binary=Payload/StremioLab.app/Frameworks/FSPlayer.framework/FSPlayer
+          xcrun dwarfdump --uuid "$binary" | tee uuid.txt
+          grep -iF A8CEE260-09B9-3F4A-B7F6-52AF6F22F2AF uuid.txt
+          xcrun atos -arch arm64 -o "$binary" -l 0x100c64000 0x100c74c18
+          xcrun nm -n "$binary" | awk '$1 >= "0000000000010800" && $1 <= "0000000000011200"'
