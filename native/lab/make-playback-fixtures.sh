@@ -16,5 +16,5 @@ ffmpeg -y -v error -f lavfi -i 'testsrc2=s=320x180:r=24:d=2' \
   -c:v libvpx-vp9 -threads 2 "$out/unsupported-vp9.mkv"
 for fixture in "$out"/*.mkv; do
   ffprobe -v error -show_entries stream=codec_name,width,height,r_frame_rate -of compact "$fixture"
-  ffmpeg -v error -i "$fixture" -map 0:v -map '0:a?' -f null -
+  ffmpeg -xerror -v error -i "$fixture" -map 0:v -map '0:a?' -fps_mode passthrough -enc_time_base:v 1:1000 -f null -
 done

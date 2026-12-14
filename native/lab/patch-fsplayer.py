@@ -417,7 +417,7 @@ replace(decoder, """        case AV_SYNC_AUDIO_MASTER:
             val = _get_clock_apply_delay(&is->audclk, apply);
             break;""", """        case AV_SYNC_AUDIO_MASTER:
             if (__atomic_load_n(&is->labAudioStarved, __ATOMIC_RELAXED) &&
-                is->audclk.serial == is->audioq.serial)
+                is->audclk.clock_serial == is->audioq.serial)
                 val = is->audclk.pts + (apply ? get_clock_extral_delay(&is->audclk) : 0);
             else
                 val = _get_clock_apply_delay(&is->audclk, apply);
