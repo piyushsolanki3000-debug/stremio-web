@@ -42,6 +42,8 @@ static NSURL *HTTPSURL(id value) {
 @property NSUInteger batteryLevelChanges;
 @property double latestBatteryChange;
 @property double lastBatterySessionEnd;
+@property double minimumBatteryBrightness;
+@property double maximumBatteryBrightness;
 @property BOOL batteryBackground;
 @property NSUInteger batteryBridgeToWeb;
 @property NSUInteger batteryBridgeFromWeb;
@@ -188,6 +190,14 @@ static NSURL *HTTPSURL(id value) {
         [self.batteryReasons addObject:@"Device charging or power state unknown"];
 }
 - (void)batteryChanged:(NSNotification *)note {
+    if ([note.name isEqual:UIScreenBrightnessDidChangeNotification]) {
+        if(self.batterySession) {
+            double brightness=UIScreen.mainScreen.brightness;
+            self.minimumBatteryBrightness=MIN(self.minimumBatteryBrightness,brightness);
+            self.maximumBatteryBrightness=MAX(self.maximumBatteryBrightness,brightness);
+        }
+        return;
+    }
     if ([note.name isEqual:UIDeviceBatteryLevelDidChangeNotification]) {
         self.latestBatteryChange=NSProcessInfo.processInfo.systemUptime;
         if(self.batterySession) self.batteryLevelChanges++;
@@ -235,6 +245,7 @@ static NSURL *HTTPSURL(id value) {
         self.batteryBridgeFromWeb = 0;
         self.batteryDrain = 0;
         self.batterySession = [[self batterySample] mutableCopy];
+        self.minimumBatteryBrightness=self.maximumBatteryBrightness=Number(self.batterySession[@"brightness"]);
         [self restartBatterySegment:self.batterySession];
         return;
     }
@@ -259,6 +270,10 @@ static NSURL *HTTPSURL(id value) {
         self.batterySeconds,self.batteryDrain,false);
     if (startTime<self.lastBatterySessionEnd) [self.batteryReasons addObject:@"Overlapping playback interval"];
     self.lastBatterySessionEnd=MAX(self.lastBatterySessionEnd,endTime);
+    if (self.maximumBatteryBrightness-self.minimumBatteryBrightness > .05)
+        [self.batteryReasons addObject:@"Brightness varied by more than five percentage points"];
+    if (Number(start[@"thermal"])!=0 || Number(end[@"thermal"])!=0)
+        [self.batteryReasons addObject:@"Thermal state was above nominal at a sample endpoint"];
     BOOL valid = eligible && self.batteryDrain>0 && self.batteryReasons.count == 0;
     if (eligible && self.batteryDrain<=0) [self.batteryReasons addObject:@"Unchanged coarse battery reading; everyday estimate only"];
     NSMutableDictionary *entry = [@{@"date":@([[NSDate date] timeIntervalSince1970]),
@@ -266,6 +281,7 @@ static NSURL *HTTPSURL(id value) {
         @"observedSeconds":@(self.batterySeconds), @"observedDrain":@(self.batteryDrain),
         @"start":start, @"end":end, @"valid":@(valid), @"eligible":@(eligible),
         @"batteryLevelChanges":@(self.batteryLevelChanges),
+        @"minBrightness":@(self.minimumBatteryBrightness), @"maxBrightness":@(self.maximumBatteryBrightness),
         @"secondsSinceBatteryChange":@(self.latestBatteryChange>0?endTime-self.latestBatteryChange:-1), @"reasons":self.batteryReasons.array,
         @"version":[self batteryVersion], @"result":event, @"engine":[player batteryDiagnostics] ?: @{},
         @"bridgeToWeb":@(self.batteryBridgeToWeb), @"bridgeFromWeb":@(self.batteryBridgeFromWeb)} mutableCopy];
@@ -624,7 +640,7 @@ static NSURL *HTTPSURL(id value) {
 
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {
     UIDevice.currentDevice.batteryMonitoringEnabled = [self batteryEnabled];
-    for (NSString *name in @[UIDeviceBatteryStateDidChangeNotification, UIDeviceBatteryLevelDidChangeNotification, UIApplicationDidEnterBackgroundNotification, UIApplicationDidBecomeActiveNotification])
+    for (NSString *name in @[UIDeviceBatteryStateDidChangeNotification, UIDeviceBatteryLevelDidChangeNotification, UIScreenBrightnessDidChangeNotification, UIApplicationDidEnterBackgroundNotification, UIApplicationDidBecomeActiveNotification])
         [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(batteryChanged:) name:name object:nil];
     NSBundle *bundle = NSBundle.mainBundle;
     self.shellURL = [bundle URLForResource:@"index" withExtension:@"html" subdirectory:@"Lite"];

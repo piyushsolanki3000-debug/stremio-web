@@ -860,6 +860,7 @@ function nativeDownloadAction(actions, m, meta, getEpisodes) {
      if(s.seconds>0)line(d,'Native CPU utilisation',num(cpu*100/s.seconds)+'% of one core');
      line(d,'Native resident memory',num(s.start.memoryMB)+' → '+num(s.end.memoryMB)+' MB');
      line(d,'Brightness',pct(s.start.brightness)+' → '+pct(s.end.brightness));
+     if(s.minBrightness!=null)line(d,'Observed brightness range',pct(s.minBrightness)+'–'+pct(s.maxBrightness));
      line(d,'Thermal state (start/end)',s.start.thermal+' / '+s.end.thermal);
      line(d,'End reason',s.result);
      if(!s.valid) node('p',(s.eligible===false||sampleSeconds(s)<=0?'Excluded: ':'Everyday only: ')+
