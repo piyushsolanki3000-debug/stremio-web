@@ -18,11 +18,28 @@ jobs:
           ref: 7b6c9ea31f25dd73f674d9d9703c1de1403e6938
           submodules: recursive
       - name: Install build tools
-        run: brew install xcodegen
+        run: |
+          archive="$RUNNER_TEMP/xcodegen.zip"
+          curl -fsSL --retry 3 https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o "$archive"
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $archive" | shasum -a 256 -c
+          unzip -q "$archive" -d "$RUNNER_TEMP"
+          tool=$(find "$RUNNER_TEMP" -type f -name xcodegen -print -quit)
+          test -x "$tool"
+          "$tool" --version
+          dirname "$tool" >> "$GITHUB_PATH"
       - name: Install iOS dependencies
         run: ./FFToolChain/main.sh install -p ios -l 'ass ffmpeg'
       - name: Build the direct-binding ARM64 renderer for iOS 12
         run: |
+          python3 - <<'PYBUILD'
+          from pathlib import Path
+
+          shader = Path("ijkmedia/ijksdl/metal/FSMetalShaders.metal")
+          source = shader.read_text()
+          start = source.index("// MARK: - Argument Buffer Fragment Shaders")
+          end = source.index("// MARK: - Direct Parameter Binding Fragment Shaders")
+          shader.write_text(source[:start] + source[end:])
+          PYBUILD
           export MY_PROJECT_DIR="$PWD"
           ./generate-proj.sh
           xcodebuild -project FSPlayer.xcodeproj -target FSPlayer-iOS \
