@@ -232,6 +232,8 @@ static NSURL *HTTPSURL(id value) {
 extern NSArray *FSLabStartupJournal(void);
 - (void)batteryReport {
     [self send:@"liteBatteryReport" arguments:@[@{@"schema":@2, @"enabled":@([self batteryEnabled]),
+        @"legacyScheduler":@([NSUserDefaults.standardUserDefaults boolForKey:@"labLegacyScheduler"]),
+        @"profileThreads":@([NSUserDefaults.standardUserDefaults boolForKey:@"labProfileThreads"]),
         @"version":[self batteryVersion], @"build":NSBundle.mainBundle.infoDictionary[@"CFBundleVersion"] ?: @"", @"totals":[self batteryTotals],
         @"os":UIDevice.currentDevice.systemVersion, @"device":UIDevice.currentDevice.model,
         @"earlyBufferLimit":@([self bufferTolerance:@"liteEarlyBufferLimit" fallback:2]),
@@ -301,6 +303,8 @@ extern NSArray *FSLabStartupJournal(void);
         [self.batteryReasons addObject:@"Sampled engine clock drift exceeded 250 ms"];
     if (Number(engine[@"softwareFramesRejected"]) > 0)
         [self.batteryReasons addObject:@"A software video frame was rejected"];
+    if ([engine[@"profileEnabled"] boolValue])
+        [self.batteryReasons addObject:@"Developer thread profiling enabled"];
     BOOL valid = eligible && self.batteryDrain>0 && self.batteryReasons.count == 0;
     if (eligible && self.batteryDrain<=0) [self.batteryReasons addObject:@"Unchanged coarse battery reading; everyday estimate only"];
     NSMutableDictionary *entry = [@{@"date":@([[NSDate date] timeIntervalSince1970]),
@@ -310,7 +314,9 @@ extern NSArray *FSLabStartupJournal(void);
         @"batteryLevelChanges":@(self.batteryLevelChanges),
         @"minBrightness":@(self.minimumBatteryBrightness), @"maxBrightness":@(self.maximumBatteryBrightness),
         @"secondsSinceBatteryChange":@(self.latestBatteryChange>0?endTime-self.latestBatteryChange:-1), @"reasons":self.batteryReasons.array,
-        @"version":[self batteryVersion], @"result":event, @"engine":engine,
+        @"version":([engine[@"configuration"] hasPrefix:@"Build 3"] ?
+            [[self batteryVersion] stringByAppendingString:@" · comparison schedule"] : [self batteryVersion]),
+        @"result":event, @"engine":engine,
         @"earlyBufferLimit":@(earlyLimit), @"ongoingBufferLimit":@(ongoingLimit),
         @"bridgeToWeb":@(self.batteryBridgeToWeb), @"bridgeFromWeb":@(self.batteryBridgeFromWeb)} mutableCopy];
     if (self.batterySeconds > 0) entry[@"percentPerHour"] = @(self.batteryDrain * 3600 / self.batterySeconds);
@@ -567,7 +573,12 @@ extern NSArray *FSLabStartupJournal(void);
         return;
     }
     NSString *action = String(body[@"action"]);
-    if ([action isEqual:@"batteryReport"]) {
+    if ([action isEqual:@"labExperiment"]) {
+        NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+        [defaults setBool:[body[@"legacy"] isEqual:@YES] forKey:@"labLegacyScheduler"];
+        [defaults setBool:[body[@"profile"] isEqual:@YES] forKey:@"labProfileThreads"];
+        [self batteryReport];
+    } else if ([action isEqual:@"batteryReport"]) {
         [self batteryReport];
     } else if ([action isEqual:@"batteryBufferLimits"]) {
         if ([body[@"early"] isKindOfClass:NSNumber.class] && [body[@"ongoing"] isKindOfClass:NSNumber.class]) {

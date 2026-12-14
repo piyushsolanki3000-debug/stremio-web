@@ -4,8 +4,8 @@ set -euxo pipefail
 VERSION=$(plutil -extract CFBundleShortVersionString raw native/Info.plist)
 [[ "$VERSION" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]]
 BUILD=$(plutil -extract CFBundleVersion raw native/Info.plist)
-test "$BUILD" = 3
-IPA="StremioLab-$VERSION-Build$BUILD.ipa"
+test "$BUILD" = 4
+IPA="StremioLab-$VERSION-Build$BUILD-UltraEfficiency.ipa"
 APP=Payload/StremioLab.app
 FS="${FSPLAYER_FRAMEWORK:?Set FSPLAYER_FRAMEWORK}"
 mkdir -p "$APP"

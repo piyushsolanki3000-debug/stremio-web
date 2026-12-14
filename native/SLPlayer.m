@@ -1,3 +1,5 @@
+#import <mach/mach.h>
+#import <pthread.h>
 #import "SLPlayer.h"
 #import "SLPlaybackChrome.h"
 #import "SLAudioSampler.h"
@@ -7,6 +9,7 @@
 #import <VideoToolbox/VideoToolbox.h>
 #import <FSPlayer/FSPlayer.h>
 extern void FSLabResetCounters(void);
+extern void FSLabSetDeadlineMode(int enabled);
 extern uint64_t FSLabReadCounter(unsigned kind);
 extern NSDictionary *FSLabPipelineCounters(void);
 extern void FSLabStartupStage(NSString *stage, NSString *detail);
@@ -36,7 +39,9 @@ extern void FSLabStartupStage(NSString *stage, NSString *detail);
 @property NSUInteger fsStallCount, fsRecoveryAttempts, fsRecoverySuccesses, fsRecoveryGeneration;
 @property BOOL fsRecoveryPending, fsStallActive, fsWasStalled, fsManualRecovery;
 @property(nonatomic,strong) NSMutableArray<NSString *> *fsRecoveryReasons;
-@property BOOL fsFirstFrameReady;
+@property BOOL fsFirstFrameReady, fsDeadlineMode, fsProfileEnabled;
+@property(nonatomic,strong) NSDictionary *fsProfile;
+@property double fsEngineBeginAt, fsGPUReadyAt;
 @property(nonatomic,strong) id fsSeekObserver;
 @property BOOL fsResumeConfirmed;
 @property NSUInteger fsSampleSequence;
@@ -263,6 +268,10 @@ extern void FSLabStartupStage(NSString *stage, NSString *detail);
 - (void)startFS {
     self.started = [NSDate date];
     FSLabResetCounters();
+    self.fsEngineBeginAt = NSProcessInfo.processInfo.systemUptime;
+    self.fsDeadlineMode = ![NSUserDefaults.standardUserDefaults boolForKey:@"labLegacyScheduler"];
+    self.fsProfileEnabled = [NSUserDefaults.standardUserDefaults boolForKey:@"labProfileThreads"];
+    FSLabSetDeadlineMode(self.fsDeadlineMode);
     self.fsRecoveryReasons = [NSMutableArray array];
     FSLabStartupStage(@"attempt", self.localPlayback ? @"Local MKV" : @"Streaming MKV");
     if (!VTIsHardwareDecodeSupported(kCMVideoCodecType_H264)) {
@@ -309,7 +318,10 @@ extern void FSLabStartupStage(NSString *stage, NSString *detail);
         self.fsFirstFrameObserver = [NSNotificationCenter.defaultCenter addObserverForName:@"FSLabFirstFrameReady"
             object:self.fs.view queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             SLPlayer *player = weakSelf;
-            if (player && !player.closed) player.fsFirstFrameReady = YES;
+            if (player && !player.closed) {
+                player.fsFirstFrameReady = YES;
+                player.fsGPUReadyAt = NSProcessInfo.processInfo.systemUptime;
+            }
         }];
         self.fsBufferObserver = [NSNotificationCenter.defaultCenter addObserverForName:FSPlayerLoadStateDidChangeNotification
             object:self.fs queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
@@ -627,6 +639,51 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian);
     }
 }
 
+static NSDictionary *SLThreadCPUSnapshot(void) {
+    thread_act_array_t threads = NULL;
+    mach_msg_type_number_t count = 0;
+    if (task_threads(mach_task_self(), &threads, &count) != KERN_SUCCESS) return @{};
+    NSMutableDictionary *snapshot = [NSMutableDictionary dictionary];
+    for (mach_msg_type_number_t i = 0; i < count; i++) {
+        thread_basic_info_data_t basic = {0};
+        thread_identifier_info_data_t identity = {0};
+        mach_msg_type_number_t basicCount = THREAD_BASIC_INFO_COUNT, idCount = THREAD_IDENTIFIER_INFO_COUNT;
+        if (thread_info(threads[i], THREAD_BASIC_INFO, (thread_info_t)&basic, &basicCount) == KERN_SUCCESS &&
+            thread_info(threads[i], THREAD_IDENTIFIER_INFO, (thread_info_t)&identity, &idCount) == KERN_SUCCESS) {
+            char name[64] = {0};
+            pthread_t thread = pthread_from_mach_thread_np(threads[i]);
+            if (thread) pthread_getname_np(thread, name, sizeof(name));
+            snapshot[@(identity.thread_id)] = @{
+                @"name": [NSString stringWithUTF8String:name] ?: @"",
+                @"cpu": @(basic.user_time.seconds + basic.system_time.seconds +
+                          (basic.user_time.microseconds + basic.system_time.microseconds)/1e6)};
+        }
+        mach_port_deallocate(mach_task_self(), threads[i]);
+    }
+    vm_deallocate(mach_task_self(), (vm_address_t)threads, count * sizeof(thread_t));
+    return snapshot;
+}
+
+- (void)startLabThreadProfile {
+    NSDictionary *start = SLThreadCPUSnapshot();
+    double began = NSProcessInfo.processInfo.systemUptime;
+    __weak SLPlayer *weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 30 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        SLPlayer *player = weakSelf;
+        if (!player || player.closed || !player.ready) return;
+        NSDictionary *end = SLThreadCPUSnapshot();
+        NSMutableArray *rows = [NSMutableArray array];
+        for (NSNumber *key in start) {
+            NSDictionary *after = end[key];
+            if (!after) continue;
+            double delta = [after[@"cpu"] doubleValue] - [start[key][@"cpu"] doubleValue];
+            if (delta >= 0) [rows addObject:@{@"id":key, @"name":after[@"name"], @"cpuSeconds":@(delta)}];
+        }
+        player.fsProfile = @{@"wallSeconds":@(NSProcessInfo.processInfo.systemUptime-began),
+            @"survivingThreads":rows};
+    });
+}
+
 - (BOOL)watchFSPlaybackAt:(double)uptime time:(double)time networkWaiting:(BOOL)networkWaiting {
     if (self.paused || self.seekPending || UIApplication.sharedApplication.applicationState != UIApplicationStateActive) {
         self.fsRecoveryGeneration++;
@@ -740,6 +797,7 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian);
         }
         if (self.apple && time <= 0) return;
         self.ready = YES;
+        if (self.fs && self.fsProfileEnabled) [self startLabThreadProfile];
         self.readyAt=NSProcessInfo.processInfo.systemUptime;
         self.startupSeconds=self.readyAt-self.startupStarted;
         if (self.collectBatteryDiagnostics) {
@@ -792,7 +850,7 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian);
     self.savedTime = time;
     self.savedDuration = duration;
     [self.chrome updateTime:time duration:duration confirmed:NO];
-    if (crossedCredits || uptime - self.lastBridgeUpdate >= (self.progressMessages ? 8 : 5)) {
+    if (crossedCredits || uptime - self.lastBridgeUpdate >= (self.progressMessages ? (self.fs && self.fsDeadlineMode ? 15 : 8) : 5)) {
         self.lastBridgeUpdate = uptime;
         self.progressMessages++;
         self.report(@"progress", time, duration);
@@ -832,6 +890,13 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian) {
         @"ongoingBufferSeconds":@(MAX(0,self.bufferingDuration+pendingBuffer-earlyBuffer)),
         @"decoderEvidence":self.fs?(self.fs.monitor.vdecoder ?: @"No decoded frame observed"):@"AVPlayer active decoder not exposed"} mutableCopy];
     if (self.fs) {
+        d[@"configuration"] = self.fsDeadlineMode ? @"Deadline schedule / 15 s bridge" : @"Build 3 schedule / 8 s bridge";
+        d[@"profileEnabled"] = @(self.fsProfileEnabled);
+        if (self.fsProfile) d[@"threadProfile"] = self.fsProfile;
+        if (self.fsEngineBeginAt > 0) d[@"preEngineMs"] = @((self.fsEngineBeginAt - self.startupStarted)*1000);
+        if (self.fsGPUReadyAt > 0) d[@"appFirstGPUMs"] = @((self.fsGPUReadyAt - self.startupStarted)*1000);
+        if (self.readyAt > 0 && self.fsGPUReadyAt > 0)
+            d[@"gpuToOverlayDismissMs"] = @((self.readyAt-self.fsGPUReadyAt)*1000);
         NSDictionary *metrics = FSLabPipelineCounters();
         [d addEntriesFromDictionary:metrics];
         d[@"hardwareSessionStatus"] = @"Session property unavailable through FSPlayer; FFmpeg requires hardware for H.264";

@@ -53,12 +53,19 @@ replace('<div class="settingsCard"><h3>Trakt sync</h3>',
         '<label><input type="checkbox" id="batteryEnabled" checked> Record playback sessions</label>'
         '<label>Benchmark startup buffer allowance (seconds) <input id="batteryEarlyLimit" type="number" min="0" max="10" step="0.5" value="2"></label>'
         '<label>Benchmark ongoing buffer allowance (seconds) <input id="batteryOngoingLimit" type="number" min="0" max="10" step="0.5" value="1"></label>'
+        '<details><summary>Developer playback experiments</summary>'
+        '<label><input id="labLegacyScheduler" type="checkbox"> Use Build 3 scheduling and bridge cadence for the next MKV</label>'
+        '<label><input id="labProfileThreads" type="checkbox"> Profile native threads for 30 seconds on the next MKV</label>'
+        '<p>Profiling runs are excluded from controlled benchmarks.</p></details>'
         '<button id="batteryRefresh">Refresh diagnostics</button>'
         '<button id="batteryCopy">Copy diagnostic report</button>'
         '<button id="batteryClear">Clear session history</button>'
         '<p id="batteryStatus" role="status"></p><div id="batteryResults"></div></div>'
         '<div class="settingsCard"><h3>Trakt sync</h3>')
 bundle = plistlib.loads((root / 'native/Info.plist').read_bytes())
+replace("if(Date.now()-autoLast>=300000)autoRun()", "if(!document.documentElement.classList.contains('nativePlayback')&&Date.now()-autoLast>=300000)autoRun()")
+replace("setInterval(function(){renewToken(false)},60000)", "setInterval(function(){if(!document.documentElement.classList.contains('nativePlayback'))renewToken(false)},60000)")
+replace("if(Date.now()-historyLast>=900000)autoHistory()", "if(!document.documentElement.classList.contains('nativePlayback')&&Date.now()-historyLast>=900000)autoHistory()")
 version = bundle['CFBundleShortVersionString']
 build = bundle['CFBundleVersion']
 replace('Version 156 · Legacy iPad edition', f'Stremio Lab {version} · Build {build} · Shared accounts read-only')

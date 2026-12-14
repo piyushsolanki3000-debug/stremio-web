@@ -372,7 +372,7 @@ window.liteNativePlayback = function(token, event, time, duration, sequence, fai
       rec.providerSaved = true;
       putPref('lastGoodProvider', rec.provider);
     }
-    if (!rec.lastNativeSave || now - rec.lastNativeSave > 15000) {
+    if (!rec.lastNativeSave || now - rec.lastNativeSave >= 15000) {
       rec.lastNativeSave = now;
       saveLocal();
     }
@@ -821,6 +821,8 @@ function nativeDownloadAction(actions, m, meta, getEpisodes) {
  window.liteBatteryReport = function(report) {
    batteryReportData = report;
    el('batteryEnabled').checked = !!report.enabled;
+   el('labLegacyScheduler').checked = !!report.legacyScheduler;
+   el('labProfileThreads').checked = !!report.profileThreads;
    if(report.earlyBufferLimit!=null)el('batteryEarlyLimit').value=report.earlyBufferLimit;
    if(report.ongoingBufferLimit!=null)el('batteryOngoingLimit').value=report.ongoingBufferLimit;
    var out = el('batteryResults'); out.textContent = '';
@@ -939,7 +941,12 @@ function nativeDownloadAction(actions, m, meta, getEpisodes) {
         ['Engine buffering events','engineBufferEvents'],['Engine buffering (s)','engineBufferSeconds'],
         ['Presentation interruptions','presentationStalls'],['Longest interruption (s)','longestPresentationGap'],
         ['Automatic retriggers','recoveryAttempts'],['Confirmed recoveries','recoverySuccesses'],
-        ['Unconfirmed recoveries','recoveryUnconfirmed'],['GPU submissions per elapsed second','gpuSubmissionsPerSecond'],['Open input (ms)','openInputMs'],
+        ['Unconfirmed recoveries','recoveryUnconfirmed'],['GPU submissions per elapsed second','gpuSubmissionsPerSecond'],['Configuration','configuration'],
+        ['Video scheduler iterations','videoRefreshIterations'],['Demux read calls','demuxReadCalls'],
+        ['AVIO bytes high-water','avioBytesReadHighWater'],['Audio callbacks','audioCallbacks'],
+        ['Audio resample calls','audioResampleCalls'],['Display-link callbacks','displayLinkCallbacks'],
+        ['Pre-engine startup (ms)','preEngineMs'],['First GPU completion (ms)','appFirstGPUMs'],
+        ['GPU completion to loading dismissal (ms)','gpuToOverlayDismissMs'],['Open input (ms)','openInputMs'],
         ['Stream discovery (ms)','streamDiscoveryMs'],['Prepare (ms)','prepareMs'],['First engine output (ms)','decoderFirstOutputMs']
        ].forEach(function(field) {
          var value=s.engine[field[1]];
@@ -981,6 +988,9 @@ function nativeDownloadAction(actions, m, meta, getEpisodes) {
    if(early.value!==''&&ongoing.value!=='')nativeSend('batteryBufferLimits',{early:Number(early.value),ongoing:Number(ongoing.value)});
  }
  el('batteryEarlyLimit').onchange=el('batteryOngoingLimit').onchange=nativeSaveBufferLimits;
+ ['labLegacyScheduler','labProfileThreads'].forEach(function(id){
+   el(id).onchange=function(){nativeSend('labExperiment',{legacy:el('labLegacyScheduler').checked,profile:el('labProfileThreads').checked})};
+ });
  el('batteryRefresh').onclick=function(){nativeSend('batteryReport')};
  el('batteryEnabled').onchange=function(){nativeSend('batteryEnabled',{enabled:this.checked})};
  el('batteryClear').onclick=function(){if(confirm('Clear local battery diagnostic history?'))nativeSend('batteryClear')};

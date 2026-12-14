@@ -422,3 +422,29 @@ replace(decoder, """        case AV_SYNC_AUDIO_MASTER:
             else
                 val = _get_clock_apply_delay(&is->audclk, apply);
             break;""")
+
+# Keep the short legacy poll on empty queues, seeks and underruns. On a valid
+# frame deadline let ff_vout sleep until that deadline, with a bounded wait.
+policy = Path(__file__).with_name("FSDeadlinePolicy.h").read_text()
+replace(decoder, "extern void FSLabMax(unsigned, uint64_t);",
+        """extern void FSLabMax(unsigned, uint64_t);
+extern int FSLabUseDeadlineScheduling(void);
+""" + policy)
+replace(decoder, "                *remaining_time = FFMIN(is->frame_timer + delay - time, *remaining_time);",
+        """                const int deadlineMode = !is->step && !is->step_on_seeking &&
+                    !is->seek_req && !is->paused && FSLabUseDeadlineScheduling();
+                *remaining_time = FSLabVideoWait(is->frame_timer + delay - time, *remaining_time, deadlineMode);""")
+replace(decoder, "        remaining_time = REFRESH_RATE;",
+        """        FSLabCount(14, 1);
+        remaining_time = REFRESH_RATE;""")
+replace(decoder, "        ret = av_read_frame(ic, pkt);",
+        """        ret = av_read_frame(ic, pkt);
+        FSLabCount(15, 1);
+        if (ic->pb && ic->pb->bytes_read >= 0) FSLabMax(16, ic->pb->bytes_read);""")
+replace(decoder, "        len2 = swr_convert(is->swr_ctx,",
+        """        FSLabCount(17, 1);
+        len2 = swr_convert(is->swr_ctx,""")
+replace_audio_callback("    ffp->audio_callback_time = av_gettime_relative();",
+                       "    FSLabCount(18, 1);\n    ffp->audio_callback_time = av_gettime_relative();")
+replace(metal_view, "        @autoreleasepool {\n            [self displayCurrentFrameWithTimestamp:",
+        "        FSLabCount(19, 1);\n        @autoreleasepool {\n            [self displayCurrentFrameWithTimestamp:")
