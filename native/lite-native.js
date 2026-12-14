@@ -10,6 +10,52 @@ function nativeSend(action, data) {
   nativeHandler.postMessage(message);
 }
 
+var nativeSaverEnabled = nativePlaybackPreference('liteBatterySaver','off')==='on';
+var nativeSaverRelaxed = false;
+var nativeSaverRejected = false;
+var nativeSourceRefresh, nativeSourceRetry;
+
+function nativePlaybackPreference(key,fallback){
+  try{return localStorage.getItem(key)||fallback}catch(error){return fallback}
+}
+function nativeMkvEngine(){
+  var value=nativePlaybackPreference('liteMkvEngine','automatic');
+  return value==='vlc'?'vlc':'automatic';
+}
+function nativeBatterySource(st, info){
+  var hints=st.behaviorHints||{};
+  var labels=[st.name,st.title,st.description,hints.filename,st.videoCodec,hints.videoCodec].filter(Boolean).join(' ');
+  var explicit=[st.container,hints.container,hints.filename,(st.url||'').split(/[?#]/)[0]].filter(Boolean).join(' ');
+  var mp4=/\b(?:mp4|m4v)\b/i.test(explicit);
+  var conflicting=/\b(?:mkv|matroska|webm|m3u8|mov|avi)\b/i.test(explicit);
+  var avc=/\b(?:h[. _-]?264|x264|avc1|avc)\b/i.test(labels);
+  var incompatible=/\b(?:hevc|h[. _-]?265|x265|hvc1|hev1|av1|av01|vp[89]|hdr\w*|dolby[. _-]?vision|dovi|hi10p|(?:10|12)[. _-]?bit|2160p?|4k)\b/i.test(labels);
+  return info.format==='mp4'&&mp4&&!conflicting&&avc&&!incompatible&&!info.unsupported&&
+    (info.height===1080||info.height===720)&&!st.requiresVLC&&!hints.requiresVLC&&
+    !st.requiresTranscoding&&!hints.requiresTranscoding&&!st.requiresEmbeddedSubtitles&&!hints.requiresEmbeddedSubtitles;
+}
+function nativeSaverNotice(parent){
+  node('p','No battery-efficient MP4 sources available.',parent);
+  node('button','Search again',parent).onclick=function(){if(nativeSourceRetry)nativeSourceRetry()};
+  node('button','Turn off Battery Saver',parent).onclick=function(){nativeSetBatterySaver(false)};
+}
+function nativeSetBatterySaver(enabled){
+  enabled=!!enabled;
+  if(nativeSaverEnabled===enabled)return;
+  nativeSaverRelaxed=nativeSaverEnabled&&!enabled;
+  nativeSaverEnabled=enabled;
+  if(el('nativeBatterySaver'))el('nativeBatterySaver').checked=enabled;
+  try{localStorage.setItem('liteBatterySaver',enabled?'on':'off')}catch(error){}
+  nativeUIKitConfigure();
+  nativeUIKitPost({saverChanged:true,batterySaver:enabled,relaxed:nativeSaverRelaxed});
+  if(nativeSourceRefresh)nativeSourceRefresh();
+  if(!el('litePlayerPanel').hidden&&el('litePanelContent').getAttribute('data-mode')==='sources'){
+    liteShowSources();
+    if(nativeUIKitOnline)nativeUIKitMirrorMenu('sources');
+  }
+  if(!el('nativeDownloads').hidden)renderNativeDownloads();
+}
+
 function nativeSource(st) {
   var hints = st.behaviorHints || {};
   var path = (st.url || '').split(/[?#]/)[0];
@@ -20,7 +66,7 @@ function nativeSource(st) {
     return match ? match[1].toLowerCase() : '';
   }
   var ext = /\.([a-z0-9]+)$/i.exec(path);
-  var format = formatFrom(ext && ext[1]) || formatFrom(hints.filename) ||
+  var format = formatFrom(ext && ext[1]) || formatFrom(st.container||hints.container) || formatFrom(hints.filename) ||
     formatFrom(label.replace(path, ''));
   if (format === 'matroska') format = 'mkv';
   if (format === 'm4v') format = 'mp4';
@@ -49,6 +95,7 @@ function nativeSourceRank(st, info, provider, index, playback) {
   var cached = st.cached === true || hints.cached === true;
   var avc = /\b(?:h[. _-]?264|x264|avc)\b/i.test([st.name,label,hints.filename].join(' '));
   var quality = info.height === 1080 ? 1000 : Math.min(info.height, 1079) / 10;
+  var saverAudio=nativeSaverEnabled&&/\b(?:aac|mp4a)\b/i.test([label,st.audioCodec,hints.audioCodec].join(' '))?30:0;
   var preference = (pref('preferredProvider','') === provider ? 60 : 0) +
     (pref('lastGoodProvider','') === provider ? 25 : 0);
   if (playback) {
@@ -62,7 +109,7 @@ function nativeSourceRank(st, info, provider, index, playback) {
     // A known high bitrate adds a small network cost within the same quality tier.
     if (bitrate >= 10000000) quality -= Math.min(25,(bitrate-10000000)/1000000);
   }
-  return quality + preference + (cached ? 110 : 0) + (avc ? 20 : 0) +
+  return quality + saverAudio + preference + (cached ? 110 : 0) + (avc ? 20 : 0) +
     popularity(seeders) + popularity(downloads) + 1 / (1 + index);
 }
 
@@ -228,14 +275,25 @@ function bindNativeVideo() {
 }
 
 function nativePlay(rec, info, title) {
+  if(nativeSaverEnabled&&!rec.saverEligible){
+    nativeSaverRejected=true;
+    liteShowSources();
+    if(nativeUIKitOnline)nativeUIKitMirrorMenu('sources');
+    return;
+  }
   document.documentElement.classList.add('nativePlayback');
   nativeUIKitPendingState=null;
   rec.nativeTitle=title;
+  rec.saverAtStart=nativeSaverEnabled;
   rec.native = {token: String(++nativeToken), phase:'loading', time:0, duration:0, paused:false};
   var configuration=nativeUIKitConfiguration(rec,title);
   rec.native.configurationSignature=JSON.stringify(configuration);
   nativeSend('play', {token:rec.native.token, url:rec.url, title:title,
-    format:info.format, offset:rec.target || 0,configuration:configuration});
+    format:info.format, offset:rec.target || 0,configuration:configuration,
+    batterySaver:nativeSaverEnabled,saverEligible:!!rec.saverEligible,
+    saverRejected:nativeSaverRejected,saverRelaxed:nativeSaverRelaxed,mkvEngine:nativeMkvEngine()});
+  nativeSaverRejected=false;
+  nativeSaverRelaxed=false;
 }
 
 function playbackTime() {
@@ -283,6 +341,7 @@ window.liteNativePlayback = function(token, event, time, duration, sequence) {
   if (event === 'failed') {
     state.phase = 'failed';
     document.documentElement.classList.remove('nativePlayback');
+    if(rec.saverAtStart||nativeSaverEnabled)nativeSaverRejected=true;
     if (rec.offline) {
       nativeSend('dismissPlayback',{token:token});
       show('nativeDownloads');
@@ -409,18 +468,23 @@ function nativeNextDownloaded(item) {
   if (!isFinite(numbers[0])) return null;
   return nativeDownloadItems.filter(function(candidate) {
     if (candidate.item !== item.item || candidate.state !== 'complete' ||
-        (candidate.format === 'mkv' && !el('nativeMkv').checked)) return false;
+        (candidate.format === 'mkv' && !el('nativeMkv').checked)||
+        (nativeSaverEnabled&&!candidate.saverEligible)) return false;
     var next = nativeEpisodeNumbers(candidate);
     return next[0] === numbers[0] && next[1] === numbers[1]+1;
   })[0] || null;
 }
 
 function playNativeDownload(item) {
+  if(nativeSaverEnabled&&!item.saverEligible){
+    el('nativeDownloadStatus').textContent='No battery-efficient MP4 sources available for this download. Turn off Battery Saver to play it.';
+    return;
+  }
   saveLocal();
   el('nativeDownloadStatus').textContent = '';
   var token = String(++nativeToken);
   playingRecord = {offline:true, started:Date.now(), awaitResume:true,
-    segments:litePlaybackSegments(item.segments), nextDownloaded:nativeNextDownloaded(item),
+    segments:litePlaybackSegments(item.segments), nextDownloaded:nativeNextDownloaded(item),offlineItem:item,
     finishOffline:function(){nativeControl('finish');},
     native:{token:token, phase:'loading', time:0, duration:0, paused:false}};
   show('player');
@@ -432,7 +496,9 @@ function playNativeDownload(item) {
   playingRecord.nativeTitle=item.title;
   var configuration=nativeUIKitConfiguration(playingRecord,item.title,item);
   playingRecord.native.configurationSignature=JSON.stringify(configuration);
-  nativeSend('play', {token:token, id:item.id,configuration:configuration});
+  nativeSend('play', {token:token,id:item.id,configuration:configuration,batterySaver:nativeSaverEnabled,
+    saverEligible:!!item.saverEligible,mkvEngine:nativeMkvEngine(),saverRelaxed:nativeSaverRelaxed});
+  nativeSaverRelaxed=false;
 }
 
 function openNativeDownloads() {
@@ -574,6 +640,12 @@ function renderNativeDownloads() {
   });
 }
 
+el('nativeBatterySaver').checked=nativeSaverEnabled;
+el('nativeBatterySaver').onchange=function(){nativeSetBatterySaver(this.checked)};
+el('nativeMkvEngine').value=nativeMkvEngine();
+el('nativeMkvEngine').onchange=function(){
+  try{localStorage.setItem('liteMkvEngine',this.value)}catch(error){}
+};
 el('nativeMkv').checked = localStorage.getItem('liteNativeMkv') !== 'off';
 el('nativeMkv').onchange = function() {
   localStorage.setItem('liteNativeMkv', this.checked ? 'on' : 'off');
@@ -945,6 +1017,7 @@ function nativeUIKitConfiguration(rec,title,media) {
   [media.artwork,media.poster].forEach(add);
   return {title:title||rec.nativeTitle||media.name||'Video',
     artwork:artwork[0]||'',artworkCandidates:artwork,
+    batterySaver:nativeSaverEnabled,
     series:rec.mediaType==='series'&&!rec.offline, offline:!!rec.offline, hasNext:!!next,
     intro:seg.intro?[seg.intro.from,seg.intro.to]:[], outro:seg.outro||0,
     catalogIntro:pair(cat.intro),catalogOutro:pair(cat.outro)};
@@ -1181,7 +1254,8 @@ function nativeUIKitEpisodes(season) {
 window.liteNativeInterfaceAction = function(token, action, value, confirmedTime, seekSequence) {
   var rec=playingRecord;
   if(nativeUIKitPendingState&&nativeUIKitPendingState.token===token){
-    if(action==='close'){nativeUIKitDismissPending();el('liteClose').click()}
+    if(action==='batterySaver')nativeSetBatterySaver(!nativeSaverEnabled);
+    else if(action==='close'){nativeUIKitDismissPending();el('liteClose').click()}
     else if(action==='sources'){el('liteSources').click();nativeUIKitMirrorMenu('sources')}
     else if(action==='dismissMenu'){nativeUIKitStopMenu();liteClosePanel()}
     else if(action==='select'&&nativeUIKitActions[value])nativeUIKitActions[value]();
@@ -1190,7 +1264,11 @@ window.liteNativeInterfaceAction = function(token, action, value, confirmedTime,
   if(!rec||!rec.native||rec.native.token!==token)return;
   if(typeof confirmedTime==='number'&&confirmedTime>=0&&!rec.native.seekPending&&
      seekSequence===(rec.native.seekSequence||0))rec.native.time=confirmedTime;
-  if(action==='close'){
+  if(action==='batterySaver'){
+    nativeSetBatterySaver(!nativeSaverEnabled);
+    if(rec.offlineItem)rec.nextDownloaded=nativeNextDownloaded(rec.offlineItem);
+    nativeUIKitConfigure();
+  }else if(action==='close'){
     nativeUIKitStopMenu();
     el('liteClose').click();
   }else if(action==='pause'||action==='resume'){

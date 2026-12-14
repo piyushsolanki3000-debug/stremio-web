@@ -42,7 +42,12 @@ replace('<button id="login">Sign in</button>',
         '<button id="login">Sign in</button><button id="nativeOfflineNav">Downloads</button>')
 replace('<label><input type="checkbox" id="applePreference"> Use Apple video player</label>',
         '<label hidden><input type="checkbox" id="applePreference" checked></label>'
-        '<label><input type="checkbox" id="nativeMkv" checked> MKV support</label>')
+        '<label><input type="checkbox" id="nativeMkv" checked> MKV support</label>'
+        '<label><input type="checkbox" id="nativeBatterySaver"> Battery Saver</label>'
+        '<label>MKV Playback Engine <select id="nativeMkvEngine">'
+        '<option value="automatic">Automatic (Recommended)</option><option value="vlc">VLC Player — Direct MKV</option>'
+        '<option value="experimental" disabled>Apple AVPlayer — Experimental MKV Remux (unavailable)</option>'
+        '</select></label><p>Experimental MKV playback requires a validated iOS 12 remux pipeline.</p>')
 replace('> MP4 · 720p / 1080p</label>', '> Smart compatibility · up to 1080p</label>')
 replace_span('<details><summary>Download manager', '</details><label>Preferred provider',
              '<details hidden><summary>Download manager</summary><div id="downloadList"></div>')
@@ -209,17 +214,18 @@ replace("function applePreferred(){return false}", "bindNativeVideo();function a
 replace("if(custom&&!fresh){liteCheckpoint();v.pause();",
         "if(custom&&!fresh){liteCheckpoint();closeNativePlayback();v.pause();")
 replace("function startSource(automatic){loadSubtitleSources(m.type||type,id,st);",
-        "function startSource(automatic){if(info.format==='mkv'&&!el('nativeMkv').checked)return;loadSubtitleSources(m.type||type,id,st);closeNativePlayback();")
+        "function startSource(automatic){if((info.format==='mkv'&&!el('nativeMkv').checked)||(nativeSaverEnabled&&!nativeBatterySource(st,info))){nativeSaverRejected=true;return}loadSubtitleSources(m.type||type,id,st);closeNativePlayback();")
 replace("el('backPlayer').onclick=function(){liteCheckpoint();el('video').pause();exitExpanded();show('detail');var batch=el('detail').querySelector('.streamBatch');if(batch){var popup=el('detail').querySelector('.sourceModal');if(popup)popup.hidden=false;else batch.scrollIntoView()}}",
         "el('backPlayer').onclick=function(){liteCheckpoint();closeNativePlayback();liteClosePanel();exitExpanded();show(playingRecord&&playingRecord.offline?'nativeDownloads':'detail');var rec=playingRecord;if(rec&&!rec.offline&&!rec.awaitResume&&!rec.completionQueued)liteRefreshDetailPosition(rec,playbackTime(),true)}")
 replace("el('retrySources').onclick=function(){el('backPlayer').click()}", "el('retrySources').onclick=function(){el('liteSources').click()}")
 replace("var ok=!el('compat').checked||rows[i].getAttribute('data-incompatible')!=='yes';",
         "var ok=(el('nativeMkv').checked||rows[i].getAttribute('data-format')!=='mkv')&&"
+        "(!nativeSaverEnabled||rows[i].getAttribute('data-saver')==='yes')&&"
         "(!el('compat').checked||rows[i].getAttribute('data-incompatible')!=='yes');")
 replace('No MP4 720p / 1080p sources identified.', 'No compatible sources up to 1080p.')
 replace("var reason=ipadCompatibility(st),bad=!!reason;",
         "var info=nativeSource(st),reason=ipadCompatibility(st),bad=!!reason&&reason!=='MKV support is off';")
-replace("row.className='source';", "row.className='source';row.setAttribute('data-format',info.format);")
+replace("row.className='source';", "row.className='source';row.setAttribute('data-format',info.format);row.setAttribute('data-saver',nativeBatterySource(st,info)?'yes':'no');")
 pattern = r"(label.match(/\b(?:1080p|720p|2160p|480p)\b/i)||[])[0]"
 if html.count(pattern) != 2:
     raise ValueError("Expected two quality labels")
@@ -246,7 +252,7 @@ replace_span("el('play').onclick=function(){var u=el('url').value.trim();",
     nativePlay(playingRecord,info,'Video');
   }
 }""")
-replace("playingRecord.target=resumeAt;playingRecord.awaitResume", "playingRecord.target=resumeAt;playingRecord.automatic=automatic;playingRecord.awaitResume")
+replace("playingRecord.target=resumeAt;playingRecord.awaitResume", "playingRecord.target=resumeAt;playingRecord.automatic=automatic;playingRecord.saverEligible=nativeBatterySource(st,info);playingRecord.awaitResume")
 replace("function liteDisableEmbedded() {}", "")
 replace("function liteAddEmbeddedSelector(panel, row) {}", "")
 replace_span("function liteSampleCurrentAudio(record, time, done) {", "function liteEmbeddedSubtitleOffset(time,track)",
@@ -255,10 +261,19 @@ replace("function startLitePlayback(record, source, media) {\n  liteConfigurePla
         "function startLitePlayback(record, source, media) { liteConfigurePlaybackSegments(record,source,media);nativePlay(record,nativeSource(source),media.name||media.id); }")
 replace("if(!bad&&/^(1080p|720p)$/i.test(quality)&&", "if(!bad&&")
 replace("quality:quality,score:(quality.toLowerCase()==='1080p'?1000:0)+Number(row.getAttribute('data-score'))",
-        "quality:quality,format:info.format,score:Number(row.getAttribute('data-score'))")
+        "quality:quality,format:info.format,saverEligible:nativeBatterySource(st,info),score:Number(row.getAttribute('data-score'))")
 replace("autoChoices.sort(function(a,b){return b.score-a.score});",
-        "autoChoices=autoChoices.filter(function(c){return c.format!=='mkv'||el('nativeMkv').checked});"
-        "autoChoices.sort(function(a,b){return b.score-a.score});")
+        "var available=autoChoices.filter(function(c){return (c.format!=='mkv'||el('nativeMkv').checked)&&(!nativeSaverEnabled||c.saverEligible)});"
+        "if(nativeSaverEnabled&&available.length<autoChoices.length)nativeSaverRejected=true;"
+        "if(nativeSaverEnabled&&!available.length){if(pending>0){autoWaiting=true;return}liteShowSources();if(nativeUIKitOnline)nativeUIKitMirrorMenu('sources');return}"
+        "available.sort(function(a,b){return b.score-a.score});")
+replace("var c=autoChoices.shift();autoCount++;", "var c=available[0];autoChoices.splice(autoChoices.indexOf(c),1);autoCount++;")
+replace("liteSourceCancel=function(){autoCancelled=true};", "liteSourceCancel=function(){autoCancelled=true};nativeSourceRefresh=refreshRows;nativeSourceRetry=function(){streams(id,false,true)};")
+replace("function draw(){\n if(!p.contains(mirror))return;", "function draw(){\n if(!p.contains(mirror))return;")
+replace("return !row.hidden||row===active", "return (!row.hidden||row===active)&&(!nativeSaverEnabled||row.getAttribute('data-saver')==='yes')")
+replace("if(!mirror.children.length)node('p','Waiting for sources…',mirror);", "if(!mirror.children.length){if(nativeSaverEnabled)nativeSaverNotice(mirror);else node('p','Waiting for sources…',mirror)}")
+replace("if(custom&&!manual&&!autoStarted", "if(custom&&(!nativeSaverEnabled||pending===0)&&!manual&&!autoStarted")
+replace("!autoChoices.length||manual||!el('smartAuto').checked", "!autoChoices.some(function(c){return !nativeSaverEnabled||c.saverEligible})||manual||!el('smartAuto').checked")
 replace_span("if(v.error){attempt();return}if(!v.paused&&v.readyState>=2&&!rec.awaitResume)",
              "autoTimer=setTimeout(check,500)}autoTimer",
              "if(rec.native.phase==='failed'){attempt();return}if(rec.native.phase!=='loading')return;")
@@ -270,6 +285,7 @@ download.onclick=function(){
   var payload=nativeDownloadMetadata(m,meta,episode);
   payload.url=st.url;
   payload.format=info.format;
+  payload.saverEligible=nativeBatterySource(st,info);
   payload.title=payload.name+(episodeNames[id]?' · '+episodeNames[id]:'');
   payload.item=m.id;
   payload.video=id;

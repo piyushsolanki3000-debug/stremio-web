@@ -2,6 +2,8 @@
 
 @interface SLPlaybackChrome : UIView <UIGestureRecognizerDelegate, UITableViewDataSource, UITableViewDelegate>
 @property(nonatomic, copy) void (^action)(NSString *name, id value);
+- (void)updateBatterySaver:(BOOL)enabled announce:(BOOL)announce;
+- (void)setEngineIndicator:(NSString *)engine;
 - (void)configure:(NSDictionary *)metadata;
 - (void)updateTime:(double)time duration:(double)duration confirmed:(BOOL)confirmed;
 - (void)setPlaying:(BOOL)playing;
