@@ -31,7 +31,7 @@ for source in native/main.m native/SLPlayer.m native/SLPlaybackChrome.m native/S
   objects+=("$object")
 done
 xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=12.0 \
-  -framework UIKit -framework WebKit -framework CoreGraphics -framework ImageIO \
+  -framework Foundation -framework CoreFoundation -framework UIKit -framework WebKit -framework CoreGraphics -framework ImageIO \
   -framework AVFoundation -framework AVKit -framework CoreMedia -framework MediaToolbox \
   -framework MediaPlayer -framework VideoToolbox -framework QuartzCore \
   -F "$(dirname "$FS")" -framework FSPlayer -Wl,-rpath,@executable_path/Frameworks \
