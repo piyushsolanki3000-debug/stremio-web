@@ -362,7 +362,7 @@ static NSURL *HTTPSURL(id value) {
              @"provider": String(payload[@"provider"]), @"owner": String(payload[@"owner"]),
              @"name": String(payload[@"name"]), @"year": String(payload[@"year"]),
              @"genres": String(payload[@"genres"]), @"description": String(payload[@"description"]),
-             @"segments": String(payload[@"segments"])};
+             @"segments": String(payload[@"segments"]), @"saverEligible":@([payload[@"saverEligible"] isEqual:@YES])};
 }
 
 - (void)play:(NSDictionary *)payload {
@@ -372,7 +372,9 @@ static NSURL *HTTPSURL(id value) {
     NSURL *url = identifier.length ? (offline ? [self.downloads fileFor:identifier] : nil) : HTTPSURL(payload[@"url"]);
     NSString *format = media[@"format"];
     UIViewController *root = self.window.rootViewController;
-    if (!url ||
+    BOOL saver=[payload[@"batterySaver"] isEqual:@YES];
+    BOOL eligible=[(offline ?: payload)[@"saverEligible"] isEqual:@YES];
+    if (!url || (saver && (!eligible || ![format isEqual:@"mp4"])) ||
         ([format isEqual:@"mkv"] && ![payload[@"mkv"] isEqual:@YES])) {
         if ([self.playerToken hasPrefix:@"prepare-"]) [self dismissPlayback];
         [self send:@"liteNativePlayback" arguments:@[token, @"failed", @0, @0]];
@@ -408,6 +410,12 @@ static NSURL *HTTPSURL(id value) {
             [self send:@"liteNativePlayback" arguments:@[token, event, @(time), @(duration), @(sequence)]];
         }];
     player.collectBatteryDiagnostics = [self batteryEnabled];
+    player.batterySaverAtStart=saver;
+    player.saverEligible=eligible;
+    player.saverRejected=[payload[@"saverRejected"] isEqual:@YES];
+    player.saverRelaxed=[payload[@"saverRelaxed"] isEqual:@YES];
+    player.requestedEngine=saver?@"Battery Saver · AVPlayer":
+        ([format isEqual:@"mkv"]&&[payload[@"mkvEngine"] isEqual:@"vlc"]?@"VLC Player — Direct MKV":@"Automatic");
     [player reuseLoadingInterfaceFrom:preflight];
     [preflight detach];
     self.player = player;

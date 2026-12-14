@@ -64,6 +64,10 @@ static UIImage *SLSeekThumb(void) {
 @property(nonatomic,strong) UIImageView *artwork;
 @property(nonatomic,strong) NSURLSessionDataTask *artworkTask;
 @property(nonatomic,strong) UILabel *titleLabel;
+@property(nonatomic,strong) UILabel *engineLabel;
+@property(nonatomic,strong) UILabel *saverToast;
+@property(nonatomic,strong) UIButton *saverButton;
+@property NSUInteger saverToastGeneration;
 @property(nonatomic,strong) UILabel *status;
 @property(nonatomic,strong) UILabel *clock;
 @property(nonatomic,strong) UILabel *durationClock;
@@ -176,7 +180,19 @@ static UIImage *SLSeekThumb(void) {
     [self.canvas addSubview:self.controls];
     self.titleLabel = [self label:15];
     [self.controls addSubview:self.titleLabel];
+    self.engineLabel=[self label:12];
+    self.engineLabel.textColor=[UIColor colorWithWhite:.75 alpha:1];
+    [self.controls addSubview:self.engineLabel];
+    self.saverToast=[self label:13];
+    self.saverToast.textAlignment=NSTextAlignmentCenter;
+    self.saverToast.backgroundColor=[UIColor colorWithWhite:0 alpha:.8];
+    self.saverToast.layer.cornerRadius=7;
+    self.saverToast.clipsToBounds=YES;
+    self.saverToast.hidden=YES;
+    [self.controls addSubview:self.saverToast];
+    self.saverButton=[self iconButton:@"battery" action:@"batterySaver" label:@"Battery Saver" size:22];
     self.tools = [self stack:@[
+        self.saverButton,
         [self iconButton:@"subtitles" action:@"subtitles" label:@"Subtitles" size:22],
         [self iconButton:@"audio" action:@"audio" label:@"Audio tracks" size:22],
         [self iconButton:@"episodes" action:@"episodes" label:@"Episodes" size:22],
@@ -298,8 +314,10 @@ static UIImage *SLSeekThumb(void) {
     self.panelClose.frame = CGRectMake(panelWidth-49,4,44,44);
     self.panelBack.frame = CGRectMake(2,4,44,44);
     self.table.frame = CGRectMake(0,52,panelWidth,h-52);
-    self.tools.frame = CGRectMake(MAX(w-250,0),4,240,44);
-    self.titleLabel.frame = CGRectMake(20,8,MAX(w-300,50),44);
+    self.tools.frame=CGRectMake(MAX(w-298,0),4,288,44);
+    self.titleLabel.frame=CGRectMake(20,6,MAX(w-330,60),23);
+    self.engineLabel.frame=CGRectMake(20,29,MAX(w-330,60),18);
+    self.saverToast.frame=CGRectMake((w-210)/2,60,210,32);
     CGFloat transportWidth = MIN(340,w*.68);
     self.transport.frame = CGRectMake((w-transportWidth)/2,h-58,transportWidth,50);
     UIView *seekTarget = self.slider.superview;
@@ -320,11 +338,28 @@ static UIImage *SLSeekThumb(void) {
     self.caption.frame = CGRectMake((w-width)/2,h-125-height-position*18,width,height);
 }
 
+- (void)updateBatterySaver:(BOOL)enabled announce:(BOOL)announce {
+    [self.saverButton setImage:SLPlayerIcon(enabled?@"batteryOn":@"battery",22) forState:UIControlStateNormal];
+    self.saverButton.accessibilityValue=enabled?@"On":@"Off";
+    if (!announce) return;
+    self.saverToast.text=enabled?@"Battery Saver enabled":@"Battery Saver disabled";
+    self.saverToast.hidden=NO;
+    NSUInteger generation=++self.saverToastGeneration;
+    __weak SLPlaybackChrome *weakSelf=self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.4*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
+        SLPlaybackChrome *view=weakSelf;
+        if(view.saverToastGeneration==generation)view.saverToast.hidden=YES;
+    });
+}
+
+- (void)setEngineIndicator:(NSString *)engine { self.engineLabel.text=engine; }
+
 - (void)configure:(NSDictionary *)metadata {
     self.metadata = metadata;
     self.titleLabel.text = metadata[@"title"];
-    self.tools.arrangedSubviews[2].hidden = ![metadata[@"series"] boolValue];
-    self.loadingSources.hidden = self.tools.arrangedSubviews[3].hidden = [metadata[@"offline"] boolValue];
+    [self updateBatterySaver:[metadata[@"batterySaver"] boolValue] announce:NO];
+    self.tools.arrangedSubviews[3].hidden = ![metadata[@"series"] boolValue];
+    self.loadingSources.hidden = self.tools.arrangedSubviews[4].hidden = [metadata[@"offline"] boolValue];
     self.transport.arrangedSubviews.lastObject.hidden = ![metadata[@"hasNext"] boolValue];
     if (!self.loading) return;
     NSArray *candidates = metadata[@"artworkCandidates"];

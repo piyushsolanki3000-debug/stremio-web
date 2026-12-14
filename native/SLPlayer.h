@@ -7,6 +7,11 @@
                     offset:(double)offset
                     report:(void (^)(NSString *event, double time, double duration))report;
 @property(nonatomic) BOOL collectBatteryDiagnostics;
+@property(nonatomic) BOOL batterySaverAtStart;
+@property(nonatomic) BOOL saverEligible;
+@property(nonatomic) BOOL saverRejected;
+@property(nonatomic) BOOL saverRelaxed;
+@property(nonatomic,copy) NSString *requestedEngine;
 @property(nonatomic,copy) void (^interfaceAction)(NSString *action, id value);
 - (void)updateInterface:(NSDictionary *)payload;
 - (void)detach;

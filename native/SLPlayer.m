@@ -50,6 +50,8 @@
 @property(nonatomic,copy) NSString *fallbackReason;
 @property double startupStarted;
 @property double startupSeconds;
+@property NSUInteger saverChanges;
+@property BOOL saverEnabledNow;
 @property double bufferingSince;
 @property double bufferingDuration;
 @property NSUInteger bufferingEvents;
@@ -109,7 +111,17 @@
 }
 
 - (void)updateInterface:(NSDictionary *)payload {
-    if ([payload[@"configuration"] isKindOfClass:NSDictionary.class]) [self.chrome configure:payload[@"configuration"]];
+    if ([payload[@"configuration"] isKindOfClass:NSDictionary.class]) {
+        NSDictionary *configuration=payload[@"configuration"];
+        self.saverEnabledNow=[configuration[@"batterySaver"] boolValue];
+        [self.chrome configure:configuration];
+    }
+    if ([payload[@"saverChanged"] boolValue]) {
+        self.saverEnabledNow=[payload[@"batterySaver"] boolValue];
+        self.saverChanges++;
+        self.saverRelaxed=self.saverRelaxed||[payload[@"relaxed"] boolValue];
+        [self.chrome updateBatterySaver:self.saverEnabledNow announce:YES];
+    }
     if ([payload[@"captions"] isKindOfClass:NSDictionary.class]) [self.chrome setCaptionModel:payload[@"captions"]];
     if ([payload[@"menu"] isKindOfClass:NSDictionary.class]) [self.chrome showMenu:payload[@"menu"]];
     if ([payload[@"dismissMenu"] boolValue]) [self.chrome clearMenu];
@@ -166,6 +178,12 @@
         self.routeReason=@"HLS playlist header";
     } else if([self.format isEqual:@"mkv"]) self.routeReason=@"Matroska source hint; retain embedded tracks";
     else self.routeReason=@"AVPlayer compatibility trial";
+    if ((self.batterySaverAtStart||self.saverEnabledNow) && ![self.format isEqual:@"mp4"]) {
+        self.saverRejected=YES;
+        self.fallbackReason=@"Battery Saver rejected the detected container";
+        [self finish:@"failed"];
+        return;
+    }
     if ([self.format isEqualToString:@"mkv"]) [self startVLC];
     else [self startApple];
     [self scheduleTick:0.4];
@@ -441,6 +459,12 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian);
     BOOL failed = self.vlc ? vlcState == VLCMediaPlayerStateError :
         self.apple.currentItem.status == AVPlayerItemStatusFailed;
     if (failed || (!self.ready && expired)) {
+        if (!self.vlc && !self.ready && (self.batterySaverAtStart||self.saverEnabledNow)) {
+            self.saverRejected=YES;
+            self.fallbackReason=@"Battery Saver blocked VLC fallback after AVPlayer failed to start";
+            [self finish:@"failed"];
+            return;
+        }
         if (!self.vlc && !self.ready && ![self.format isEqualToString:@"hls"]) {
             self.seeking = NO;
             self.fallbackReason=failed ? @"AVPlayer reported an item error" : @"AVPlayer startup timed out";
@@ -510,6 +534,11 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian);
         if (self.paused) [self setPlaybackPaused:YES];
         self.savedTime = time;
         self.savedDuration = duration;
+        NSString *format=[self.format uppercaseString];
+        NSString *active=self.vlc ?
+            ([self.format isEqual:@"mkv"]?@"VLC · Direct MKV":[@"VLC · " stringByAppendingString:format.length?format:@"Direct playback"]) :
+            ([self.format isEqual:@"mp4"]?@"AVPlayer · Direct MP4":[@"AVPlayer · " stringByAppendingString:format.length?format:@"Direct playback"]);
+        [self.chrome setEngineIndicator:active];
         [self.chrome setLoading:NO];
         [self.chrome setPlaying:!self.paused];
         [self.chrome updateTime:time duration:duration confirmed:YES];
@@ -569,6 +598,10 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian) {
         @"format": self.format ?: @"Unknown", @"interface":@"UIKit", @"webKit":@"Browsing view hidden",
         @"progressMessages":@(self.progressMessages),
         @"path":self.vlc ? @"Direct VLC" : @"Direct AVPlayer",
+        @"requestedEngine":self.requestedEngine ?: @"Automatic",
+        @"saverAtStart":@(self.batterySaverAtStart), @"saverChanges":@(self.saverChanges),
+        @"saverEligible":@(self.saverEligible), @"saverRejected":@(self.saverRejected),
+        @"saverRelaxed":@(self.saverRelaxed),
         @"routeReason":self.routeReason ?: @"Unavailable",
         @"fallbackReason":self.fallbackReason ?: @"None",
         @"startupSeconds":@(self.startupSeconds), @"decoderStatus":@"Unavailable",

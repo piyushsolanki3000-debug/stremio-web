@@ -71,6 +71,12 @@ static UIImage *SLPlayerIcon(NSString *name, CGFloat size) {
         SL_PATH(NO, NO, {4,18},{20,18});
         CGContextStrokeEllipseInRect(context,CGRectMake(6,4,4,4));
         CGContextStrokeEllipseInRect(context,CGRectMake(13,10,4,4));
+    } else if ([name isEqual:@"battery"] || [name isEqual:@"batteryOn"]) {
+        UIBezierPath *outline=[UIBezierPath bezierPathWithRoundedRect:CGRectMake(2,6,18,12) cornerRadius:2];
+        outline.lineWidth=1.75;
+        [outline stroke];
+        SL_PATH(NO, NO, {22,10},{22,14});
+        if ([name isEqual:@"batteryOn"]) SL_PATH(NO, NO, {6,12},{9,15},{15,9});
     } else if ([name isEqual:@"check"]) {
         SL_PATH(NO, NO, {5,12},{10,17},{19,7});
     } else if ([name isEqual:@"back"]) {
