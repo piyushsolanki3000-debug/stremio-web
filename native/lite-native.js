@@ -54,7 +54,13 @@ function nativeSourceRank(st, info, provider, index, playback) {
   if (playback) {
     // Preserve 1080p preference; prefer known AVC and Apple-compatible containers within a quality tier.
     if (avc && info.height === 1080) quality += 180;
-    if (info.height === 1080 && (info.format === 'mp4' || info.format === 'hls')) quality += 90;
+    var needsEmbedded = st.requiresEmbeddedSubtitles === true || hints.requiresEmbeddedSubtitles === true;
+    if (info.height === 1080 && avc && !info.unsupported && !needsEmbedded && info.format === 'mp4') quality += 95;
+    else if (info.height === 1080 && !needsEmbedded && info.format === 'hls') quality += 65;
+    if (needsEmbedded && info.format === 'mkv') quality += 105;
+    var bitrate = count(hints.videoBitrate) || count(st.videoBitrate);
+    // A known high bitrate adds a small network cost within the same quality tier.
+    if (bitrate >= 10000000) quality -= Math.min(25,(bitrate-10000000)/1000000);
   }
   return quality + preference + (cached ? 110 : 0) + (avc ? 20 : 0) +
     popularity(seeders) + popularity(downloads) + 1 / (1 + index);
@@ -290,7 +296,7 @@ window.liteNativePlayback = function(token, event, time, duration, sequence) {
     return;
   }
   if (event === 'progress' || seekResult) {
-    if(nativeUIKitOnline){liteUpdateSkip();liteRunAutoSync(false);nativeUIKitCaptions()}
+    if(nativeUIKitOnline){liteUpdateSkip();if(cues.length){liteRunAutoSync(false);nativeUIKitCaptions()}}
     else v.ontimeupdate();
     if(seekResult){
       if(event==='seeked'){
@@ -309,7 +315,7 @@ window.liteNativePlayback = function(token, event, time, duration, sequence) {
       rec.lastNativeSave = now;
       saveLocal();
     }
-    if (el('autoSync').checked && now - (rec.lastCloudAttempt || rec.started) > (rec.lastCloudAttempt ? 30000 : 5000)) {
+    if (el('autoSync').checked && now - (rec.lastCloudAttempt || rec.started) >= (rec.lastCloudAttempt ? 30000 : 5000)) {
       rec.lastCloudAttempt = now;
       syncProgress(true);
     }

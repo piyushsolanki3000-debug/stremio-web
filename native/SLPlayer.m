@@ -50,6 +50,11 @@
 @property(nonatomic,copy) NSString *fallbackReason;
 @property double startupStarted;
 @property double startupSeconds;
+@property double bufferingSince;
+@property double bufferingDuration;
+@property NSUInteger bufferingEvents;
+@property NSInteger appleDroppedAtReady;
+@property(nonatomic,copy) NSString *observedAppleCodec;
 @end
 
 @implementation SLPlayer
@@ -383,11 +388,57 @@
     [self.audioSampler cancel];
 }
 
+static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian);
+
+- (NSInteger)appleDroppedFrames {
+    NSInteger total=0;
+    BOOL available=NO;
+    for (AVPlayerItemAccessLogEvent *event in self.apple.currentItem.accessLog.events) {
+        if (event.numberOfDroppedVideoFrames < 0) continue;
+        available=YES;
+        total+=event.numberOfDroppedVideoFrames;
+    }
+    return available?total:-1;
+}
+
+- (void)readAppleCodec {
+    AVAsset *asset=self.apple.currentItem.asset;
+    if (!asset) return;
+    __weak SLPlayer *weakSelf=self;
+    [asset loadValuesAsynchronouslyForKeys:@[@"tracks"] completionHandler:^{
+        if ([asset statusOfValueForKey:@"tracks" error:NULL]!=AVKeyValueStatusLoaded) return;
+        AVAssetTrack *track=[asset tracksWithMediaType:AVMediaTypeVideo].firstObject;
+        [track loadValuesAsynchronouslyForKeys:@[@"formatDescriptions"] completionHandler:^{
+            if ([track statusOfValueForKey:@"formatDescriptions" error:NULL]!=AVKeyValueStatusLoaded) return;
+            id format=track.formatDescriptions.firstObject;
+            if(!format)return;
+            NSString *codec=SLCodecLabel(CMFormatDescriptionGetMediaSubType((__bridge CMFormatDescriptionRef)format),NO);
+            dispatch_async(dispatch_get_main_queue(),^{
+                SLPlayer *player=weakSelf;
+                if (player.apple.currentItem.asset==asset && !player.closed) player.observedAppleCodec=codec;
+            });
+        }];
+    }];
+}
+
+- (void)trackBuffering:(BOOL)buffering uptime:(double)uptime {
+    if (buffering && self.bufferingSince<=0) {
+        self.bufferingSince=uptime;
+        self.bufferingEvents++;
+        self.report(@"bufferStart",self.savedTime,self.savedDuration);
+    } else if (!buffering && self.bufferingSince>0) {
+        self.bufferingDuration+=MAX(0,uptime-self.bufferingSince);
+        self.bufferingSince=0;
+        self.report(@"bufferEnd",self.savedTime,self.savedDuration);
+    }
+}
+
 - (void)tick {
     double time = self.vlc ? self.vlc.time.value.doubleValue / 1000 : CMTimeGetSeconds(self.apple.currentTime);
     double duration = self.vlc ? self.vlc.media.length.value.doubleValue / 1000 : CMTimeGetSeconds(self.apple.currentItem.duration);
     BOOL expired = -self.started.timeIntervalSinceNow > 18;
-    BOOL failed = self.vlc ? self.vlc.state == VLCMediaPlayerStateError :
+    VLCMediaPlayerState vlcState = self.vlc.state;
+    BOOL failed = self.vlc ? vlcState == VLCMediaPlayerStateError :
         self.apple.currentItem.status == AVPlayerItemStatusFailed;
     if (failed || (!self.ready && expired)) {
         if (!self.vlc && !self.ready && ![self.format isEqualToString:@"hls"]) {
@@ -446,7 +497,13 @@
         if (self.apple && time <= 0) return;
         self.ready = YES;
         self.startupSeconds=NSProcessInfo.processInfo.systemUptime-self.startupStarted;
-        if (self.collectBatteryDiagnostics && self.vlc) self.vlcLostAtReady = self.vlc.media.statistics.lostPictures;
+        if (self.collectBatteryDiagnostics) {
+            if (self.vlc) self.vlcLostAtReady=self.vlc.media.statistics.lostPictures;
+            else {
+                self.appleDroppedAtReady=[self appleDroppedFrames];
+                [self readAppleCodec];
+            }
+        }
         self.lastBridgeUpdate = NSProcessInfo.processInfo.systemUptime;
         NSLog(@"Lite playback engine: %@; hardware decoding requested for VLC, actual decoder not verified", self.vlc ? @"VLC" : @"AVPlayer");
         [self selectEmbeddedSubtitle:-1];
@@ -459,6 +516,11 @@
         self.report(@"ready", time, duration);
     }
     double uptime = NSProcessInfo.processInfo.systemUptime;
+    if (self.collectBatteryDiagnostics) {
+        BOOL waiting=self.vlc ? vlcState==VLCMediaPlayerStateBuffering :
+            self.apple.timeControlStatus==AVPlayerTimeControlStatusWaitingToPlayAtSpecifiedRate;
+        [self trackBuffering:waiting && !self.paused && !self.seekPending && time<=self.savedTime uptime:uptime];
+    }
     if (self.seekPending) {
         BOOL reached = self.vlc && fabs(time - self.vlcIssuedTarget) <= 1.0;
         BOOL expiredSeek = uptime >= self.seekExpires;
@@ -472,7 +534,7 @@
         if (sinceSeek < 2 && (time < self.seekConfirmedTime - 0.2 || time > self.seekConfirmedTime + sinceSeek + 1)) return;
         self.seekConfirmedAt = 0;
     }
-    if (self.vlc && self.vlc.state == VLCMediaPlayerStateEnded) {
+    if (self.vlc && vlcState == VLCMediaPlayerStateEnded) {
         [self finish:@"ended"];
         return;
     }
@@ -482,7 +544,7 @@
     self.savedTime = time;
     self.savedDuration = duration;
     [self.chrome updateTime:time duration:duration confirmed:NO];
-    if (crossedCredits || uptime - self.lastBridgeUpdate >= 5) {
+    if (crossedCredits || uptime - self.lastBridgeUpdate >= (self.progressMessages ? 8 : 5)) {
         self.lastBridgeUpdate = uptime;
         self.progressMessages++;
         self.report(@"progress", time, duration);
@@ -510,7 +572,10 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian) {
         @"routeReason":self.routeReason ?: @"Unavailable",
         @"fallbackReason":self.fallbackReason ?: @"None",
         @"startupSeconds":@(self.startupSeconds), @"decoderStatus":@"Unavailable",
-        @"remuxOverhead":@"No remux for this session"} mutableCopy];
+        @"remuxOverhead":@"No remux for this session",
+        @"bufferEvents":@(self.bufferingEvents),
+        @"bufferSeconds":@(self.bufferingDuration+(self.bufferingSince>0?NSProcessInfo.processInfo.systemUptime-self.bufferingSince:0)),
+        @"decoderEvidence":self.vlc?@"libVLC hardware request; active decoder not exposed":@"AVPlayer active decoder not exposed"} mutableCopy];
     if (self.vlc) {
         VLCMediaStats stats = self.vlc.media.statistics;
         d[@"displayedPictures"] = @(stats.displayedPictures);
@@ -519,7 +584,10 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian) {
         if (stats.displayedPictures > 0 && stats.lostPictures >= 0)
             d[@"droppedPercent"] = @(100.0*stats.lostPictures/((double)stats.displayedPictures+stats.lostPictures));
         CGSize size = self.vlc.videoSize;
-        if (size.width > 0 && size.height > 0) d[@"resolution"] = [NSString stringWithFormat:@"%.0f × %.0f", size.width, size.height];
+        if (size.width > 0 && size.height > 0) {
+            d[@"resolution"]=[NSString stringWithFormat:@"%.0f × %.0f",size.width,size.height];
+            d[@"pixelWidth"]=@(size.width); d[@"pixelHeight"]=@(size.height);
+        }
         for (NSDictionary *track in self.vlc.media.tracksInformation) {
             if (![track[VLCMediaTracksInformationType] isEqual:VLCMediaTracksInformationTypeVideo]) continue;
             NSNumber *codec = track[VLCMediaTracksInformationCodec];
@@ -528,20 +596,16 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian) {
         }
     } else if (self.apple) {
         AVPlayerItemAccessLogEvent *log = self.apple.currentItem.accessLog.events.lastObject;
-        if (log) {
-            d[@"droppedFrames"] = @(log.numberOfDroppedVideoFrames);
-            if (log.indicatedBitrate > 0) d[@"indicatedBitrate"] = @(log.indicatedBitrate);
-        }
+        NSInteger dropped=[self appleDroppedFrames];
+        if(dropped>=0)d[@"droppedFrames"]=@(dropped);
+        if(self.appleDroppedAtReady>=0)d[@"droppedBeforeReady"]=@(self.appleDroppedAtReady);
+        if (log.indicatedBitrate > 0) d[@"indicatedBitrate"]=@(log.indicatedBitrate);
         CGSize size = self.apple.currentItem.presentationSize;
-        if (size.width > 0 && size.height > 0) d[@"resolution"] = [NSString stringWithFormat:@"%.0f × %.0f",size.width,size.height];
-        for (AVPlayerItemTrack *itemTrack in self.apple.currentItem.tracks) {
-            AVAssetTrack *track = itemTrack.assetTrack;
-            if (![track.mediaType isEqualToString:AVMediaTypeVideo] ||
-                [track statusOfValueForKey:@"formatDescriptions" error:NULL] != AVKeyValueStatusLoaded) continue;
-            id description = track.formatDescriptions.firstObject;
-            if (description) d[@"codec"] = SLCodecLabel(CMFormatDescriptionGetMediaSubType((__bridge CMFormatDescriptionRef)description), NO);
-            break;
+        if (size.width > 0 && size.height > 0) {
+            d[@"resolution"]=[NSString stringWithFormat:@"%.0f × %.0f",size.width,size.height];
+            d[@"pixelWidth"]=@(size.width); d[@"pixelHeight"]=@(size.height);
         }
+        if(self.observedAppleCodec)d[@"codec"]=self.observedAppleCodec;
     }
     NSString *codec = [d[@"codec"] lowercaseString];
     if ([codec isEqual:@"h264"] || [codec isEqual:@"avc1"])
