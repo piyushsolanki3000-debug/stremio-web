@@ -1,0 +1,36 @@
+name: Stremio Lab FSPlayer compatibility
+on:
+  push:
+    branches: [native-ios12-lab]
+    paths: ['.github/workflows/native-ios12-lab-fsplayer.yml', 'native/lab/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fsplayer-ios12:
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - name: Check out pinned FSPlayer source and toolchain
+        uses: actions/checkout@v4
+        with:
+          repository: debugly/fsplayer
+          ref: 7b6c9ea31f25dd73f674d9d9703c1de1403e6938
+          submodules: recursive
+      - name: Install build tools
+        run: brew install xcodegen
+      - name: Install iOS dependencies
+        run: ./FFToolChain/main.sh install -p ios -l 'ass ffmpeg'
+      - name: Build the direct-binding ARM64 renderer for iOS 12
+        run: |
+          export MY_PROJECT_DIR="$PWD"
+          ./generate-proj.sh
+          xcodebuild -project FSPlayer.xcodeproj -target FSPlayer-iOS \
+            -configuration Release -sdk iphoneos -arch arm64 \
+            IPHONEOS_DEPLOYMENT_TARGET=12.0 CODE_SIGNING_ALLOWED=NO \
+            GCC_PREPROCESSOR_DEFINITIONS='USE_ARGUMENT_BUFFERS=0' \
+            BUILD_DIR="$RUNNER_TEMP/fsplayer" build
+          binary="$RUNNER_TEMP/fsplayer/Release-iphoneos/FSPlayer.framework/FSPlayer"
+          test "$(lipo -archs "$binary")" = arm64
+          xcrun vtool -show-build "$binary"
+          otool -L "$binary"
