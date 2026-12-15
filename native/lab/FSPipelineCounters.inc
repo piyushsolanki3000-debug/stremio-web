@@ -43,3 +43,57 @@ __attribute__((visibility("default"))) void FSLabSetPacketCache(int enabled) {
 int FSLabUsePacketCache(void) {
     return atomic_load_explicit(&labUsePacketCache, memory_order_relaxed);
 }
+
+#include <mach/mach.h>
+#include <pthread.h>
+static _Atomic int labProfileOperations;
+static _Atomic uint64_t labProfileSeen[4], labProfileSamples[4], labProfileCPU[4];
+
+__attribute__((visibility("default"))) void FSLabSetOperationProfiling(int enabled) {
+    atomic_store_explicit(&labProfileOperations, 0, memory_order_relaxed);
+    for (unsigned i = 0; i < 4; i++) {
+        atomic_store_explicit(&labProfileSeen[i], 0, memory_order_relaxed);
+        atomic_store_explicit(&labProfileSamples[i], 0, memory_order_relaxed);
+        atomic_store_explicit(&labProfileCPU[i], 0, memory_order_relaxed);
+    }
+    atomic_store_explicit(&labProfileOperations, enabled, memory_order_relaxed);
+}
+
+static uint64_t FSLabCurrentCPU(void) {
+    mach_port_t thread = mach_thread_self();
+    thread_basic_info_data_t info = {0};
+    mach_msg_type_number_t count = THREAD_BASIC_INFO_COUNT;
+    kern_return_t result = thread_info(thread, THREAD_BASIC_INFO, (thread_info_t)&info, &count);
+    mach_port_deallocate(mach_task_self(), thread);
+    if (result != KERN_SUCCESS) return 0;
+    return 1 + (uint64_t)(info.system_time.seconds + info.user_time.seconds) * 1000000 +
+        (uint64_t)(info.system_time.microseconds + info.user_time.microseconds);
+}
+
+uint64_t FSLabProfileBegin(unsigned kind) {
+    if (!atomic_load_explicit(&labProfileOperations, memory_order_relaxed)) return 0;
+    // Sample one in 64 invocations. No CPU queries run with profiling off.
+    if (atomic_fetch_add_explicit(&labProfileSeen[kind], 1, memory_order_relaxed) % 64) return 0;
+    return FSLabCurrentCPU();
+}
+
+void FSLabProfileEnd(unsigned kind, uint64_t start) {
+    if (!start) return;
+    uint64_t end = FSLabCurrentCPU();
+    if (!end || end < start) return;
+    atomic_fetch_add_explicit(&labProfileSamples[kind], 1, memory_order_relaxed);
+    atomic_fetch_add_explicit(&labProfileCPU[kind], end - start, memory_order_relaxed);
+}
+
+__attribute__((visibility("default"))) NSDictionary *FSLabOperationProfile(void) {
+    NSArray *labels = @[@"av_read_frame", @"packet_queue_put", @"swr_convert", @"Metal inline draw"];
+    NSMutableDictionary *report = [NSMutableDictionary dictionary];
+    for (unsigned i = 0; i < labels.count; i++) {
+        uint64_t samples = atomic_load_explicit(&labProfileSamples[i], memory_order_relaxed);
+        if (samples) report[labels[i]] = @{
+            @"calls": @(atomic_load_explicit(&labProfileSeen[i], memory_order_relaxed)),
+            @"samples": @(samples),
+            @"sampledCPUSeconds": @(atomic_load_explicit(&labProfileCPU[i], memory_order_relaxed)/1e6)};
+    }
+    return report;
+}

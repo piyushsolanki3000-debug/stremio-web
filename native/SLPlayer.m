@@ -10,6 +10,8 @@
 #import <VideoToolbox/VideoToolbox.h>
 #import <FSPlayer/FSPlayer.h>
 extern void FSLabResetCounters(void);
+extern void FSLabSetOperationProfiling(int enabled);
+extern NSDictionary *FSLabOperationProfile(void);
 extern void FSLabSetPacketCache(int enabled);
 extern void FSLabSetDeadlineMode(int enabled);
 extern uint64_t FSLabReadCounter(unsigned kind);
@@ -271,6 +273,7 @@ extern void FSLabStartupStage(NSString *stage, NSString *detail);
 
 - (void)startFS {
     self.started = [NSDate date];
+    FSLabSetOperationProfiling(0);
     FSLabResetCounters();
     self.fsEngineBeginAt = NSProcessInfo.processInfo.systemUptime;
     self.fsDeadlineMode = ![NSUserDefaults.standardUserDefaults boolForKey:@"labLegacyScheduler"];
@@ -710,6 +713,9 @@ static NSString *SLThreadSubsystem(NSString *name) {
 }
 
 - (void)startLabThreadProfile {
+    FSLabSetOperationProfiling(1);
+    const char *profileQueue = dispatch_queue_get_label(DISPATCH_CURRENT_QUEUE_LABEL);
+    NSString *queueLabel = profileQueue ? ([NSString stringWithUTF8String:profileQueue] ?: @"") : @"";
     double cpuStart = SLProcessCPUSeconds();
     NSDictionary *start = SLThreadCPUSnapshot();
     NSDictionary *countersStart = FSLabPipelineCounters();
@@ -718,19 +724,23 @@ static NSString *SLThreadSubsystem(NSString *name) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 30 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
         SLPlayer *player = weakSelf;
         if (!player || player.closed || !player.ready) return;
+        NSDictionary *operationProfile = FSLabOperationProfile();
+        FSLabSetOperationProfiling(0);
         NSDictionary *end = SLThreadCPUSnapshot();
         double cpuEnd = SLProcessCPUSeconds();
         double wall = NSProcessInfo.processInfo.systemUptime-began;
-        double attributed = 0;
+        double matchedCPU = 0, unattributedCPU = 0;
         NSMutableArray *rows = [NSMutableArray array];
         for (NSNumber *key in start) {
             NSDictionary *after = end[key];
             if (!after) continue;
             double delta = [after[@"cpu"] doubleValue] - [start[key][@"cpu"] doubleValue];
             if (delta >= 0) {
-                attributed += delta;
+                matchedCPU += delta;
+                NSString *subsystem = SLThreadSubsystem(after[@"name"]);
+                if ([subsystem isEqual:@"Unattributed"]) unattributedCPU += delta;
                 [rows addObject:@{@"id":key, @"name":after[@"name"], @"cpuSeconds":@(delta),
-                    @"percentOneCore":@(100*delta/wall), @"subsystem":SLThreadSubsystem(after[@"name"])}];
+                    @"percentOneCore":@(100*delta/wall), @"subsystem":subsystem}];
             }
         }
         NSMutableDictionary *deltas = [NSMutableDictionary dictionary];
@@ -741,12 +751,14 @@ static NSString *SLThreadSubsystem(NSString *name) {
             double elapsed = [countersEnd[key] doubleValue] - [countersStart[key] doubleValue];
             if (elapsed >= 0) deltas[key] = @(elapsed);
         }
-        NSMutableDictionary *report = [@{@"wallSeconds":@(wall), @"survivingThreadCPUSeconds":@(attributed),
+        NSMutableDictionary *report = [@{@"wallSeconds":@(wall), @"survivingThreadCPUSeconds":@(matchedCPU),
+            @"unattributedMatchedCPUSeconds":@(unattributedCPU),
+            @"profileQueueLabel":queueLabel, @"sampledOperations":operationProfile,
             @"survivingThreads":rows, @"operationDeltas":deltas} mutableCopy];
         if (cpuStart >= 0 && cpuEnd >= cpuStart) {
             report[@"processCPUSeconds"] = @(cpuEnd-cpuStart);
             report[@"processPercentOneCore"] = @(100*(cpuEnd-cpuStart)/wall);
-            report[@"processMinusMatchedThreadCPUSeconds"] = @(cpuEnd-cpuStart-attributed);
+            report[@"processMinusMatchedThreadCPUSeconds"] = @(cpuEnd-cpuStart-matchedCPU);
         }
         player.fsProfile = report;
     });
@@ -1067,6 +1079,7 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian) {
         if (self.fsSeekObserver) [NSNotificationCenter.defaultCenter removeObserver:self.fsSeekObserver];
         self.fsSeekObserver = nil;
         [self.fs.view removeFromSuperview];
+        FSLabSetOperationProfiling(0);
         [self.fs shutdown];
         self.fs = nil;
     }

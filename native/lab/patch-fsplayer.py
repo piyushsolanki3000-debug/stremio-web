@@ -509,3 +509,29 @@ replace(decoder, """                        int sub_pending_stream;
                         }
                         int sub_pending_stream;
                         int sub_stream = ff_sub_get_current_stream(is->ffSub, &sub_pending_stream);""")
+
+profile_declarations = """extern uint64_t FSLabProfileBegin(unsigned);
+extern void FSLabProfileEnd(unsigned, uint64_t);"""
+replace(decoder, "extern int FSLabUsePacketCache(void);",
+        "extern int FSLabUsePacketCache(void);\n" + profile_declarations)
+replace(queue, "extern int FSLabUsePacketCache(void);",
+        "extern int FSLabUsePacketCache(void);\n" + profile_declarations)
+replace(decoder, "        ret = av_read_frame(ic, pkt);",
+        """        uint64_t labReadCPU = FSLabProfileBegin(0);
+        ret = av_read_frame(ic, pkt);
+        FSLabProfileEnd(0, labReadCPU);""")
+replace(queue, "    ret = packet_queue_put_private(q, pkt1);",
+        """    uint64_t labEnqueueCPU = FSLabProfileBegin(1);
+    ret = packet_queue_put_private(q, pkt1);
+    SDL_UnlockMutex(q->mutex);
+    FSLabProfileEnd(1, labEnqueueCPU);""")
+replace(queue, "    FSLabProfileEnd(1, labEnqueueCPU);\n    SDL_UnlockMutex(q->mutex);",
+        "    FSLabProfileEnd(1, labEnqueueCPU);")
+replace(decoder, "        len2 = swr_convert(is->swr_ctx, out, out_count, in, af->frame->nb_samples);",
+        """        uint64_t labResampleCPU = FSLabProfileBegin(2);
+        len2 = swr_convert(is->swr_ctx, out, out_count, in, af->frame->nb_samples);
+        FSLabProfileEnd(2, labResampleCPU);""")
+replace(metal_view, "        [self labDrawFrame];",
+        """        uint64_t labDrawCPU = FSLabProfileBegin(3);
+        [self labDrawFrame];
+        FSLabProfileEnd(3, labDrawCPU);""")
