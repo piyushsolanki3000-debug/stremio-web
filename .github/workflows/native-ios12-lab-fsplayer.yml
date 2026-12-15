@@ -51,6 +51,7 @@ jobs:
         run: |
           node tests/native-source-ranking.cjs
           node tests/lab-account-isolation.cjs
+          bash native/tests/packet-cache-host.sh fsplayer-build
           cc native/tests/deadline-policy.c -o "$RUNNER_TEMP/deadline-policy"
           "$RUNNER_TEMP/deadline-policy"
           cc native/tests/playback-clock.c native/MSPlaybackPolicy.c -lm -o "$RUNNER_TEMP/playback-clock"

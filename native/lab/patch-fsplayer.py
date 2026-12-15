@@ -520,17 +520,18 @@ replace(decoder, "        ret = av_read_frame(ic, pkt);",
         """        uint64_t labReadCPU = FSLabProfileBegin(0);
         ret = av_read_frame(ic, pkt);
         FSLabProfileEnd(0, labReadCPU);""")
-replace(queue, "    ret = packet_queue_put_private(q, pkt1);",
-        """    uint64_t labEnqueueCPU = FSLabProfileBegin(1);
-    ret = packet_queue_put_private(q, pkt1);
-    SDL_UnlockMutex(q->mutex);
-    FSLabProfileEnd(1, labEnqueueCPU);""")
-replace(queue, "    FSLabProfileEnd(1, labEnqueueCPU);\n    SDL_UnlockMutex(q->mutex);",
-        "    FSLabProfileEnd(1, labEnqueueCPU);")
-replace(decoder, "        len2 = swr_convert(is->swr_ctx, out, out_count, in, af->frame->nb_samples);",
-        """        uint64_t labResampleCPU = FSLabProfileBegin(2);
-        len2 = swr_convert(is->swr_ctx, out, out_count, in, af->frame->nb_samples);
-        FSLabProfileEnd(2, labResampleCPU);""")
+replace(queue, "    const int reuse = FSLabUsePacketCache();",
+        "    uint64_t labEnqueueCPU = FSLabProfileBegin(1);\n    const int reuse = FSLabUsePacketCache();")
+replace(queue, """    if (ret < 0)
+        av_packet_free(&pkt1);
+
+    return ret;""", """    if (ret < 0)
+        av_packet_free(&pkt1);
+
+    FSLabProfileEnd(1, labEnqueueCPU);
+    return ret;""")
+# Resample counts already exist. Do not query Mach CPU time on CoreAudio's
+# realtime callback, even in developer profiling.
 replace(metal_view, "        [self labDrawFrame];",
         """        uint64_t labDrawCPU = FSLabProfileBegin(3);
         [self labDrawFrame];
