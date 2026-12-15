@@ -358,6 +358,8 @@ extern NSArray *FSLabStartupJournal(void);
         bucketVersion = [bucketVersion stringByAppendingString:@" · Build 4 queue"];
     if ([engine[@"renderer"] hasPrefix:@"Apple decoded"])
         bucketVersion = [bucketVersion stringByAppendingString:@" · Apple samples"];
+    if ([engine[@"renderer"] isEqual:@"Apple compressed samples"])
+        bucketVersion = [bucketVersion stringByAppendingString:@" · Compressed MKV"];
     if ([engine[@"profileEnabled"] boolValue])
         bucketVersion = [bucketVersion stringByAppendingString:@" · profiled"];
     NSMutableDictionary *entry = [@{@"date":@([[NSDate date] timeIntervalSince1970]),
