@@ -1,8 +1,37 @@
+// Coalesce producer wakeups into one main-thread delivery. FSPlayer has already
+// selected the due frame against its audio master clock.
+- (void)labScheduleNativeFrame {
+    [self.renderSnapshotLock lock];
+    BOOL schedule = !self.labNativeDeliveryPending;
+    self.labNativeDeliveryPending = YES;
+    [self.renderSnapshotLock unlock];
+    if (!schedule) return;
+    __weak FSMetalView *weakView = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        FSMetalView *view = weakView;
+        if (!view) return;
+        [view.renderSnapshotLock lock];
+        view.labNativeDeliveryPending = NO;
+        [view.renderSnapshotLock unlock];
+        if (view.labRenderFailed) return;
+        FSLabCount(26, 1);
+        uint64_t cpu = FSLabProfileBegin(3);
+        @try {
+            [view labDrawNativeFrame];
+        } @catch (NSException *exception) {
+            [view labFailRendering:[NSString stringWithFormat:@"Native presentation %@: %@", exception.name, exception.reason]];
+        } @finally {
+            FSLabProfileEnd(3, cpu);
+        }
+    });
+}
+
 // Inline decoded-buffer presentation. FSPlayer's audio-master scheduling
 // selects due pictures before this renderer receives them.
 - (void)labAttachNativeLayer {
     if (!self.superview || self.labNativeLayer) return;
     self.labNativeLayer = [AVSampleBufferDisplayLayer layer];
+    self.labNativeLayer.frame = self.frame;
     self.labNativeLayer.videoGravity = AVLayerVideoGravityResizeAspect;
     self.labNativeLayer.backgroundColor = UIColor.blackColor.CGColor;
     self.backgroundColor = UIColor.clearColor;
@@ -43,7 +72,7 @@
     }
     [self.renderSnapshotLock lock];
     @try {
-        FSMetalRenderFrame *frame = self.drawingFrame;
+        FSMetalRenderFrame *frame = self.currentFrame;
         CVPixelBufferRef pixel = frame.videoPicture;
         if (!pixel) return;
         if (frame.autoZRotate % 360 != 0 || (frame.sarNum > 0 && frame.sarDen > 0 && frame.sarNum != frame.sarDen)) {
@@ -72,16 +101,21 @@
                 CVBufferSetAttachment(pixel, kCVImageBufferCleanApertureKey, (__bridge CFDictionaryRef)crop,
                                       kCVAttachmentMode_ShouldPropagate);
             }
-            CMVideoFormatDescriptionRef description = NULL;
+            CMVideoFormatDescriptionRef description = (__bridge CMVideoFormatDescriptionRef)self.labNativeFormat;
+            OSStatus status = noErr;
+            if (!description || !CMVideoFormatDescriptionMatchesImageBuffer(description, pixel)) {
+                description = NULL;
+                status = CMVideoFormatDescriptionCreateForImageBuffer(kCFAllocatorDefault, pixel, &description);
+                self.labNativeFormat = CFBridgingRelease(description);
+                if (description) FSLabCount(27, 1);
+            }
             CMSampleBufferRef sample = NULL;
-            OSStatus status = CMVideoFormatDescriptionCreateForImageBuffer(kCFAllocatorDefault, pixel, &description);
             if (status == noErr && description) {
                 // The worker has already paced the picture against the audio clock.
                 // Do not introduce a second independently advancing media clock.
                 CMSampleTimingInfo timing = {kCMTimeInvalid, CMClockGetTime(CMClockGetHostTimeClock()), kCMTimeInvalid};
                 status = CMSampleBufferCreateReadyWithImageBuffer(kCFAllocatorDefault, pixel, description, &timing, &sample);
             }
-            if (description) CFRelease(description);
             if (status != noErr || !sample) {
                 if (sample) CFRelease(sample);
                 [self labFailRendering:[NSString stringWithFormat:@"Native sample creation failed (%d)", (int)status]];
@@ -97,11 +131,14 @@
             } @finally {
                 CFRelease(sample);
             }
+            FSLabCount(28, 1);
             self.labNativeLastBuffer = frame;
             FSLabCount(23, 1);
         }
         id<MTLTexture> subtitleTexture = frame.subTexture;
-        if (subtitleTexture || self.labNativeSubtitleVisible) {
+        CGSize drawableSize = self.drawableSize;
+        if (subtitleTexture != self.labNativeSubtitleTexture ||
+            (subtitleTexture && !CGSizeEqualToSize(drawableSize, self.labNativeSubtitleSize))) {
             id<CAMetalDrawable> drawable = self.currentDrawable;
             MTLRenderPassDescriptor *pass = self.currentRenderPassDescriptor;
             if (!drawable || !pass) return;
@@ -118,7 +155,8 @@
             [encoder endEncoding];
             [command presentDrawable:drawable];
             [command commit];
-            self.labNativeSubtitleVisible = subtitleTexture != nil;
+            self.labNativeSubtitleTexture = subtitleTexture;
+            self.labNativeSubtitleSize = drawableSize;
             FSLabCount(25, 1);
         }
         self.lastDrawnFrame = frame;

@@ -541,7 +541,11 @@ replace(metal_view, "        [self labDrawFrame];",
 replace(metal_view, "@property(nonatomic) BOOL labFirstFrameSubmitted;", """@property(nonatomic) BOOL labFirstFrameSubmitted;
 @property(nonatomic,strong) AVSampleBufferDisplayLayer *labNativeLayer;
 @property(nonatomic,strong) FSMetalRenderFrame *labNativeLastBuffer;
-@property(nonatomic) BOOL labNativeSubtitleVisible, labNativeSeeking, labNativeMode;""")
+@property(nonatomic) BOOL labNativeSeeking, labNativeMode, labNativeDeliveryPending;
+@property(nonatomic,strong) id labNativeFormat;
+@property(nonatomic,strong) id<MTLTexture> labNativeSubtitleTexture;
+@property(nonatomic) CGSize labNativeSubtitleSize;
+- (void)labScheduleNativeFrame;""")
 replace(metal_view, "static _Atomic int labDeadlineMode;", """static _Atomic int labNativePresentation;
 __attribute__((visibility("default"))) void FSLabSetNativePresentation(int enabled) {
     atomic_store_explicit(&labNativePresentation, enabled, memory_order_relaxed);
@@ -605,3 +609,21 @@ replace(wrapper, """        case FFP_MSG_ACCURATE_SEEK_COMPLETE: {""",
 replace(metal_view, """    [self updateBackgroundTransparencyForFrame:currentAttach force:NO];""",
         """    if (!self.labNativeMode)
         [self updateBackgroundTransparencyForFrame:currentAttach force:NO];""")
+
+# Native presentation takes the paced producer event directly. Metal retains
+# its original display link and lifecycle.
+replace(metal_view, "- (void)setupDisplayLink {", """- (void)setupDisplayLink {
+    if (self.labNativeMode) return;""")
+replace(metal_view, """    if (!self.labDisplayDormant) return;""", """    if (self.labNativeMode) {
+        [self labScheduleNativeFrame];
+        return;
+    }
+    if (!self.labDisplayDormant) return;""")
+replace(metal_view, """            self.labNativeLayer.frame = self.frame;
+            [CATransaction commit];""", """            self.labNativeLayer.frame = self.frame;
+            [CATransaction commit];
+            [self labScheduleNativeFrame];""")
+replace(metal_view, """    self.labIdleVSyncs = 0;
+    _displayLinkWrapper.paused = NO;""", """    self.labIdleVSyncs = 0;
+    if (self.labNativeMode) [self labScheduleNativeFrame];
+    _displayLinkWrapper.paused = NO;""")

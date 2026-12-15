@@ -67,16 +67,16 @@ jobs:
         run: bash native/build.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: StremioLab-0.5.6-Build6
+          name: StremioLab-0.5.7-Build7
           path: |
-            StremioLab-0.5.6-Build6.ipa
-            StremioLab-0.5.6-Build6.ipa.sha256
+            StremioLab-0.5.7-Build7.ipa
+            StremioLab-0.5.7-Build7.ipa.sha256
             FSPlayer-Lab.patch
           if-no-files-found: error
       - name: Upload matching unstripped binaries, dSYMs and UUIDs
         uses: actions/upload-artifact@v4
         with:
-          name: StremioLab-0.5.6-Build6-DebugSymbols
+          name: StremioLab-0.5.7-Build7-DebugSymbols
           path: LabDebug/
           if-no-files-found: error
       - name: Download the uploaded Lab IPA
@@ -84,7 +84,7 @@ jobs:
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
-          name: StremioLab-0.5.6-Build6
+          name: StremioLab-0.5.7-Build7
           path: downloaded
       - name: Wait for the artifact index
         if: steps.lab-download.outcome == 'failure'
@@ -93,15 +93,15 @@ jobs:
         if: steps.lab-download.outcome == 'failure'
         uses: actions/download-artifact@v4
         with:
-          name: StremioLab-0.5.6-Build6
+          name: StremioLab-0.5.7-Build7
           path: downloaded
       - name: Verify uploaded archive and checksum
         run: |
-          cmp StremioLab-0.5.6-Build6.ipa downloaded/StremioLab-0.5.6-Build6.ipa
+          cmp StremioLab-0.5.7-Build7.ipa downloaded/StremioLab-0.5.7-Build7.ipa
           cd downloaded
-          unzip -tq StremioLab-0.5.6-Build6.ipa
-          shasum -a 256 -c StremioLab-0.5.6-Build6.ipa.sha256
-          cat StremioLab-0.5.6-Build6.ipa.sha256
+          unzip -tq StremioLab-0.5.7-Build7.ipa
+          shasum -a 256 -c StremioLab-0.5.7-Build7.ipa.sha256
+          cat StremioLab-0.5.7-Build7.ipa.sha256
       - name: Retrieve the unchanged stable Build 58 IPA for comparison
         id: stable
         continue-on-error: true
@@ -113,4 +113,4 @@ jobs:
           path: stable
       - name: Compare IPA sizes
         if: steps.stable.outcome == 'success'
-        run: wc -c stable/StremioLite-V0.5.2.ipa StremioLab-0.5.6-Build6.ipa
+        run: wc -c stable/StremioLite-V0.5.2.ipa StremioLab-0.5.7-Build7.ipa

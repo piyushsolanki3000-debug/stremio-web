@@ -1,6 +1,6 @@
 // C counters shared by FFPlayer and the Metal renderer within one Lab player session.
 #include <stdatomic.h>
-static _Atomic uint64_t labCounters[26];
+static _Atomic uint64_t labCounters[29];
 
 void FSLabCount(unsigned kind, uint64_t delta) {
     atomic_fetch_add_explicit(&labCounters[kind], delta, memory_order_relaxed);
@@ -11,7 +11,7 @@ void FSLabMax(unsigned kind, uint64_t value) {
             memory_order_relaxed, memory_order_relaxed)) {}
 }
 __attribute__((visibility("default"))) void FSLabResetCounters(void) {
-    for (unsigned i = 0; i < 26; i++) atomic_store_explicit(&labCounters[i], 0, memory_order_relaxed);
+    for (unsigned i = 0; i < 29; i++) atomic_store_explicit(&labCounters[i], 0, memory_order_relaxed);
 }
 __attribute__((visibility("default"))) uint64_t FSLabReadCounter(unsigned kind) {
     return atomic_load_explicit(&labCounters[kind], memory_order_relaxed);
@@ -22,7 +22,7 @@ __attribute__((visibility("default"))) NSDictionary *FSLabPipelineCounters(void)
         @"clockSamples", @"absoluteDriftTotalMs", @"videoAheadMaxMs", @"audioAheadMaxMs", @"decoderInitializations",
         @"videoRefreshIterations", @"demuxReadCalls", @"avioBytesReadHighWater",
         @"audioResampleCalls", @"audioCallbacks", @"displayLinkCallbacks",
-        @"queuePacketAllocations", @"queuePacketReuses", @"unselectedNonSubtitlePackets", @"nativeSamplesEnqueued", @"nativeBackpressureMisses", @"nativeSubtitleGPUCommits"];
+        @"queuePacketAllocations", @"queuePacketReuses", @"unselectedNonSubtitlePackets", @"nativeSamplesEnqueued", @"nativeBackpressureMisses", @"nativeSubtitleGPUCommits", @"nativeDeliveryCallbacks", @"nativeFormatDescriptionsCreated", @"nativeSampleBuffersCreated"];
     NSMutableDictionary *values = [NSMutableDictionary dictionaryWithCapacity:keys.count];
     for (unsigned i = 0; i < keys.count; i++) values[keys[i]] = @(FSLabReadCounter(i));
     return values;
@@ -129,7 +129,7 @@ void FSLabProfileEnd(unsigned kind, uint64_t start) {
 }
 
 __attribute__((visibility("default"))) NSDictionary *FSLabOperationProfile(void) {
-    NSArray *labels = @[@"av_read_frame", @"packet_queue_put", @"swr_convert", @"Metal inline draw"];
+    NSArray *labels = @[@"av_read_frame", @"packet_queue_put", @"swr_convert", @"Video presentation (active backend)"];
     NSMutableDictionary *report = [NSMutableDictionary dictionary];
     NSDictionary *contexts;
     @synchronized (FSMetalView.class) { contexts = [labProfileContexts copy]; }

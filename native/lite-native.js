@@ -842,7 +842,12 @@ function nativeDownloadAction(actions, m, meta, getEpisodes) {
    function pct(v) { return typeof v==='number' && v>=0 ? Math.round(v*100)+'%' : 'Unavailable'; }
    function num(v) { return typeof v==='number' && isFinite(v) && v>=0 ? v.toFixed(1) : 'Unavailable'; }
    var c=report.current||{};
-   var totals=report.totals||{}, current=totals[report.version]||{};
+   var totals=report.totals||{}, current={seconds:0,drain:0};
+   Object.keys(totals).forEach(function(key){
+     if(key!==report.version && key.indexOf(report.version+' · ')!==0)return;
+     current.seconds+=totals[key].seconds||0;
+     current.drain+=totals[key].drain||0;
+   });
    var seconds=current.seconds||0,drain=current.drain||0;
    function estimate(stat){
      return stat.seconds>=600&&stat.drain>0?stat.drain*3600/stat.seconds:null;
@@ -871,7 +876,7 @@ function nativeDownloadAction(actions, m, meta, getEpisodes) {
      node('p','Improvement vs original: '+((20-rate)/20*100).toFixed(1)+'%',graph);
      if(rate>0)node('p','Estimated full battery playback: '+(100/rate).toFixed(1)+' hours',graph);
    }
-   node('p',Math.round(seconds/60)+' combined unplugged playback minutes. Preliminary result after 10 minutes and measurable drain.',graph);
+   node('p',Math.round(seconds/60)+' combined unplugged playback minutes across eligible configurations. Preliminary result after 10 minutes and measurable drain.',graph);
    node('p',confidence(current),graph);
    var versions=node('details','',out);
    node('summary','Lifetime statistics by app version',versions);
