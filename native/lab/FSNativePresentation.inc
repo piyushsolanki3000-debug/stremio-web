@@ -6,10 +6,11 @@
 // selected the due frame against its audio master clock.
 - (void)labScheduleNativeFrame {
     [self.renderSnapshotLock lock];
-    BOOL schedule = !self.labNativeDeliveryPending;
+    if (!self.labNativeLayer || self.labNativeDeliveryPending) {
+        [self.renderSnapshotLock unlock];
+        return;
+    }
     self.labNativeDeliveryPending = YES;
-    [self.renderSnapshotLock unlock];
-    if (!schedule) return;
     __weak FSMetalView *weakView = self;
     dispatch_async(self.labNativeQueue, ^{
         FSMetalView *view = weakView;
@@ -27,6 +28,7 @@
             FSLabProfileEnd(3, cpu);
         }
     });
+    [self.renderSnapshotLock unlock];
 }
 
 // Inline decoded-buffer presentation. FSPlayer's audio-master scheduling
@@ -67,6 +69,9 @@
     } @finally {
         [self.renderSnapshotLock unlock];
     }
+    // Join outstanding weak-view deliveries before UIKit can release the view.
+    // The producer cannot schedule new work once the layer is detached.
+    if (remove) dispatch_sync(self.labNativeQueue, ^{});
 }
 
 - (void)labFlushInlineVideo {
@@ -78,9 +83,11 @@
     self.lastDrawnFrame = nil;
     [self.labNativeLayer flushAndRemoveImage];
     self.labNativeLastBuffer = nil;
+    self.labNativePendingSubtitle = nil;
     self.labFirstFrameSubmitted = NO;
     ++self.labNativeGeneration;
     [self.renderSnapshotLock unlock];
+    [self labDrawPendingSubtitle];
 }
 
 - (void)labResumeInlineVideoAfterSeek {
