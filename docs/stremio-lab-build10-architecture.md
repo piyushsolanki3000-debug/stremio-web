@@ -2,7 +2,7 @@
 
 ## Build and baseline
 
-The verified Build 9 rollback tag is `lab-v0.5.9-build9` at `4bc9029cb6c2c58ca2159e68c86a16ea585f17be`. Build 10 IPA source is `c46f2f4e59750c091ddbe199027e4060ceb03d7d`. The pinned FSPlayer revision remains `7b6c9ea31f25dd73f674d9d9703c1de1403e6938`. The IPA includes the existing LGPL notices, and the CI artifact contains the corresponding patch for the framework, with the independent engine and its support files.
+The verified Build 9 rollback tag is `lab-v0.5.9-build9` at `4bc9029cb6c2c58ca2159e68c86a16ea585f17be`. The Build 10 IPA source commit is recorded in the successful GitHub Actions run. The pinned FSPlayer revision remains `7b6c9ea31f25dd73f674d9d9703c1de1403e6938`. The IPA includes the existing LGPL notices, and the CI artifact contains the corresponding patch for the framework, with the independent engine and its support files.
 
 Build 9's reported 10.24% lightweight CPU and 9.42% detailed CPU, 3.74–4.92-second startup, and 26.85–28.06 MB ending memory are user-reported observations. No raw device JSONL was available in this workspace to reconcile those figures. The interrupted call session is excluded from baseline comparisons. The 30-second thread and cumulative operation measurements use different intervals. No physical Build 10 measurements are available.
 

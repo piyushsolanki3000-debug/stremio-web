@@ -107,6 +107,10 @@ jobs:
           unzip -tq StremioLab-0.5.10-Build10.ipa
           shasum -a 256 -c StremioLab-0.5.10-Build10.ipa.sha256
           cat StremioLab-0.5.10-Build10.ipa.sha256
+          printf '::notice title=Verified Build 10 IPA SHA-256::%s\n' "$(cut -d ' ' -f 1 StremioLab-0.5.10-Build10.ipa.sha256)"
+          while read -r name arch uuid; do
+            printf '::notice title=Verified binary UUID::%s %s %s\n' "$name" "$arch" "$uuid"
+          done < ../LabDebug/UUIDs.txt
       - name: Retrieve the unchanged stable Build 58 IPA for comparison
         id: stable
         continue-on-error: true
