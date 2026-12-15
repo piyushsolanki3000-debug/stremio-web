@@ -2,6 +2,12 @@
 #import <stdatomic.h>
 #include <math.h>
 #include <time.h>
+
+static double SLThreadSeconds(void) {
+    struct timespec now;
+    if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &now) != 0) return 0;
+    return now.tv_sec + now.tv_nsec / 1e9;
+}
 #include <libavformat/avformat.h>
 #include <libavcodec/avcodec.h>
 #include <libswresample/swresample.h>
@@ -43,7 +49,7 @@ static CMBlockBufferRef SLBlock(const void *data, size_t size) CF_RETURNS_RETAIN
     int64_t origin;
     atomic_llong finalTimestamp;
     double target, lastEnd;
-    BOOL paused, eof, haveVideo, haveAudio;
+    BOOL paused, eof, haveVideo, haveAudio, measure;
     uint64_t generation;
     id<AVQueuedSampleBufferRendering> blocked;
 }
@@ -56,7 +62,7 @@ static CMBlockBufferRef SLBlock(const void *data, size_t size) CF_RETURNS_RETAIN
 - (int)interrupted;
 @property(atomic,readwrite,copy) NSString *failure;
 @property(atomic) NSUInteger videoSamples, audioSamples, packets, stalls, videoBytes;
-@property(atomic) double demuxCPUSeconds;
+@property(atomic) double demuxCPUSeconds, videoCPUSeconds, audioCPUSeconds;
 @end
 
 static int SLInterrupt(void *opaque) {
@@ -71,6 +77,7 @@ static int SLInterrupt(void *opaque) {
     atomic_init(&cancelled, false);
     atomic_init(&deadline, 0);
     atomic_init(&finalTimestamp, 0);
+    measure = [NSUserDefaults.standardUserDefaults boolForKey:@"labProfileThreads"];
     _worker = dispatch_queue_create("org.stremiolab.compressed-mkv", DISPATCH_QUEUE_SERIAL);
     _clock = [AVSampleBufferRenderSynchronizer new];
     _audio = [AVSampleBufferAudioRenderer new];
@@ -89,10 +96,16 @@ static int SLInterrupt(void *opaque) {
 - (double)time { return CMTimeGetSeconds(self.clock.currentTime); }
 
 - (NSDictionary *)metrics {
-    return @{@"compressedSamples":@(self.videoSamples), @"pcmSamples":@(self.audioSamples),
-             @"demuxPackets":@(self.packets), @"backpressure":@(self.stalls),
-             @"compressedBytesCopied":@(self.videoBytes), @"demuxCPUSeconds":@(self.demuxCPUSeconds),
-             @"videoFormatDescriptions":@(self.videoSamples ? 1 : 0)};
+    NSMutableDictionary *metrics = [@{@"compressedSamplesSubmitted":@(self.videoSamples),
+        @"pcmBuffersSubmitted":@(self.audioSamples), @"demuxPackets":@(self.packets),
+        @"backpressure":@(self.stalls), @"compressedBytesCopied":@(self.videoBytes),
+        @"videoFormatDescriptions":@(self.videoSamples ? 1 : 0)} mutableCopy];
+    if (measure) {
+        metrics[@"demuxCallerCPUSeconds"] = @(self.demuxCPUSeconds);
+        metrics[@"sampleSubmitterCPUSeconds"] = @(self.videoCPUSeconds);
+        metrics[@"audioCallerCPUSeconds"] = @(self.audioCPUSeconds);
+    }
+    return metrics;
 }
 
 - (void)fail:(NSString *)reason {
@@ -116,15 +129,30 @@ static int SLInterrupt(void *opaque) {
         (audio->codec_id != AV_CODEC_ID_AC3 && audio->codec_id != AV_CODEC_ID_AAC) ||
         audio->sample_rate < 8000 || audio->sample_rate > 96000) return NO;
     NSData *avc = [NSData dataWithBytes:video->extradata length:video->extradata_size];
-    NSDictionary *extensions = @{(__bridge NSString *)kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms:@{@"avcC":avc}};
+    NSMutableDictionary *extensions = [@{(__bridge NSString *)kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms:@{@"avcC":avc}} mutableCopy];
+    AVRational aspect = video->sample_aspect_ratio;
+    if (aspect.num > 0 && aspect.den > 0) {
+        extensions[(__bridge NSString *)kCMFormatDescriptionExtension_PixelAspectRatio] = @{
+            (__bridge NSString *)kCMFormatDescriptionKey_PixelAspectRatioHorizontalSpacing:@(aspect.num),
+            (__bridge NSString *)kCMFormatDescriptionKey_PixelAspectRatioVerticalSpacing:@(aspect.den)};
+    }
+    if (video->color_primaries == AVCOL_PRI_BT709)
+        extensions[(__bridge NSString *)kCMFormatDescriptionExtension_ColorPrimaries] = (__bridge NSString *)kCMFormatDescriptionColorPrimaries_ITU_R_709_2;
+    if (video->color_trc == AVCOL_TRC_BT709)
+        extensions[(__bridge NSString *)kCMFormatDescriptionExtension_TransferFunction] = (__bridge NSString *)kCMFormatDescriptionTransferFunction_ITU_R_709_2;
+    if (video->color_space == AVCOL_SPC_BT709)
+        extensions[(__bridge NSString *)kCMFormatDescriptionExtension_YCbCrMatrix] = (__bridge NSString *)kCMFormatDescriptionYCbCrMatrix_ITU_R_709_2;
+    if (video->color_range != AVCOL_RANGE_UNSPECIFIED)
+        extensions[(__bridge NSString *)kCMFormatDescriptionExtension_FullRangeVideo] = @(video->color_range == AVCOL_RANGE_JPEG);
     if (CMVideoFormatDescriptionCreate(kCFAllocatorDefault, kCMVideoCodecType_H264, video->width, video->height,
                                        (__bridge CFDictionaryRef)extensions, &videoFormat) != noErr) return NO;
 
     const AVCodec *decoder = avcodec_find_decoder(audio->codec_id);
     if (!decoder) return NO;
     audioCodec = avcodec_alloc_context3(decoder);
-    if (!audioCodec || avcodec_parameters_to_context(audioCodec, audio) < 0 ||
-        avcodec_open2(audioCodec, decoder, NULL) < 0) return NO;
+    if (!audioCodec || avcodec_parameters_to_context(audioCodec, audio) < 0) return NO;
+    audioCodec->pkt_timebase = input->streams[audioIndex]->time_base;
+    if (avcodec_open2(audioCodec, decoder, NULL) < 0) return NO;
     outputRate = audio->sample_rate;
     AudioStreamBasicDescription asbd = {
         .mSampleRate = outputRate, .mFormatID = kAudioFormatLinearPCM,
@@ -159,7 +187,8 @@ static int SLInterrupt(void *opaque) {
         av_dict_set(&options, "rw_timeout", "10000000", 0);
         atomic_store(&self->deadline, av_gettime_relative() + 12000000);
         const char *source = url.isFileURL ? url.fileSystemRepresentation : url.absoluteString.UTF8String;
-        int status = avformat_open_input(&self->input, source, NULL, &options);
+        const AVInputFormat *matroska = av_find_input_format("matroska");
+        int status = matroska ? avformat_open_input(&self->input, source, matroska, &options) : AVERROR_DEMUXER_NOT_FOUND;
         av_dict_free(&options);
         if (status >= 0) status = avformat_find_stream_info(self->input, NULL);
         atomic_store(&self->deadline, 0);
@@ -267,11 +296,9 @@ static int SLInterrupt(void *opaque) {
         }
         if (!packet->buf) {
             atomic_store(&deadline, av_gettime_relative() + 10000000);
-            struct timespec started = {0}, finished = {0};
-            clock_gettime(CLOCK_THREAD_CPUTIME_ID, &started);
+            double started = measure ? SLThreadSeconds() : 0;
             int status = av_read_frame(input, packet);
-            if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &finished) == 0)
-                self.demuxCPUSeconds += (finished.tv_sec - started.tv_sec) + (finished.tv_nsec - started.tv_nsec) / 1e9;
+            if (started > 0) self.demuxCPUSeconds += MAX(0, SLThreadSeconds() - started);
             atomic_store(&deadline, 0);
             if (status == AVERROR_EOF) {
                 eof = YES;
@@ -291,7 +318,13 @@ static int SLInterrupt(void *opaque) {
             [self watch:renderer];
             return;
         }
+        double started = measure ? SLThreadSeconds() : 0;
         BOOL ok = video ? [self sendVideo] : [self sendAudio];
+        if (started > 0) {
+            double elapsed = MAX(0, SLThreadSeconds() - started);
+            if (video) self.videoCPUSeconds += elapsed;
+            else self.audioCPUSeconds += elapsed;
+        }
         av_packet_unref(packet);
         if (!ok) { [self fail:@"Experimental MKV rejected a media sample"]; return; }
         if (!self.primed && haveVideo && haveAudio) {

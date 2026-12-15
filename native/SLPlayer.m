@@ -889,6 +889,10 @@ static NSString *SLThreadSubsystem(NSString *name) {
     BOOL failed = self.fs ? self.fs.playbackSchedule == FSPlayerPlaybackScheduleError :
         self.apple.currentItem.status == AVPlayerItemStatusFailed;
     if (self.nativeMKV.failure) self.playbackFailure = self.nativeMKV.failure;
+    if (self.nativeMKV.layer.status == AVQueuedSampleBufferRenderingStatusFailed) {
+        self.playbackFailure = @"Experimental Apple display layer rejected the stream";
+        failed = YES;
+    }
     if (failed || expired || self.nativeMKV.failure) {
         if (!self.playbackFailure) self.playbackFailure = self.fs ?
             (expired ? @"FSPlayer timed out waiting for H.264 VideoToolbox output" : @"FSPlayer playback failed") :
@@ -901,7 +905,7 @@ static NSString *SLThreadSubsystem(NSString *name) {
     if (!self.ready) {
         BOOL output = self.fs ? [self fsVideoToolboxOutput] && self.fsFirstFrameReady && time > 0 :
             self.apple.currentItem.status == AVPlayerItemStatusReadyToPlay;
-        if (self.nativeMKV) output = self.nativeMKV.primed;
+        if (self.nativeMKV) output = self.nativeMKV.primed && self.nativeMKV.layer.status == AVQueuedSampleBufferRenderingStatusRendering;
         if (!output || self.seeking) return;
         // Wait for seekability and duration before restoring a saved position.
         if (self.offset >= 5 && (!duration || (self.fs && !self.fs.isPreparedToPlay))) return;
@@ -1153,8 +1157,8 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian) {
     self.probe=nil;
     [self.timer invalidate];
     [self removeApple];
-    [self.nativeMKV.layer removeFromSuperlayer];
     [self.nativeMKV close];
+    [self.nativeMKV.layer removeFromSuperlayer];
     self.nativeMKV = nil;
     if (self.fs) {
         if (self.fsPreparedObserver) [NSNotificationCenter.defaultCenter removeObserver:self.fsPreparedObserver];
