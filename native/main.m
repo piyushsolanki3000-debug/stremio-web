@@ -1,3 +1,4 @@
+#import <pthread.h>
 #import <UIKit/UIKit.h>
 #import <WebKit/WebKit.h>
 #import "SLDownloads.h"
@@ -758,6 +759,7 @@ extern NSArray *FSLabStartupJournal(void);
 }
 
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {
+    pthread_setname_np("lab.ui");
     UIDevice.currentDevice.batteryMonitoringEnabled = [self batteryEnabled];
     for (NSString *name in @[UIDeviceBatteryStateDidChangeNotification, UIDeviceBatteryLevelDidChangeNotification, UIScreenBrightnessDidChangeNotification, UIApplicationDidEnterBackgroundNotification, UIApplicationDidBecomeActiveNotification])
         [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(batteryChanged:) name:name object:nil];
