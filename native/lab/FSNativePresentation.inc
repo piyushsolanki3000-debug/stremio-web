@@ -5,6 +5,7 @@
     self.labNativeLayer = [AVSampleBufferDisplayLayer layer];
     self.labNativeLayer.videoGravity = AVLayerVideoGravityResizeAspect;
     self.labNativeLayer.backgroundColor = UIColor.blackColor.CGColor;
+    self.backgroundColor = UIColor.clearColor;
     self.opaque = NO;
     self.layer.opaque = NO;
     self.clearColor = MTLClearColorMake(0, 0, 0, 0);
@@ -47,6 +48,23 @@
             if (!layer.readyForMoreMediaData) {
                 FSLabCount(24, 1);
                 return;
+            }
+            OSType format = CVPixelBufferGetPixelFormatType(pixel);
+            if (format != kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange &&
+                format != kCVPixelFormatType_420YpCbCr8BiPlanarFullRange) {
+                [self labFailRendering:@"Native experiment requires 8-bit NV12 VideoToolbox output"];
+                return;
+            }
+            size_t width = CVPixelBufferGetWidth(pixel), height = CVPixelBufferGetHeight(pixel);
+            if (frame.w > 0 && frame.h > 0 && ((size_t)frame.w < width || (size_t)frame.h < height) &&
+                !CVBufferGetAttachment(pixel, kCVImageBufferCleanApertureKey, NULL)) {
+                NSDictionary *crop = @{
+                    (__bridge NSString *)kCVImageBufferCleanApertureWidthKey: @(frame.w),
+                    (__bridge NSString *)kCVImageBufferCleanApertureHeightKey: @(frame.h),
+                    (__bridge NSString *)kCVImageBufferCleanApertureHorizontalOffsetKey: @((frame.w - (double)width)/2),
+                    (__bridge NSString *)kCVImageBufferCleanApertureVerticalOffsetKey: @((frame.h - (double)height)/2)};
+                CVBufferSetAttachment(pixel, kCVImageBufferCleanApertureKey, (__bridge CFDictionaryRef)crop,
+                                      kCVAttachmentMode_ShouldPropagate);
             }
             CMVideoFormatDescriptionRef description = NULL;
             CMSampleBufferRef sample = NULL;

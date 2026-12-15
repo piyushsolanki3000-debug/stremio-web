@@ -272,7 +272,9 @@ extern NSArray *FSLabStartupJournal(void);
     [self send:@"liteBatteryReport" arguments:@[@{@"schema":@2, @"enabled":@([self batteryEnabled]),
         @"build4Comparison":@([NSUserDefaults.standardUserDefaults boolForKey:@"labBuild4Comparison"]),
         @"legacyScheduler":@([NSUserDefaults.standardUserDefaults boolForKey:@"labLegacyScheduler"]),
-        @"profileThreads":@([NSUserDefaults.standardUserDefaults boolForKey:@"labProfileThreads"]),
+        @"labRenderer": [NSUserDefaults.standardUserDefaults boolForKey:@"labNativePresentation"] ? @"apple" : @"metal",
+        @"labProfilingMode": [NSUserDefaults.standardUserDefaults boolForKey:@"labProfileThreads"] ? @"detail" :
+            ([NSUserDefaults.standardUserDefaults boolForKey:@"labProfileLight"] ? @"light" : @"off"),
         @"version":[self batteryVersion], @"build":NSBundle.mainBundle.infoDictionary[@"CFBundleVersion"] ?: @"", @"totals":[self batteryTotals],
         @"os":UIDevice.currentDevice.systemVersion, @"device":UIDevice.currentDevice.model,
         @"earlyBufferLimit":@([self bufferTolerance:@"liteEarlyBufferLimit" fallback:2]),
@@ -353,6 +355,8 @@ extern NSArray *FSLabStartupJournal(void);
         bucketVersion = [bucketVersion stringByAppendingString:@" · legacy schedule"];
     if ([engine[@"packetQueueConfiguration"] hasPrefix:@"Build 4"])
         bucketVersion = [bucketVersion stringByAppendingString:@" · Build 4 queue"];
+    if ([engine[@"renderer"] hasPrefix:@"Apple decoded"])
+        bucketVersion = [bucketVersion stringByAppendingString:@" · Apple samples"];
     if ([engine[@"profileEnabled"] boolValue])
         bucketVersion = [bucketVersion stringByAppendingString:@" · profiled"];
     NSMutableDictionary *entry = [@{@"date":@([[NSDate date] timeIntervalSince1970]),
@@ -625,7 +629,9 @@ extern NSArray *FSLabStartupJournal(void);
         NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
         [defaults setBool:[body[@"build4"] isEqual:@YES] forKey:@"labBuild4Comparison"];
         [defaults setBool:[body[@"legacy"] isEqual:@YES] forKey:@"labLegacyScheduler"];
-        [defaults setBool:[body[@"profile"] isEqual:@YES] forKey:@"labProfileThreads"];
+        [defaults setBool:[body[@"renderer"] isEqual:@"apple"] forKey:@"labNativePresentation"];
+        [defaults setBool:[body[@"profiling"] isEqual:@"detail"] forKey:@"labProfileThreads"];
+        [defaults setBool:[body[@"profiling"] isEqual:@"light"] forKey:@"labProfileLight"];
         [self batteryReport];
     } else if ([action isEqual:@"batteryReport"]) {
         [self batteryReport];

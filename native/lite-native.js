@@ -823,7 +823,8 @@ function nativeDownloadAction(actions, m, meta, getEpisodes) {
    el('batteryEnabled').checked = !!report.enabled;
    el('labBuild4Comparison').checked = !!report.build4Comparison;
    el('labLegacyScheduler').checked = !!report.legacyScheduler;
-   el('labProfileThreads').checked = !!report.profileThreads;
+   el('labRenderer').value = report.labRenderer || 'metal';
+   el('labProfilingMode').value = report.labProfilingMode || 'off';
    if(report.earlyBufferLimit!=null)el('batteryEarlyLimit').value=report.earlyBufferLimit;
    if(report.ongoingBufferLimit!=null)el('batteryOngoingLimit').value=report.ongoingBufferLimit;
    var out = el('batteryResults'); out.textContent = '';
@@ -943,6 +944,8 @@ function nativeDownloadAction(actions, m, meta, getEpisodes) {
         ['Presentation interruptions','presentationStalls'],['Longest interruption (s)','longestPresentationGap'],
         ['Automatic retriggers','recoveryAttempts'],['Confirmed recoveries','recoverySuccesses'],
         ['Unconfirmed recoveries','recoveryUnconfirmed'],['GPU submissions per elapsed second','gpuSubmissionsPerSecond'],['Configuration','configuration'],
+        ['Renderer','renderer'],['Input','networkPath'],['Native samples accepted','nativeSamplesEnqueued'],
+        ['Native backpressure misses','nativeBackpressureMisses'],['Native subtitle overlay commits','nativeSubtitleGPUCommits'],
         ['Packet queue configuration','packetQueueConfiguration'],['Queue descriptor allocations','queuePacketAllocations'],
         ['Queue descriptor reuses','queuePacketReuses'],['Unselected non-subtitle packets skipped','unselectedNonSubtitlePackets'],
         ['Resume seek requested (ms)','resumeIssuedMs'],['Resume seek elapsed (ms)','resumeSeekMs'],
@@ -992,8 +995,8 @@ function nativeDownloadAction(actions, m, meta, getEpisodes) {
    if(early.value!==''&&ongoing.value!=='')nativeSend('batteryBufferLimits',{early:Number(early.value),ongoing:Number(ongoing.value)});
  }
  el('batteryEarlyLimit').onchange=el('batteryOngoingLimit').onchange=nativeSaveBufferLimits;
- ['labBuild4Comparison','labLegacyScheduler','labProfileThreads'].forEach(function(id){
-   el(id).onchange=function(){nativeSend('labExperiment',{build4:el('labBuild4Comparison').checked,legacy:el('labLegacyScheduler').checked,profile:el('labProfileThreads').checked})};
+ ['labBuild4Comparison','labLegacyScheduler','labRenderer','labProfilingMode'].forEach(function(id){
+   el(id).onchange=function(){nativeSend('labExperiment',{build4:el('labBuild4Comparison').checked,legacy:el('labLegacyScheduler').checked,renderer:el('labRenderer').value,profiling:el('labProfilingMode').value})};
  });
  el('labExportRaw').onclick=function(){nativeSend('labExportRaw')};
  el('batteryRefresh').onclick=function(){nativeSend('batteryReport')};

@@ -35,7 +35,7 @@ extern void FSLabStartupStage(NSString *stage, NSString *detail);
 @property(nonatomic,strong) FSPlayer *fs;
 @property(nonatomic,strong) id fsFinished;
 @property(nonatomic,strong) id fsBufferObserver, fsPreparedObserver;
-@property BOOL fsBuild4Comparison, fsNativePresentation;
+@property BOOL fsBuild4Comparison, fsNativePresentation, fsProfileLight;
 @property double fsResumeIssuedAt, fsResumeConfirmedAt;
 @property double fsBufferStarted, fsEngineBufferSeconds;
 @property NSUInteger fsEngineBufferEvents;
@@ -279,6 +279,7 @@ extern void FSLabStartupStage(NSString *stage, NSString *detail);
     self.fsEngineBeginAt = NSProcessInfo.processInfo.systemUptime;
     self.fsDeadlineMode = ![NSUserDefaults.standardUserDefaults boolForKey:@"labLegacyScheduler"];
     self.fsProfileEnabled = [NSUserDefaults.standardUserDefaults boolForKey:@"labProfileThreads"];
+    self.fsProfileLight = [NSUserDefaults.standardUserDefaults boolForKey:@"labProfileLight"];
     FSLabSetDeadlineMode(self.fsDeadlineMode);
     self.fsBuild4Comparison = [NSUserDefaults.standardUserDefaults boolForKey:@"labBuild4Comparison"];
     FSLabSetPacketCache(!self.fsBuild4Comparison);
@@ -715,6 +716,32 @@ static NSString *SLThreadSubsystem(NSString *name) {
     return @"Unattributed";
 }
 
+- (void)startLabLightProfile {
+    double began = NSProcessInfo.processInfo.systemUptime;
+    double cpuStart = SLProcessCPUSeconds();
+    NSDictionary *start = FSLabPipelineCounters();
+    __weak SLPlayer *weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 75 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        SLPlayer *player = weakSelf;
+        if (!player || player.closed || !player.ready) return;
+        double end = SLProcessCPUSeconds();
+        double wall = NSProcessInfo.processInfo.systemUptime-began;
+        NSMutableDictionary *deltas = [NSMutableDictionary dictionary];
+        NSDictionary *finish = FSLabPipelineCounters();
+        for (NSString *key in finish) {
+            if ([key hasSuffix:@"MaxMs"] || [key hasSuffix:@"HighWater"]) continue;
+            double delta = [finish[key] doubleValue] - [start[key] doubleValue];
+            if (delta >= 0) deltas[key] = @(delta);
+        }
+        NSMutableDictionary *report = [@{@"wallSeconds":@(wall), @"operationDeltas":deltas} mutableCopy];
+        if (cpuStart >= 0 && end >= cpuStart && wall > 0) {
+            report[@"processCPUSeconds"] = @(end-cpuStart);
+            report[@"processPercentOneCore"] = @(100*(end-cpuStart)/wall);
+        }
+        player.fsProfile = report;
+    });
+}
+
 - (void)startLabThreadProfile {
     FSLabSetOperationProfiling(1);
     const char *profileQueue = dispatch_queue_get_label(DISPATCH_CURRENT_QUEUE_LABEL);
@@ -882,6 +909,7 @@ static NSString *SLThreadSubsystem(NSString *name) {
         if (self.apple && time <= 0) return;
         self.ready = YES;
         if (self.fs && self.fsProfileEnabled) [self startLabThreadProfile];
+        else if (self.fs && self.fsProfileLight) [self startLabLightProfile];
         self.readyAt=NSProcessInfo.processInfo.systemUptime;
         self.startupSeconds=self.readyAt-self.startupStarted;
         if (self.collectBatteryDiagnostics) {
@@ -976,6 +1004,7 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian) {
     if (self.fs) {
         d[@"configuration"] = self.fsDeadlineMode ? @"Deadline schedule / 15 s bridge" : @"Build 3 schedule / 8 s bridge";
         d[@"profileEnabled"] = @(self.fsProfileEnabled);
+        d[@"profilingMode"] = self.fsProfileEnabled ? @"Detailed 30 s" : (self.fsProfileLight ? @"Lightweight 75 s" : @"Disabled");
         d[@"renderer"] = self.fsNativePresentation ? @"Apple decoded-sample presentation (experimental)" : @"Metal Direct Binding";
         d[@"networkPath"] = self.localPlayback ? @"Local file" : @"FFmpeg input";
         d[@"packetQueueConfiguration"] = self.fsBuild4Comparison ? @"Build 4 packet allocation" : @"Bounded descriptor reuse";
@@ -986,9 +1015,9 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian) {
         }
         if (self.fsProfile) d[@"threadProfile"] = self.fsProfile;
         if (self.fsEngineBeginAt > 0) d[@"preEngineMs"] = @((self.fsEngineBeginAt - self.startupStarted)*1000);
-        if (self.fsGPUReadyAt > 0) d[@"appFirstGPUMs"] = @((self.fsGPUReadyAt - self.startupStarted)*1000);
+        if (self.fsGPUReadyAt > 0) d[self.fsNativePresentation ? @"appNativeRendererReadyMs" : @"appFirstGPUMs"] = @((self.fsGPUReadyAt - self.startupStarted)*1000);
         if (self.readyAt > 0 && self.fsGPUReadyAt > 0)
-            d[@"gpuToOverlayDismissMs"] = @((self.readyAt-self.fsGPUReadyAt)*1000);
+            d[self.fsNativePresentation ? @"nativeReadyToOverlayDismissMs" : @"gpuToOverlayDismissMs"] = @((self.readyAt-self.fsGPUReadyAt)*1000);
         NSDictionary *metrics = FSLabPipelineCounters();
         [d addEntriesFromDictionary:metrics];
         d[@"hardwareSessionStatus"] = @"Session property unavailable through FSPlayer; FFmpeg requires hardware for H.264";
