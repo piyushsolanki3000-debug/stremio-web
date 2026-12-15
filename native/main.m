@@ -272,6 +272,7 @@ extern NSArray *FSLabStartupJournal(void);
     [self send:@"liteBatteryReport" arguments:@[@{@"schema":@2, @"enabled":@([self batteryEnabled]),
         @"build4Comparison":@([NSUserDefaults.standardUserDefaults boolForKey:@"labBuild4Comparison"]),
         @"legacyScheduler":@([NSUserDefaults.standardUserDefaults boolForKey:@"labLegacyScheduler"]),
+        @"labLegacyMKVRanges": @([NSUserDefaults.standardUserDefaults boolForKey:@"labLegacyMKVRanges"]),
         @"labNativeMKVNetwork": @([NSUserDefaults.standardUserDefaults boolForKey:@"labNativeMKVNetwork"]),
         @"labCompressedMKV": @([NSUserDefaults.standardUserDefaults boolForKey:@"labCompressedMKV"]),
         @"labRenderer": ![[NSUserDefaults.standardUserDefaults objectForKey:@"labNativePresentation"] isEqual:@NO] ? @"apple" : @"metal",
@@ -629,7 +630,10 @@ extern NSArray *FSLabStartupJournal(void);
         return;
     }
     NSString *action = String(body[@"action"]);
-    if ([action isEqual:@"labNativeMKVNetwork"]) {
+    if ([action isEqual:@"labLegacyMKVRanges"]) {
+        [NSUserDefaults.standardUserDefaults setBool:[body[@"enabled"] isEqual:@YES] forKey:@"labLegacyMKVRanges"];
+        [self batteryReport];
+    } else if ([action isEqual:@"labNativeMKVNetwork"]) {
         [NSUserDefaults.standardUserDefaults setBool:[body[@"enabled"] isEqual:@YES] forKey:@"labNativeMKVNetwork"];
         [self batteryReport];
     } else if ([action isEqual:@"labCompressedMKV"]) {

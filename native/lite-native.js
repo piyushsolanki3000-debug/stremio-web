@@ -823,6 +823,7 @@ function nativeDownloadAction(actions, m, meta, getEpisodes) {
    el('batteryEnabled').checked = !!report.enabled;
    el('labBuild4Comparison').checked = !!report.build4Comparison;
    el('labLegacyScheduler').checked = !!report.legacyScheduler;
+   el('labLegacyMKVRanges').checked = !!report.labLegacyMKVRanges;
    el('labNativeMKVNetwork').checked = !!report.labNativeMKVNetwork;
    el('labCompressedMKV').checked = !!report.labCompressedMKV;
    el('labRenderer').value = report.labRenderer || 'apple';
@@ -1002,6 +1003,7 @@ function nativeDownloadAction(actions, m, meta, getEpisodes) {
    if(early.value!==''&&ongoing.value!=='')nativeSend('batteryBufferLimits',{early:Number(early.value),ongoing:Number(ongoing.value)});
  }
  el('batteryEarlyLimit').onchange=el('batteryOngoingLimit').onchange=nativeSaveBufferLimits;
+ el('labLegacyMKVRanges').onchange=function(){nativeSend('labLegacyMKVRanges',{enabled:this.checked})};
  el('labNativeMKVNetwork').onchange=function(){nativeSend('labNativeMKVNetwork',{enabled:this.checked})};
  el('labCompressedMKV').onchange=function(){nativeSend('labCompressedMKV',{enabled:this.checked})};
  ['labBuild4Comparison','labLegacyScheduler','labRenderer','labProfilingMode'].forEach(function(id){

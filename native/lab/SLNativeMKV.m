@@ -169,6 +169,10 @@ static int SLInterrupt(void *opaque) {
         metrics[@"nativeRangeRetries"] = @(range.retries);
         metrics[@"nativeRangeBytes"] = @(range.receivedBytes);
         metrics[@"nativeRangePeakBytes"] = @(range.peakBytes);
+        metrics[@"nativeRangeMaxRequestBytes"] = @(range.maxRequestedBytes);
+        metrics[@"nativeRangeRequestSeconds"] = @(range.requestSeconds);
+        metrics[@"nativeRangeStarvationWaits"] = @(range.starvationWaits);
+        metrics[@"nativeRangeStarvationSeconds"] = @(range.starvationSeconds);
         if (range.firstBytesAt) metrics[@"nativeFirstBytesMs"] = @((range.firstBytesAt - self.openingAt) * 1000);
     }
     if (measure) {
@@ -316,7 +320,8 @@ done:
                 [self fail:@"Native range input requires HTTPS"];
                 return;
             }
-            self.networkPath = @"NSURLSession bounded HTTPS ranges";
+            self.networkPath = [NSUserDefaults.standardUserDefaults boolForKey:@"labLegacyMKVRanges"] ?
+                @"NSURLSession 256 KiB comparison" : @"NSURLSession adaptive HTTPS ranges";
             self.range = [[SLNativeRange alloc] initWithURL:url];
             uint8_t *buffer = av_malloc(32768);
             if (buffer) self->nativeIO = avio_alloc_context(buffer, 32768, 0,

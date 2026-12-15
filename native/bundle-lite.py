@@ -58,6 +58,7 @@ replace('<div class="settingsCard"><h3>Trakt sync</h3>',
         '<label><input id="labBuild4Comparison" type="checkbox"> Build 4 packet allocation and resume ordering (next MKV)</label>'
         '<label><input type="checkbox" id="labCompressedMKV"> Experimental compressed-sample MKV (H.264 + AAC/AC3, text subtitles)</label>'
         '<label><input type="checkbox" id="labNativeMKVNetwork"> Experimental NSURLSession ranges (compressed MKV only)</label>'
+        '<label><input type="checkbox" id="labLegacyMKVRanges"> Compare Build 10-style 256 KiB ranges</label>'
         '<label>Compatibility MKV renderer <select id="labRenderer"><option value="metal">Metal compatibility</option>'
         '<option value="apple">Apple decoded samples (experimental)</option></select></label>'
         '<label>Next MKV profiling <select id="labProfilingMode"><option value="off">Disabled</option>'

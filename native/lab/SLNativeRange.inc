@@ -1,12 +1,17 @@
 // One bounded HTTPS range in flight. NSURLSession handles trust evaluation and
 // authentication challenges using its default policy. FFmpeg only sees bytes.
-enum { SLRangeWindow = 256 * 1024 };
+#include "SLReadAhead.h"
 @interface SLNativeRange : NSObject <NSURLSessionDataDelegate>
 @property(nonatomic,strong) NSURL *url;
 @property(nonatomic,strong) NSURLSession *session;
 @property(nonatomic,strong) NSURLSessionDataTask *task;
 @property(nonatomic,strong) dispatch_semaphore_t completed;
-@property(nonatomic,strong) NSMutableData *window;
+@property(nonatomic,strong) NSMutableData *window, *activeWindow;
+@property(nonatomic) int64_t activeStart;
+@property(nonatomic) NSUInteger requestCapacity, maxRequestedBytes, starvationWaits;
+@property(nonatomic) double requestStarted, requestSeconds, starvationSeconds, lastRequestSeconds;
+@property(nonatomic) BOOL ready, legacy, lowMemory;
+@property(nonatomic,strong) id pressureObserver;
 @property(nonatomic,copy) NSString *validator;
 @property(nonatomic) int64_t position, start, length, expected;
 @property(nonatomic) BOOL closed, valid;
@@ -23,6 +28,15 @@ enum { SLRangeWindow = 256 * 1024 };
     if (!(self = [super init])) return nil;
     _url = url;
     _length = -1;
+    _legacy = [NSUserDefaults.standardUserDefaults boolForKey:@"labLegacyMKVRanges"];
+    _window = [NSMutableData data];
+    _activeWindow = [NSMutableData data];
+    __weak SLNativeRange *weakSelf = self;
+    _pressureObserver = [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidReceiveMemoryWarningNotification
+        object:nil queue:nil usingBlock:^(NSNotification *note) {
+        SLNativeRange *reader = weakSelf;
+        if (reader) @synchronized (reader) { reader.lowMemory = YES; }
+    }];
     NSURLSessionConfiguration *config = NSURLSessionConfiguration.ephemeralSessionConfiguration;
     config.URLCache = nil;
     config.requestCachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
@@ -71,7 +85,7 @@ enum { SLRangeWindow = 256 * 1024 };
         }
         int64_t count = 0, total = 0;
         if (http.statusCode == 206 && (!encoding || [encoding.lowercaseString isEqual:@"identity"]) &&
-            range.length <= 96 && SLParseRange(range.UTF8String, self.start, SLRangeWindow, &count, &total) &&
+            range.length <= 96 && SLParseRange(range.UTF8String, self.start, self.requestCapacity, &count, &total) &&
             (self.length < 0 || total == self.length) && (!self.validator || [self.validator isEqual:etag])) {
             if (!self.validator && [etag hasPrefix:@"\""]) self.validator = etag;
             self.length = total;
@@ -95,7 +109,7 @@ enum { SLRangeWindow = 256 * 1024 };
         if (!self.firstBytesAt) self.firstBytesAt = NSProcessInfo.processInfo.systemUptime;
         [self.window appendData:data];
         self.receivedBytes += data.length;
-        self.peakBytes = MAX(self.peakBytes, self.window.length);
+        self.peakBytes = MAX(self.peakBytes, self.window.length + self.activeWindow.length);
     }
 }
 
@@ -103,37 +117,73 @@ enum { SLRangeWindow = 256 * 1024 };
     @synchronized (self) {
         if (task != self.task) return;
         self.valid = !error && self.valid && self.window.length == (NSUInteger)self.expected;
+        self.ready = YES;
+        self.lastRequestSeconds = NSProcessInfo.processInfo.systemUptime - self.requestStarted;
+        self.requestSeconds += self.lastRequestSeconds;
         dispatch_semaphore_signal(self.completed);
     }
 }
 
-- (BOOL)fetch {
+// Called under the reader lock. The delegate writes only the staging window.
+- (BOOL)startAt:(int64_t)position capacity:(NSUInteger)capacity {
+    if (self.closed || position < 0 || position > INT64_MAX - capacity ||
+        (self.length >= 0 && position >= self.length)) return NO;
+    [self.task cancel];
+    self.start = position;
+    self.requestCapacity = capacity;
+    self.maxRequestedBytes = MAX(self.maxRequestedBytes, capacity);
+    self.window.length = 0;
+    self.valid = NO;
+    self.ready = NO;
+    self.expected = 0;
+    self.completed = dispatch_semaphore_create(0);
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:self.url];
+    [request setValue:[NSString stringWithFormat:@"bytes=%lld-%lld",
+        (long long)position, (long long)position + (long long)capacity - 1] forHTTPHeaderField:@"Range"];
+    [request setValue:@"identity" forHTTPHeaderField:@"Accept-Encoding"];
+    [request setValue:self.validator forHTTPHeaderField:@"If-Range"];
+    self.task = [self.session dataTaskWithRequest:request];
+    self.requests++;
+    self.requestStarted = NSProcessInfo.processInfo.systemUptime;
+    [self.task resume];
+    return YES;
+}
+
+- (BOOL)promote {
     for (unsigned attempt = 0; attempt < 2; attempt++) {
-        dispatch_semaphore_t semaphore = dispatch_semaphore_create(0);
+        dispatch_semaphore_t semaphore;
+        BOOL waiting;
+        double started = NSProcessInfo.processInfo.systemUptime;
         @synchronized (self) {
-            if (self.closed || self.position > INT64_MAX - SLRangeWindow) return NO;
-            NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:self.url];
-            self.start = self.position;
-            self.window = [NSMutableData dataWithCapacity:SLRangeWindow];
-            self.valid = NO;
-            self.expected = 0;
-            self.completed = semaphore;
-            [request setValue:[NSString stringWithFormat:@"bytes=%lld-%lld",
-                (long long)self.start, (long long)self.start + SLRangeWindow - 1] forHTTPHeaderField:@"Range"];
-            [request setValue:@"identity" forHTTPHeaderField:@"Accept-Encoding"];
-            [request setValue:self.validator forHTTPHeaderField:@"If-Range"];
-            self.task = [self.session dataTaskWithRequest:request];
-            self.requests++;
-            if (attempt) self.retries++;
-            [self.task resume];
+            if (self.closed) return NO;
+            BOOL reusable = self.task && self.position >= self.start &&
+                self.position - self.start < (int64_t)self.requestCapacity;
+            if (attempt || !reusable) {
+                NSUInteger capacity = self.legacy || !self.requestCapacity ? SLRangeStartup :
+                    SLRangeNextWindow(self.requestCapacity, self.lastRequestSeconds, self.lowMemory);
+                if (![self startAt:self.position capacity:capacity]) return NO;
+                if (attempt) self.retries++;
+            }
+            waiting = !self.ready;
+            semaphore = self.completed;
+            if (waiting && self.activeWindow.length) self.starvationWaits++;
         }
-        long result = dispatch_semaphore_wait(semaphore, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC));
+        long timeout = waiting ? dispatch_semaphore_wait(semaphore, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC)) : 0;
         @synchronized (self) {
+            if (waiting && self.activeWindow.length)
+                self.starvationSeconds += NSProcessInfo.processInfo.systemUptime - started;
             [self.task cancel];
             self.task = nil;
             if (self.closed) return NO;
-            if (!result && self.valid) return YES;
-            self.valid = NO;
+            if (!timeout && self.ready && self.valid && self.position >= self.start &&
+                self.position - self.start < (int64_t)self.window.length) {
+                NSMutableData *previous = self.activeWindow;
+                self.activeWindow = self.window;
+                self.activeStart = self.start;
+                self.window = previous;
+                self.window.length = 0;
+                return YES;
+            }
         }
     }
     return NO;
@@ -145,15 +195,22 @@ enum { SLRangeWindow = 256 * 1024 };
         if (self.closed) return AVERROR_EXIT;
         if (self.length >= 0 && self.position >= self.length) return AVERROR_EOF;
     }
-    if (!self.valid || self.position < self.start ||
-        self.position - self.start >= (int64_t)self.window.length) {
-        if (![self fetch]) return AVERROR(EIO);
+    if (self.position < self.activeStart ||
+        self.position - self.activeStart >= (int64_t)self.activeWindow.length) {
+        if (![self promote]) return AVERROR(EIO);
     }
-    NSUInteger offset = (NSUInteger)(self.position - self.start);
-    NSUInteger count = MIN((NSUInteger)capacity, self.window.length - offset);
-    memcpy(bytes, (const uint8_t *)self.window.bytes + offset, count);
-    self.position += count;
-    return (int)count;
+    @synchronized (self) {
+        if (self.closed) return AVERROR_EXIT;
+        NSUInteger offset = (NSUInteger)(self.position - self.activeStart);
+        NSUInteger count = MIN((NSUInteger)capacity, self.activeWindow.length - offset);
+        memcpy(bytes, (const uint8_t *)self.activeWindow.bytes + offset, count);
+        self.position += count;
+        if (!self.legacy && !self.task && self.position - self.activeStart >= (int64_t)self.activeWindow.length / 2) {
+            int64_t next = self.activeStart + self.activeWindow.length;
+            [self startAt:next capacity:SLRangeNextWindow(self.requestCapacity, self.lastRequestSeconds, self.lowMemory)];
+        }
+        return (int)count;
+    }
 }
 
 - (int64_t)seek:(int64_t)offset whence:(int)whence {
@@ -172,7 +229,10 @@ enum { SLRangeWindow = 256 * 1024 };
 
 - (void)close {
     @synchronized (self) {
+        if (self.closed) return;
         self.closed = YES;
+        if (self.pressureObserver) [NSNotificationCenter.defaultCenter removeObserver:self.pressureObserver];
+        self.pressureObserver = nil;
         [self.task cancel];
         [self.session invalidateAndCancel];
         if (self.completed) dispatch_semaphore_signal(self.completed);
