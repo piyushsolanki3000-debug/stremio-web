@@ -551,8 +551,8 @@ __attribute__((visibility("default"))) void FSLabSetNativePresentation(int enabl
     atomic_store_explicit(&labNativePresentation, enabled, memory_order_relaxed);
 }
 static _Atomic int labDeadlineMode;""")
-replace(metal_view, "    self.device = mtlDevice;", """    self.labNativeMode = atomic_load_explicit(&labNativePresentation, memory_order_relaxed);
-    self.device = mtlDevice;""")
+replace(metal_view, "    [self setupDisplayLink];", """    self.labNativeMode = atomic_load_explicit(&labNativePresentation, memory_order_relaxed);
+    [self setupDisplayLink];""")
 replace(metal_view, "- (void)labDrawFrame\n{",
     Path(__file__).with_name("FSNativePresentation.inc").read_text() + """
 - (void)labDrawFrame
@@ -627,3 +627,8 @@ replace(metal_view, """    self.labIdleVSyncs = 0;
     _displayLinkWrapper.paused = NO;""", """    self.labIdleVSyncs = 0;
     if (self.labNativeMode) [self labScheduleNativeFrame];
     _displayLinkWrapper.paused = NO;""")
+
+replace(metal_view, """    FSLabStartupStage(@"renderer-initialized", _pictureTextureCache ?
+        @"Direct binding with Core Video texture cache" : @"Direct binding with CPU texture upload available");""",
+        """    FSLabStartupStage(@"renderer-initialized", self.labNativeMode ? @"Apple samples with a Metal subtitle overlay" :
+        (_pictureTextureCache ? @"Direct binding with Core Video texture cache" : @"Direct binding with CPU texture upload available"));""")
