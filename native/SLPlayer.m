@@ -9,6 +9,7 @@
 #import <VideoToolbox/VideoToolbox.h>
 #import <FSPlayer/FSPlayer.h>
 extern void FSLabResetCounters(void);
+extern void FSLabSetPacketCache(int enabled);
 extern void FSLabSetDeadlineMode(int enabled);
 extern uint64_t FSLabReadCounter(unsigned kind);
 extern NSDictionary *FSLabPipelineCounters(void);
@@ -29,7 +30,9 @@ extern void FSLabStartupStage(NSString *stage, NSString *detail);
 @property(nonatomic,strong) AVPlayerLayer *appleLayer;
 @property(nonatomic,strong) FSPlayer *fs;
 @property(nonatomic,strong) id fsFinished;
-@property(nonatomic,strong) id fsBufferObserver;
+@property(nonatomic,strong) id fsBufferObserver, fsPreparedObserver;
+@property BOOL fsBuild4Comparison;
+@property double fsResumeIssuedAt, fsResumeConfirmedAt;
 @property double fsBufferStarted, fsEngineBufferSeconds;
 @property NSUInteger fsEngineBufferEvents;
 @property(nonatomic,strong) id fsRendererFailure;
@@ -272,6 +275,8 @@ extern void FSLabStartupStage(NSString *stage, NSString *detail);
     self.fsDeadlineMode = ![NSUserDefaults.standardUserDefaults boolForKey:@"labLegacyScheduler"];
     self.fsProfileEnabled = [NSUserDefaults.standardUserDefaults boolForKey:@"labProfileThreads"];
     FSLabSetDeadlineMode(self.fsDeadlineMode);
+    self.fsBuild4Comparison = [NSUserDefaults.standardUserDefaults boolForKey:@"labBuild4Comparison"];
+    FSLabSetPacketCache(!self.fsBuild4Comparison);
     self.fsRecoveryReasons = [NSMutableArray array];
     FSLabStartupStage(@"attempt", self.localPlayback ? @"Local MKV" : @"Streaming MKV");
     if (!VTIsHardwareDecodeSupported(kCMVideoCodecType_H264)) {
@@ -356,6 +361,21 @@ extern void FSLabStartupStage(NSString *stage, NSString *detail);
                 }
             });
         }];
+        self.fsPreparedObserver = [NSNotificationCenter.defaultCenter addObserverForName:FSPlayerIsPreparedToPlayNotification
+            object:self.fs queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            // Let FFPlayer complete PREPARED delivery before submitting a seek.
+            dispatch_async(dispatch_get_main_queue(), ^{
+                SLPlayer *player = weakSelf;
+                if (!player || player.closed || player.ready || player.resumeRequested ||
+                    player.fsBuild4Comparison || player.fs != note.object || player.fs.duration <= 0) return;
+                double target = MSResumePosition(player.offset, player.fs.duration);
+                if (target > 0) {
+                    player.resumeRequested = YES;
+                    player.fsResumeIssuedAt = NSProcessInfo.processInfo.systemUptime;
+                    player.fs.currentPlaybackTime = target;
+                }
+            });
+        }];
         self.fsSeekObserver = [NSNotificationCenter.defaultCenter addObserverForName:FSPlayerAccurateSeekCompleteNotification
             object:self.fs queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             SLPlayer *player = weakSelf;
@@ -365,6 +385,7 @@ extern void FSLabStartupStage(NSString *stage, NSString *detail);
                 if (fabs(position - MSResumePosition(player.offset, player.fs.duration)) <= 2)
                 {
                     player.fsResumeConfirmed = YES;
+                    player.fsResumeConfirmedAt = NSProcessInfo.processInfo.systemUptime;
                     dispatch_async(dispatch_get_main_queue(), ^{
                         if (!player.closed && !player.ready) [player tick];
                     });
@@ -774,6 +795,7 @@ static NSDictionary *SLThreadCPUSnapshot(void) {
                 if (!self.fsResumeConfirmed) {
                     if (!self.seeking && !self.resumeRequested) {
                         self.resumeRequested = YES;
+                        self.fsResumeIssuedAt = NSProcessInfo.processInfo.systemUptime;
                         self.fs.currentPlaybackTime = target;
                     }
                     return;
@@ -898,6 +920,12 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian) {
     if (self.fs) {
         d[@"configuration"] = self.fsDeadlineMode ? @"Deadline schedule / 15 s bridge" : @"Build 3 schedule / 8 s bridge";
         d[@"profileEnabled"] = @(self.fsProfileEnabled);
+        d[@"packetQueueConfiguration"] = self.fsBuild4Comparison ? @"Build 4 packet allocation" : @"Bounded descriptor reuse";
+        if (self.fsResumeIssuedAt > 0) {
+            d[@"resumeIssuedMs"] = @((self.fsResumeIssuedAt-self.startupStarted)*1000);
+            if (self.fsResumeConfirmedAt > 0)
+                d[@"resumeSeekMs"] = @((self.fsResumeConfirmedAt-self.fsResumeIssuedAt)*1000);
+        }
         if (self.fsProfile) d[@"threadProfile"] = self.fsProfile;
         if (self.fsEngineBeginAt > 0) d[@"preEngineMs"] = @((self.fsEngineBeginAt - self.startupStarted)*1000);
         if (self.fsGPUReadyAt > 0) d[@"appFirstGPUMs"] = @((self.fsGPUReadyAt - self.startupStarted)*1000);
@@ -985,6 +1013,8 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian) {
     [self.timer invalidate];
     [self removeApple];
     if (self.fs) {
+        if (self.fsPreparedObserver) [NSNotificationCenter.defaultCenter removeObserver:self.fsPreparedObserver];
+        self.fsPreparedObserver = nil;
         if (self.fsBufferObserver) [NSNotificationCenter.defaultCenter removeObserver:self.fsBufferObserver];
         self.fsBufferObserver = nil;
         if (self.fsRendererFailure) [NSNotificationCenter.defaultCenter removeObserver:self.fsRendererFailure];

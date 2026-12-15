@@ -448,3 +448,64 @@ replace_audio_callback("    ffp->audio_callback_time = av_gettime_relative();",
                        "    FSLabCount(18, 1);\n    ffp->audio_callback_time = av_gettime_relative();")
 replace(metal_view, "        @autoreleasepool {\n            [self displayCurrentFrameWithTimestamp:",
         "        FSLabCount(19, 1);\n        @autoreleasepool {\n            [self displayCurrentFrameWithTimestamp:")
+
+# Reuse empty AVPacket descriptors. The queue still moves the refcounted
+# payload and side data exactly once, with unchanged FIFO accounting/serials.
+queue = Path("ijkmedia/ijkplayer/ff_packet_list.c")
+replace(defs, "    MyAVPacketList *recycle_pkt;\n    int recycle_count;",
+        "    AVPacket *labPacketCache[16];\n    unsigned labPacketCacheCount;")
+replace(queue, '#include "ff_packet_list.h"', '''#include "ff_packet_list.h"
+extern void FSLabCount(unsigned, uint64_t);
+extern int FSLabUsePacketCache(void);''')
+replace(queue, """    pkt1 = av_packet_alloc();
+    if (!pkt1) {
+        av_packet_unref(pkt);
+        return -1;
+    }
+    av_packet_move_ref(pkt1, pkt);
+
+    SDL_LockMutex(q->mutex);
+    ret = packet_queue_put_private(q, pkt1);""", """    const int reuse = FSLabUsePacketCache();
+    SDL_LockMutex(q->mutex);
+    if (q->abort_request) {
+        SDL_UnlockMutex(q->mutex);
+        av_packet_unref(pkt);
+        return -1;
+    }
+    if (reuse && q->labPacketCacheCount) {
+        pkt1 = q->labPacketCache[--q->labPacketCacheCount];
+        FSLabCount(21, 1);
+    } else {
+        SDL_UnlockMutex(q->mutex);
+        pkt1 = av_packet_alloc();
+        if (!pkt1) {
+            av_packet_unref(pkt);
+            return -1;
+        }
+        FSLabCount(20, 1);
+        SDL_LockMutex(q->mutex);
+    }
+    av_packet_move_ref(pkt1, pkt);
+    ret = packet_queue_put_private(q, pkt1);""")
+replace(queue, """    packet_queue_flush(q);
+    av_fifo_freep2(&q->pkt_list);""", """    packet_queue_flush(q);
+    while (q->labPacketCacheCount)
+        av_packet_free(&q->labPacketCache[--q->labPacketCacheCount]);
+    av_fifo_freep2(&q->pkt_list);""")
+replace(queue, """            av_packet_free(&pkt1.pkt);
+            ret = 1;""", """            // move_ref resets the source packet, including its side data.
+            if (FSLabUsePacketCache() && q->labPacketCacheCount < FF_ARRAY_ELEMS(q->labPacketCache))
+                q->labPacketCache[q->labPacketCacheCount++] = pkt1.pkt;
+            else
+                av_packet_free(&pkt1.pkt);
+            ret = 1;""")
+replace(decoder, "extern int FSLabUseDeadlineScheduling(void);",
+        "extern int FSLabUseDeadlineScheduling(void);\nextern int FSLabUsePacketCache(void);")
+replace(decoder, """                        int sub_pending_stream;
+                        int sub_stream = ff_sub_get_current_stream(is->ffSub, &sub_pending_stream);""", """                        if (FSLabUsePacketCache() && st->codecpar->codec_type != AVMEDIA_TYPE_SUBTITLE) {
+                            FSLabCount(22, 1);
+                            av_packet_unref(pkt);
+                            break;
+                        }
+                        int sub_pending_stream;
+                        int sub_stream = ff_sub_get_current_stream(is->ffSub, &sub_pending_stream);""")

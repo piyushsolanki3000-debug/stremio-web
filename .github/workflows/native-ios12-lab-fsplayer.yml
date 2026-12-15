@@ -66,16 +66,16 @@ jobs:
         run: bash native/build.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: StremioLab-0.5.4-Build4-UltraEfficiency
+          name: StremioLab-0.5.5-Build5
           path: |
-            StremioLab-0.5.4-Build4-UltraEfficiency.ipa
-            StremioLab-0.5.4-Build4-UltraEfficiency.ipa.sha256
+            StremioLab-0.5.5-Build5.ipa
+            StremioLab-0.5.5-Build5.ipa.sha256
             FSPlayer-Lab.patch
           if-no-files-found: error
       - name: Upload matching unstripped binaries, dSYMs and UUIDs
         uses: actions/upload-artifact@v4
         with:
-          name: StremioLab-0.5.4-Build4-DebugSymbols
+          name: StremioLab-0.5.5-Build5-DebugSymbols
           path: LabDebug/
           if-no-files-found: error
       - name: Download the uploaded Lab IPA
@@ -83,7 +83,7 @@ jobs:
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
-          name: StremioLab-0.5.4-Build4-UltraEfficiency
+          name: StremioLab-0.5.5-Build5
           path: downloaded
       - name: Wait for the artifact index
         if: steps.lab-download.outcome == 'failure'
@@ -92,15 +92,15 @@ jobs:
         if: steps.lab-download.outcome == 'failure'
         uses: actions/download-artifact@v4
         with:
-          name: StremioLab-0.5.4-Build4-UltraEfficiency
+          name: StremioLab-0.5.5-Build5
           path: downloaded
       - name: Verify uploaded archive and checksum
         run: |
-          cmp StremioLab-0.5.4-Build4-UltraEfficiency.ipa downloaded/StremioLab-0.5.4-Build4-UltraEfficiency.ipa
+          cmp StremioLab-0.5.5-Build5.ipa downloaded/StremioLab-0.5.5-Build5.ipa
           cd downloaded
-          unzip -tq StremioLab-0.5.4-Build4-UltraEfficiency.ipa
-          shasum -a 256 -c StremioLab-0.5.4-Build4-UltraEfficiency.ipa.sha256
-          cat StremioLab-0.5.4-Build4-UltraEfficiency.ipa.sha256
+          unzip -tq StremioLab-0.5.5-Build5.ipa
+          shasum -a 256 -c StremioLab-0.5.5-Build5.ipa.sha256
+          cat StremioLab-0.5.5-Build5.ipa.sha256
       - name: Retrieve the unchanged stable Build 58 IPA for comparison
         id: stable
         continue-on-error: true
@@ -112,4 +112,4 @@ jobs:
           path: stable
       - name: Compare IPA sizes
         if: steps.stable.outcome == 'success'
-        run: wc -c stable/StremioLite-V0.5.2.ipa StremioLab-0.5.4-Build4-UltraEfficiency.ipa
+        run: wc -c stable/StremioLite-V0.5.2.ipa StremioLab-0.5.5-Build5.ipa
