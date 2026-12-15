@@ -1006,7 +1006,7 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian) {
         d[@"configuration"] = self.fsDeadlineMode ? @"Deadline schedule / 15 s bridge" : @"Build 3 schedule / 8 s bridge";
         d[@"profileEnabled"] = @(self.fsProfileEnabled);
         d[@"profilingMode"] = self.fsProfileEnabled ? @"Detailed 30 s" : (self.fsProfileLight ? @"Lightweight 75 s" : @"Disabled");
-        d[@"renderer"] = self.fsNativePresentation ? @"Apple decoded samples (paced delivery)" : @"Metal Direct Binding";
+        d[@"renderer"] = self.fsNativePresentation ? @"Apple decoded samples (serial enqueue)" : @"Metal Direct Binding";
         d[@"audioPath"] = @"FFmpeg decode and Core Audio output";
         d[@"networkPath"] = self.localPlayback ? @"Local file" : @"FFmpeg input";
         d[@"packetQueueConfiguration"] = self.fsBuild4Comparison ? @"Build 4 packet allocation" : @"Bounded descriptor reuse";

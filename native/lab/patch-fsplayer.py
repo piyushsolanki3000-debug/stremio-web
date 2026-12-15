@@ -122,7 +122,7 @@ journal += Path(__file__).with_name("FSPipelineCounters.inc").read_text()
 replace(metal_view, '#import "FSMetalView.h"', '#import "FSMetalView.h"\n' + journal)
 replace(metal_view, "@interface FSMetalView ()", """@interface FSMetalView ()
 @property(nonatomic) CGSize labLastDrawableSize;
-@property(nonatomic) BOOL labRenderFailed;
+@property(atomic) BOOL labRenderFailed;
 @property(nonatomic) BOOL labFirstFrameSubmitted;""")
 replace(metal_view, """    [super layoutSubviews];
 
@@ -548,7 +548,7 @@ replace(metal_view, "@property(nonatomic) BOOL labFirstFrameSubmitted;", """@pro
 @property(nonatomic,strong) dispatch_queue_t labNativeQueue;
 @property(nonatomic,strong) id<MTLTexture> labNativePendingSubtitle;
 @property(nonatomic) NSUInteger labNativeGeneration;
-@property(nonatomic) BOOL labNativeSubtitlePending;
+@property(nonatomic) BOOL labNativeSubtitlePending, labNativeSubtitleNeedsRetry;
 - (void)labScheduleNativeFrame;
 - (void)labDrawPendingSubtitle;""")
 replace(metal_view, "static _Atomic int labDeadlineMode;", """static _Atomic int labNativePresentation;

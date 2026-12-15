@@ -1,0 +1,22 @@
+# Stremio Lab 0.5.8 Build 8
+
+## Executable architecture
+
+Build 7 remains recoverable at `lab-v0.5.7-build7`, commit `3d950959c80fe4c040ce7160d349024edf70a997`. The host app keeps its existing bundle identifier and preferences. For installs without a saved renderer choice, Apple samples is now the default. Existing explicit renderer choices are preserved. Metal remains an explicit compatibility choice. There is no automatic renderer substitution.
+
+Build 7 handed each due picture to the UI thread. Build 8 routes it to a serial sample-enqueue queue. The queue coalesces wakeups and reads the latest published frame without creating a second unbounded frame queue. It validates the decoded pixel buffer, reuses compatible format descriptions, constructs the Core Media sample and enqueues it into the display layer off the UI thread. The snapshot lock serializes enqueue against seek, flush and layer removal. Generation checks reject stale renderer-ready notifications. UIKit handles layer geometry, startup notification and subtitle changes on the main thread. A subtitle-only command queue is allocated on demand. Apple mode skips both the legacy display link and the Metal video texture cache. Metal compatibility keeps its existing path.
+
+The existing audio clock still selects due frames. Adding an independently advancing display-layer timebase at this point would duplicate that scheduling decision without routing pause, rate changes and discontinuities from the audio clock. Build 8 keeps immediate presentation for frames already paced by that clock. The sample-enqueue queue's operation profiling records sampled CPU and elapsed time. Catch-up may coalesce video work when the queue is delayed. Test accepted samples, cadence and backpressure on A7 before interpreting any efficiency change.
+
+## Standalone engine and networking limitations
+
+The public `kVTVideoDecoderSpecification_RequireHardwareAcceleratedVideoDecoder` and `kVTDecompressionPropertyKey_UsingHardwareAcceleratedVideoDecoder` symbols are available from iOS 17. A direct iOS 12 session can request VideoToolbox decoding with older supported session APIs, but that does not provide the required public fail-closed hardware selection and independent verification. The availability check covered both the session specification and the runtime property. Using an undocumented string key would not establish that iOS 12 enforces it. Build 8 therefore keeps the existing FFmpeg VideoToolbox-only format and output check. That check is evidence of the selected pipeline and output format, not a hardware-session property check. [VideoToolbox API declarations](https://github.com/xybp888/iOS-SDKs/blob/master/iPhoneOS18.0.sdk/System/Library/Frameworks/VideoToolbox.framework/Headers/VTDecompressionProperties.h)
+
+The standalone Matroska engine, native audio clock, native network input and minimal FFmpeg build remain unimplemented. The earlier parser-bypass test changed H.264 packet DTS, so the full parser remains enabled. The shipped networking, AC3 decode and audio underrun paths remain in FSPlayer. No new network service, conversion or alternate GPU backend is included. The IPA carries the existing LGPL notices and the artifact carries the corresponding patch for FSPlayer revision `7b6c9ea31f25dd73f674d9d9703c1de1403e6938`.
+
+## Rapid iPad mini 2 check
+
+1. Install over Build 7 using the same install method. Check saved settings, downloads and playback progress. Select Apple samples explicitly if a prior Metal preference was saved.
+2. Use the same 1080p H.264 AC3 MKV, same playhead position and 37% brightness. Run about 75–90 seconds, record the 75-second CPU window, and export JSONL. If collecting detailed attribution, repeat once with the 30-second profile enabled. Compare within equivalent profiling modes.
+3. Record startup, native process CPU, thread attribution, audio drift, scheduler and sample allocations, accepted frames, buffering, backpressure and memory. Apple mode should report no legacy display-link callbacks or Metal video uploads. Accepted samples are not physical scanout counts.
+4. Briefly seek backwards and forwards, check subtitle changes and audio sync, and verify pause/resume and an existing MP4. Compare with Build 7 at the same source and position if there is a regression. Do not extrapolate hourly battery use from this window. Measure battery over a later 30–60-minute consolidated run with optional profiling disabled.

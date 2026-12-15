@@ -2,7 +2,7 @@
     dispatch_async(dispatch_get_main_queue(), ^{ [self labFailRendering:reason]; });
 }
 
-// Coalesce producer wakeups into one main-thread delivery. FSPlayer has already
+// Coalesce producer wakeups into one serial worker delivery. FSPlayer has already
 // selected the due frame against its audio master clock.
 - (void)labScheduleNativeFrame {
     [self.renderSnapshotLock lock];
@@ -32,24 +32,21 @@
 // Inline decoded-buffer presentation. FSPlayer's audio-master scheduling
 // selects due pictures before this renderer receives them.
 - (void)labAttachNativeLayer {
-    if (!self.superview) return;
-    [self.renderSnapshotLock lock];
-    @try {
-        if (self.labNativeLayer) return;
-    self.labNativeLayer = [AVSampleBufferDisplayLayer layer];
-    self.labNativeLayer.frame = self.frame;
-    self.labNativeLayer.videoGravity = AVLayerVideoGravityResizeAspect;
-    self.labNativeLayer.backgroundColor = UIColor.blackColor.CGColor;
+    if (!self.superview || self.labNativeLayer) return;
+    AVSampleBufferDisplayLayer *layer = [AVSampleBufferDisplayLayer layer];
+    layer.frame = self.frame;
+    layer.videoGravity = AVLayerVideoGravityResizeAspect;
+    layer.backgroundColor = UIColor.blackColor.CGColor;
     self.backgroundColor = UIColor.clearColor;
     self.opaque = NO;
     self.layer.opaque = NO;
     self.clearColor = MTLClearColorMake(0, 0, 0, 0);
     self.colorPixelFormat = MTLPixelFormatBGRA8Unorm;
-    [self.superview.layer insertSublayer:self.labNativeLayer below:self.layer];
+    [self.superview.layer insertSublayer:layer below:self.layer];
+    [self.renderSnapshotLock lock];
+    self.labNativeLayer = layer;
+    [self.renderSnapshotLock unlock];
     FSLabStartupStage(@"native-layer", @"Decoded VideoToolbox buffers / serial enqueue");
-    } @finally {
-        [self.renderSnapshotLock unlock];
-    }
 }
 
 // These lifecycle operations run on the view's main thread. The snapshot
@@ -65,6 +62,7 @@
             [self.labNativeLayer flush];
         }
         self.labNativeLastBuffer = nil;
+        self.labFirstFrameSubmitted = NO;
         ++self.labNativeGeneration;
     } @finally {
         [self.renderSnapshotLock unlock];
@@ -97,7 +95,7 @@
     [self.renderSnapshotLock lock];
     @try {
         AVSampleBufferDisplayLayer *layer = self.labNativeLayer;
-        if (!layer || self.isEnterBackground || self.labNativeSeeking) return;
+        if (!layer || self.labRenderFailed || self.isEnterBackground || self.labNativeSeeking) return;
         if (layer.status == AVQueuedSampleBufferRenderingStatusFailed) {
             [self labFailNativePresentation:layer.error.localizedDescription ?: @"Native sample buffer renderer failed"];
             return;
@@ -166,7 +164,7 @@
             FSLabCount(23, 1);
         }
         id<MTLTexture> subtitleTexture = frame.subTexture;
-        if (subtitleTexture != self.labNativePendingSubtitle) {
+        if (subtitleTexture != self.labNativePendingSubtitle || self.labNativeSubtitleNeedsRetry) {
             self.labNativePendingSubtitle = subtitleTexture;
             if (!self.labNativeSubtitlePending) {
                 self.labNativeSubtitlePending = YES;
@@ -198,30 +196,36 @@
     [self.renderSnapshotLock lock];
     id<MTLTexture> subtitleTexture = self.labNativePendingSubtitle;
     self.labNativeSubtitlePending = NO;
+    self.labNativeSubtitleNeedsRetry = NO;
     [self.renderSnapshotLock unlock];
     if (!self.window || self.isEnterBackground || self.labRenderFailed) return;
-        CGSize drawableSize = self.drawableSize;
-        if (subtitleTexture != self.labNativeSubtitleTexture ||
-            (subtitleTexture && !CGSizeEqualToSize(drawableSize, self.labNativeSubtitleSize))) {
-            id<CAMetalDrawable> drawable = self.currentDrawable;
-            MTLRenderPassDescriptor *pass = self.currentRenderPassDescriptor;
-            if (!drawable || !pass) return;
-            pass.colorAttachments[0].loadAction = MTLLoadActionClear;
-            pass.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 0);
-            if (!self.commandQueue) self.commandQueue = [self.device newCommandQueue];
-            id<MTLCommandBuffer> command = [self.commandQueue commandBuffer];
-            id<MTLRenderCommandEncoder> encoder = [command renderCommandEncoderWithDescriptor:pass];
-            if (!encoder || (subtitleTexture && ![self setupSubPipelineIfNeed])) {
-                [self labFailRendering:@"Native presentation subtitle overlay unavailable"];
-                return;
-            }
-            if (subtitleTexture) [self encodeSubtitle:encoder drawableSize:self.drawableSize
-                                               texture:subtitleTexture pipeline:self.subPipeline];
-            [encoder endEncoding];
-            [command presentDrawable:drawable];
-            [command commit];
-            self.labNativeSubtitleTexture = subtitleTexture;
-            self.labNativeSubtitleSize = drawableSize;
-            FSLabCount(25, 1);
+    CGSize drawableSize = self.drawableSize;
+    if (subtitleTexture != self.labNativeSubtitleTexture ||
+        (subtitleTexture && !CGSizeEqualToSize(drawableSize, self.labNativeSubtitleSize))) {
+        id<CAMetalDrawable> drawable = self.currentDrawable;
+        MTLRenderPassDescriptor *pass = self.currentRenderPassDescriptor;
+        if (!drawable || !pass) {
+            [self.renderSnapshotLock lock];
+            self.labNativeSubtitleNeedsRetry = YES;
+            [self.renderSnapshotLock unlock];
+            return;
         }
+        pass.colorAttachments[0].loadAction = MTLLoadActionClear;
+        pass.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 0);
+        if (!self.commandQueue) self.commandQueue = [self.device newCommandQueue];
+        id<MTLCommandBuffer> command = [self.commandQueue commandBuffer];
+        id<MTLRenderCommandEncoder> encoder = [command renderCommandEncoderWithDescriptor:pass];
+        if (!encoder || (subtitleTexture && ![self setupSubPipelineIfNeed])) {
+            [self labFailRendering:@"Native presentation subtitle overlay unavailable"];
+            return;
+        }
+        if (subtitleTexture) [self encodeSubtitle:encoder drawableSize:self.drawableSize
+                                           texture:subtitleTexture pipeline:self.subPipeline];
+        [encoder endEncoding];
+        [command presentDrawable:drawable];
+        [command commit];
+        self.labNativeSubtitleTexture = subtitleTexture;
+        self.labNativeSubtitleSize = drawableSize;
+        FSLabCount(25, 1);
+    }
 }
