@@ -1,0 +1,26 @@
+# Stremio Lab 0.5.10 Build 10
+
+## Build and baseline
+
+The verified Build 9 rollback tag is `lab-v0.5.9-build9` at `4bc9029cb6c2c58ca2159e68c86a16ea585f17be`. Build 10 IPA source is `c46f2f4e59750c091ddbe199027e4060ceb03d7d`. The pinned FSPlayer revision remains `7b6c9ea31f25dd73f674d9d9703c1de1403e6938`. The IPA includes the existing LGPL notices, and the CI artifact contains the corresponding patch for the framework, with the independent engine and its support files.
+
+Build 9's reported 10.24% lightweight CPU and 9.42% detailed CPU, 3.74–4.92-second startup, and 26.85–28.06 MB ending memory are user-reported observations. No raw device JSONL was available in this workspace to reconcile those figures. The interrupted call session is excluded from baseline comparisons. The 30-second thread and cumulative operation measurements use different intervals. No physical Build 10 measurements are available.
+
+## Independent engine changes
+
+- **Packet-backed H.264.** A reference-counted packet slice that lies within its AVBufferRef can back a CMBlockBuffer. Core Media releases the reference through a custom callback after it releases the sample. Out-of-range or non-reference-counted input keeps the bounded copy path. Submitted bytes, copied bytes, and packet-backed sample counts are separate. These counters measure app-side ownership and copying. They cannot observe copies inside Apple media services.
+- **Native input candidate.** An explicit experimental switch sends HTTPS MKV input through an NSURLSession-backed AVIO reader. It validates a 206 Content-Range, enforces a 256 KiB window, uses ordinary platform TLS and authentication handling, strips explicit authorization and cookies on cross-origin redirects, and rejects HTTPS downgrades. Range retries are bounded. The adapter cancels its request and unblocks the reader when playback closes. Range-incompatible servers fail explicitly. FFmpeg HTTPS remains the independent engine's default. Local downloads keep the file path. Native range transport and real-world authorization behavior need device testing.
+- **Audio.** The native engine reuses conversion storage and skips conversion for matching packed stereo PCM. The common AAC/AC3 layouts may still require conversion. The track selector enumerates compatible audio streams, prepares the alternate decoder, seeks back to the current playhead within the open demuxer, flushes both renderers, and primes again. Native AC3/AAC decoder replacement and larger PCM batching were not shipped.
+- **Subtitles.** Embedded SubRip and plain text tracks use synchronizer boundary callbacks, a bounded cue list, and the existing caption styling. Selection, delay, and seek are routed through the independent engine. ASS/SSA formatting, image subtitles, and audio-based subtitle synchronization remain compatibility features.
+- **Recovery.** Audio session interruption handling stops the synchronizer and resumes when the system permits and playback was not intentionally paused. A sample renderer rejection can trigger a rate-limited keyframe seek and coordinated flush. Range failures can retry the same request with the native input enabled. Broader audio-route recovery, underrun detection and FFmpeg-input recovery are not yet at parity.
+- **Diagnostics.** Coarse startup stages cover container open, stream discovery, codec configuration, first submitted samples, synchronizer start, and artwork dismissal. The native input reports first received bytes where available. Flow-control waits are separated from buffering. Apple decoder selection and physical scanout remain unobservable. No new FFmpeg parser shortcut was applied, and FSPlayer compatibility, Metal and AVPlayer MP4 were left alone.
+
+CI exercises the Core Media retain/release pattern with 2,048 packet-backed sample buffers and verifies address identity and a single final release per sample. Sanitizer input tests cover valid and invalid packet slices and Content-Range parsing. This demonstrates ownership behavior on the Intel host, while iOS renderer flushing, A/V continuity, and sustained retention still need A7 validation.
+
+## 75–90-second iPad mini 2 check
+
+Install over Build 9 using the existing Lab installation method. Set brightness to 37%, Battery Saver off, enable Experimental compressed-sample MKV, and leave Experimental NSURLSession ranges off for the first measurement. Choose the same 1080p H.264 AC3 MKV, starting position, and network. Run one uninterrupted 75–90-second Lightweight session and export JSONL. Compare total process CPU, startup, memory, cadence, sync, packet-backed counts and actual copied bytes. Use the 30-second detailed mode only if attribution is needed.
+
+Check seeks in both directions, pause/resume, AAC/AC3 switching, a plain embedded subtitle track, external subtitles and an audio interruption separately. Compare the optional NSURLSession path by reopening the same source with the native range switch on. A range-incompatible source can be retried manually with that switch off. Use the existing compatibility engine for formats outside the independent engine's supported subset.
+
+The 5–6% CPU, 2-second startup and 8%/hour battery targets remain unverified. Do not compute hourly drain from the short run. Use a later controlled 30–60-minute battery benchmark.
