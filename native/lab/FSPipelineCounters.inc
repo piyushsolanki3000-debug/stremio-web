@@ -46,7 +46,16 @@ int FSLabUsePacketCache(void) {
 
 #include <mach/mach.h>
 #include <pthread.h>
+#import <os/log.h>
+#import <os/signpost.h>
 static _Atomic int labProfileOperations;
+static NSMutableDictionary<NSNumber *, NSDictionary *> *labProfileContexts;
+static os_log_t FSLabOperationLog(void) {
+    static os_log_t log;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ log = os_log_create("com.stremiolite.lab", "PlaybackOperations"); });
+    return log;
+}
 static _Atomic uint64_t labProfileSeen[4], labProfileSamples[4], labProfileCPU[4];
 
 __attribute__((visibility("default"))) void FSLabSetOperationProfiling(int enabled) {
@@ -56,6 +65,7 @@ __attribute__((visibility("default"))) void FSLabSetOperationProfiling(int enabl
         atomic_store_explicit(&labProfileSamples[i], 0, memory_order_relaxed);
         atomic_store_explicit(&labProfileCPU[i], 0, memory_order_relaxed);
     }
+    @synchronized (FSMetalView.class) { labProfileContexts = [NSMutableDictionary dictionary]; }
     atomic_store_explicit(&labProfileOperations, enabled, memory_order_relaxed);
 }
 
@@ -81,18 +91,38 @@ void FSLabProfileEnd(unsigned kind, uint64_t start) {
     if (!start) return;
     uint64_t end = FSLabCurrentCPU();
     if (!end || end < start) return;
-    atomic_fetch_add_explicit(&labProfileSamples[kind], 1, memory_order_relaxed);
+    uint64_t previous = atomic_fetch_add_explicit(&labProfileSamples[kind], 1, memory_order_relaxed);
+    if (!previous) {
+        @autoreleasepool {
+            char name[64] = "";
+            pthread_getname_np(pthread_self(), name, sizeof(name));
+            uint64_t threadID = 0;
+            pthread_threadid_np(NULL, &threadID);
+            const char *label = dispatch_queue_get_label(DISPATCH_CURRENT_QUEUE_LABEL);
+            NSDictionary *context = @{@"threadID":@(threadID),
+                @"threadName": [NSString stringWithUTF8String:name] ?: @"",
+                @"queueLabel": label ? ([NSString stringWithUTF8String:label] ?: @"") : @""};
+            @synchronized (FSMetalView.class) { labProfileContexts[@(kind)] = context; }
+        }
+    }
+    if (@available(iOS 12.0, *)) {
+        os_signpost_event_emit(FSLabOperationLog(), OS_SIGNPOST_ID_EXCLUSIVE,
+            "Playback operation sample", "operation=%{public}u CPU_microseconds=%{public}llu",
+            kind, (unsigned long long)(end-start));
+    }
     atomic_fetch_add_explicit(&labProfileCPU[kind], end - start, memory_order_relaxed);
 }
 
 __attribute__((visibility("default"))) NSDictionary *FSLabOperationProfile(void) {
     NSArray *labels = @[@"av_read_frame", @"packet_queue_put", @"swr_convert", @"Metal inline draw"];
     NSMutableDictionary *report = [NSMutableDictionary dictionary];
+    NSDictionary *contexts;
+    @synchronized (FSMetalView.class) { contexts = [labProfileContexts copy]; }
     for (unsigned i = 0; i < labels.count; i++) {
         uint64_t samples = atomic_load_explicit(&labProfileSamples[i], memory_order_relaxed);
         if (samples) report[labels[i]] = @{
             @"calls": @(atomic_load_explicit(&labProfileSeen[i], memory_order_relaxed)),
-            @"samples": @(samples),
+            @"samples": @(samples), @"firstObservedContext": contexts[@(i)] ?: @{},
             @"sampledCPUSeconds": @(atomic_load_explicit(&labProfileCPU[i], memory_order_relaxed)/1e6)};
     }
     return report;
