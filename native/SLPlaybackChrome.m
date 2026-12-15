@@ -96,6 +96,7 @@ static UIImage *SLSeekThumb(void) {
 @property(nonatomic,copy) NSArray *cues;
 @property(nonatomic,copy) NSArray *cueEnds;
 @property(nonatomic,copy) NSDictionary *captionModel;
+@property(nonatomic,copy) NSString *embeddedCaption;
 @property(nonatomic,strong) NSTimer *hideTimer;
 @property(nonatomic,strong) MPVolumeView *volumeView;
 @property(nonatomic,weak) UISlider *volumeSlider;
@@ -626,7 +627,20 @@ static UIImage *SLSeekThumb(void) {
     [self setNeedsLayout];
 }
 
+- (void)setEmbeddedCaption:(NSString *)text {
+    _embeddedCaption = [text copy];
+    [self updateCaption];
+}
+
 - (void)updateCaption {
+    if (self.embeddedCaption.length && !self.cues.count) {
+        if (![self.caption.text isEqual:self.embeddedCaption]) {
+            self.caption.text = self.embeddedCaption;
+            self.caption.hidden = NO;
+            [self setNeedsLayout];
+        }
+        return;
+    }
     if (!self.cues.count && !self.caption.text.length) return;
     double rate = [self.captionModel[@"rate"] doubleValue];
     double time = self.time - [self.captionModel[@"delay"] doubleValue] -

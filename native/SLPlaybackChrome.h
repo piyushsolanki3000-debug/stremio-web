@@ -11,6 +11,7 @@
 - (void)showPlaybackFailure:(NSString *)message;
 - (BOOL)needsFineClockAtTime:(double)time duration:(double)duration;
 - (double)creditsBoundaryForDuration:(double)duration;
+- (void)setEmbeddedCaption:(NSString *)text;
 - (void)setCaptionModel:(NSDictionary *)model;
 - (void)showMenu:(NSDictionary *)menu;
 - (void)clearMenu;

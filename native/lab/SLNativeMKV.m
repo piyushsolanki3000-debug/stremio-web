@@ -1,6 +1,8 @@
 #import "SLNativeMKV.h"
 #import <stdatomic.h>
 #include <math.h>
+#include <stdio.h>
+#import <UIKit/UIKit.h>
 #include <time.h>
 
 static double SLThreadSeconds(void) {
@@ -79,7 +81,12 @@ static CMBlockBufferRef SLPacketBlock(const AVPacket *packet, BOOL *borrowed) CF
     int64_t origin;
     atomic_llong finalTimestamp;
     double target, lastEnd;
-    BOOL paused, eof, haveVideo, haveAudio, measure;
+    BOOL paused, eof, haveVideo, haveAudio, measure, interrupted;
+    int subtitleIndex;
+    double subtitleDelay, rendererRecoveryAt;
+    id captionObserver;
+    NSMutableArray<NSArray *> *cues;
+    NSString *captionText;
     uint64_t generation;
     id<AVQueuedSampleBufferRendering> blocked;
 }
@@ -90,6 +97,10 @@ static CMBlockBufferRef SLPacketBlock(const AVPacket *packet, BOOL *borrowed) CF
 @property(atomic,strong) SLNativeRange *range;
 @property(atomic,copy) NSString *networkPath;
 @property(atomic,copy) NSDictionary *startupStages;
+@property(atomic,readwrite,copy) NSArray<NSDictionary *> *audioTracks, *subtitleTracks;
+@property(nonatomic,strong) NSMutableArray *notifications;
+@property(atomic) NSUInteger interruptions, recoveries, trackChanges, subtitlePackets;
+@property(atomic,copy) NSString *lastInterruption;
 @property(nonatomic) double openingAt;
 @property(atomic,readwrite) double duration;
 @property(atomic,readwrite) BOOL primed;
@@ -119,6 +130,10 @@ static int SLInterrupt(void *opaque) {
     _layer.videoGravity = AVLayerVideoGravityResizeAspect;
     [_clock addRenderer:_audio];
     [_clock addRenderer:_layer];
+    subtitleIndex = -1;
+    cues = [NSMutableArray array];
+    _notifications = [NSMutableArray array];
+    [self observeLifecycle];
     return self;
 }
 
@@ -143,7 +158,10 @@ static int SLInterrupt(void *opaque) {
         @"compressedBytesCopied":@(self.videoCopiedBytes), @"packetBackedVideoSamples":@(self.borrowedPackets),
         @"audioPCMBytesCopied":@(self.audioCopiedBytes), @"audioConversions":@(self.audioConversions),
         @"startupStagesMs":self.startupStages ?: @{}, @"networkPath":self.networkPath ?: @"Unavailable",
-        @"videoFormatDescriptions":@(self.videoSamples ? 1 : 0)} mutableCopy];
+        @"videoFormatDescriptions":@(self.videoSamples ? 1 : 0),
+        @"audioTrackChanges":@(self.trackChanges), @"embeddedTextPackets":@(self.subtitlePackets),
+        @"interruptionCount":@(self.interruptions), @"rendererRecoveryAttempts":@(self.recoveries)} mutableCopy];
+    if (self.lastInterruption) metrics[@"lastInterruption"] = self.lastInterruption;
     SLNativeRange *range = self.range;
     if (range) @synchronized (range) {
         metrics[@"nativeRangeRequests"] = @(range.requests);
@@ -166,6 +184,72 @@ static int SLInterrupt(void *opaque) {
     [blocked stopRequestingMediaData];
     blocked = nil;
     self.clock.rate = 0;
+}
+
+- (void)publishTracks {
+    NSMutableArray *audio = [NSMutableArray array], *subtitles = [NSMutableArray array];
+    for (unsigned i = 0; i < input->nb_streams; i++) {
+        AVStream *stream = input->streams[i];
+        AVCodecParameters *codec = stream->codecpar;
+        BOOL audioTrack = codec->codec_type == AVMEDIA_TYPE_AUDIO &&
+            (codec->codec_id == AV_CODEC_ID_AC3 || codec->codec_id == AV_CODEC_ID_AAC) &&
+            codec->sample_rate >= 8000 && codec->sample_rate <= 96000;
+        BOOL textTrack = codec->codec_type == AVMEDIA_TYPE_SUBTITLE &&
+            (codec->codec_id == AV_CODEC_ID_SUBRIP || codec->codec_id == AV_CODEC_ID_TEXT);
+        if (!audioTrack && !textTrack) continue;
+        AVDictionaryEntry *label = av_dict_get(stream->metadata, "title", NULL, 0);
+        if (!label) label = av_dict_get(stream->metadata, "language", NULL, 0);
+        NSString *name = label ? [NSString stringWithUTF8String:label->value] : nil;
+        NSMutableArray *tracks = audioTrack ? audio : subtitles;
+        [tracks addObject:@{@"id":@(i), @"selected":@((int)i == (audioTrack ? audioIndex : subtitleIndex)),
+            @"name":name.length ? name : [NSString stringWithFormat:@"%@ %lu", audioTrack ? @"Audio" : @"Subtitle",
+                (unsigned long)tracks.count + 1]}];
+    }
+    self.audioTracks = audio;
+    self.subtitleTracks = subtitles;
+}
+
+- (BOOL)configureAudio:(int)index {
+    AVStream *stream = input->streams[index];
+    AVCodecParameters *audio = stream->codecpar;
+    const AVCodec *decoder = avcodec_find_decoder(audio->codec_id);
+    if (!decoder) return NO;
+    AVCodecContext *next = avcodec_alloc_context3(decoder);
+    SwrContext *resampler = NULL;
+    CMAudioFormatDescriptionRef format = NULL;
+    BOOL success = NO;
+    if (!next || avcodec_parameters_to_context(next, audio) < 0) goto done;
+    next->pkt_timebase = stream->time_base;
+    if (avcodec_open2(next, decoder, NULL) < 0) goto done;
+    if (!audioScratch) audioScratch = av_malloc(32768 * 4);
+    if (!audioScratch) goto done;
+    AudioStreamBasicDescription asbd = {
+        .mSampleRate = audio->sample_rate, .mFormatID = kAudioFormatLinearPCM,
+        .mFormatFlags = kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked,
+        .mBytesPerPacket = 4, .mFramesPerPacket = 1, .mBytesPerFrame = 4,
+        .mChannelsPerFrame = 2, .mBitsPerChannel = 16
+    };
+    if (CMAudioFormatDescriptionCreate(kCFAllocatorDefault, &asbd, 0, NULL, 0, NULL, NULL, &format) != noErr) goto done;
+    AVChannelLayout stereo = AV_CHANNEL_LAYOUT_STEREO;
+    if (swr_alloc_set_opts2(&resampler, &stereo, AV_SAMPLE_FMT_S16, audio->sample_rate,
+                           &next->ch_layout, next->sample_fmt, next->sample_rate, 0, NULL) < 0 ||
+        swr_init(resampler) < 0) goto done;
+    avcodec_free_context(&audioCodec);
+    swr_free(&converter);
+    if (audioFormat) CFRelease(audioFormat);
+    audioCodec = next;
+    converter = resampler;
+    audioFormat = format;
+    outputRate = audio->sample_rate;
+    audioIndex = index;
+    success = YES;
+done:
+    if (!success) {
+        avcodec_free_context(&next);
+        swr_free(&resampler);
+        if (format) CFRelease(format);
+    }
+    return success;
 }
 
 - (BOOL)configure {
@@ -199,26 +283,8 @@ static int SLInterrupt(void *opaque) {
     if (CMVideoFormatDescriptionCreate(kCFAllocatorDefault, kCMVideoCodecType_H264, video->width, video->height,
                                        (__bridge CFDictionaryRef)extensions, &videoFormat) != noErr) return NO;
 
-    const AVCodec *decoder = avcodec_find_decoder(audio->codec_id);
-    if (!decoder) return NO;
-    audioCodec = avcodec_alloc_context3(decoder);
-    if (!audioCodec || avcodec_parameters_to_context(audioCodec, audio) < 0) return NO;
-    audioCodec->pkt_timebase = input->streams[audioIndex]->time_base;
-    if (avcodec_open2(audioCodec, decoder, NULL) < 0) return NO;
-    outputRate = audio->sample_rate;
-    if (!audioScratch) audioScratch = av_malloc(32768 * 4);
-    if (!audioScratch) return NO;
-    AudioStreamBasicDescription asbd = {
-        .mSampleRate = outputRate, .mFormatID = kAudioFormatLinearPCM,
-        .mFormatFlags = kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked,
-        .mBytesPerPacket = 4, .mFramesPerPacket = 1, .mBytesPerFrame = 4,
-        .mChannelsPerFrame = 2, .mBitsPerChannel = 16
-    };
-    if (CMAudioFormatDescriptionCreate(kCFAllocatorDefault, &asbd, 0, NULL, 0, NULL, NULL, &audioFormat) != noErr) return NO;
-    AVChannelLayout stereo = AV_CHANNEL_LAYOUT_STEREO;
-    if (swr_alloc_set_opts2(&converter, &stereo, AV_SAMPLE_FMT_S16, outputRate,
-                           &audioCodec->ch_layout, audioCodec->sample_fmt, audioCodec->sample_rate, 0, NULL) < 0 ||
-        swr_init(converter) < 0) return NO;
+    if (![self configureAudio:audioIndex]) return NO;
+    [self publishTracks];
     packet = av_packet_alloc();
     pcm = av_frame_alloc();
     origin = input->start_time == AV_NOPTS_VALUE ? 0 : input->start_time;
@@ -359,6 +425,157 @@ static int SLInterrupt(void *opaque) {
     }
 }
 
+- (void)emitCaption:(NSString *)text {
+    if ([captionText isEqual:text]) return;
+    captionText = text;
+    __weak SLNativeMKV *weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        SLNativeMKV *player = weakSelf;
+        if (player.captionChanged) player.captionChanged(text);
+    });
+}
+
+- (void)updateEmbeddedCaption {
+    if (captionObserver) {
+        [self.clock removeTimeObserver:captionObserver];
+        captionObserver = nil;
+    }
+    double now = self.primed ? self.time : target;
+    if (!isfinite(now)) now = target;
+    NSMutableArray *lines = [NSMutableArray array];
+    double boundary = INFINITY;
+    for (NSArray *cue in [cues copy]) {
+        double begin = [cue[0] doubleValue] + subtitleDelay, end = [cue[1] doubleValue] + subtitleDelay;
+        if (end <= now - 30) [cues removeObject:cue];
+        if (end <= now) continue;
+        if (begin <= now) {
+            [lines addObject:cue[2]];
+            boundary = MIN(boundary, end);
+        } else boundary = MIN(boundary, begin);
+    }
+    [self emitCaption:[lines componentsJoinedByString:@"\n"]];
+    if (!isfinite(boundary)) return;
+    uint64_t token = generation;
+    __weak SLNativeMKV *weakSelf = self;
+    captionObserver = [self.clock addBoundaryTimeObserverForTimes:@[[NSValue valueWithCMTime:CMTimeMakeWithSeconds(boundary, AV_TIME_BASE)]]
+        queue:self.worker usingBlock:^{
+        SLNativeMKV *player = weakSelf;
+        if (player && player->generation == token && !atomic_load(&player->cancelled)) [player updateEmbeddedCaption];
+    }];
+}
+
+- (void)saveSubtitlePacket {
+    if (packet->size <= 0 || packet->size > 16384 || packet->duration <= 0) return;
+    AVRational base = input->streams[subtitleIndex]->time_base;
+    double start = CMTimeGetSeconds(SLTimestamp(packet->pts, base, origin));
+    double duration = CMTimeGetSeconds(SLTimestamp(packet->duration, base, 0));
+    if (!isfinite(start) || !isfinite(duration) || duration <= 0 || duration > 120) return;
+    NSString *text = [[NSString alloc] initWithBytes:packet->data length:packet->size encoding:NSUTF8StringEncoding];
+    if (!text.length || cues.count >= 128) return;
+    [cues addObject:@[@(start), @(start + duration), text]];
+    self.subtitlePackets++;
+    [self updateEmbeddedCaption];
+}
+
+- (BOOL)containsTrack:(NSArray<NSDictionary *> *)tracks index:(NSInteger)index {
+    for (NSDictionary *track in tracks)
+        if ([track[@"id"] integerValue] == index) return YES;
+    return NO;
+}
+
+- (void)selectAudio:(NSInteger)index {
+    dispatch_async(self.worker, ^{
+        if (!self.primed || index == self->audioIndex || ![self containsTrack:self.audioTracks index:index]) return;
+        double position = self.time;
+        if (![self resetTo:position]) return;
+        if (![self configureAudio:(int)index]) {
+            [self pump];
+            return;
+        }
+        self.trackChanges++;
+        [self publishTracks];
+        [self pump];
+    });
+}
+
+- (void)selectSubtitle:(NSInteger)index {
+    dispatch_async(self.worker, ^{
+        if (!self.primed || index == self->subtitleIndex ||
+            (index != -1 && ![self containsTrack:self.subtitleTracks index:index])) return;
+        if (index == -1) {
+            self->subtitleIndex = -1;
+            [self->cues removeAllObjects];
+            [self updateEmbeddedCaption];
+        } else {
+            if (![self resetTo:self.time]) return;
+            self->subtitleIndex = (int)index;
+            [self pump];
+        }
+        [self publishTracks];
+    });
+}
+
+- (void)setSubtitleDelay:(double)delay {
+    if (!isfinite(delay)) return;
+    dispatch_async(self.worker, ^{
+        self->subtitleDelay = MAX(-15, MIN(15, delay));
+        if (self->subtitleIndex >= 0) [self updateEmbeddedCaption];
+    });
+}
+
+- (void)observeLifecycle {
+    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    __weak SLNativeMKV *weakSelf = self;
+    id observer = [center addObserverForName:AVAudioSessionInterruptionNotification object:AVAudioSession.sharedInstance
+        queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            SLNativeMKV *player = weakSelf;
+            if (!player) return;
+            BOOL began = [note.userInfo[AVAudioSessionInterruptionTypeKey] integerValue] == AVAudioSessionInterruptionTypeBegan;
+            BOOL allowed = ([note.userInfo[AVAudioSessionInterruptionOptionKey] integerValue] & AVAudioSessionInterruptionOptionShouldResume) != 0;
+            if (!began && allowed) [AVAudioSession.sharedInstance setActive:YES error:NULL];
+            dispatch_async(player.worker, ^{
+                if (atomic_load(&player->cancelled)) return;
+                if (began) {
+                    player->interrupted = YES;
+                    player.interruptions++;
+                    player.lastInterruption = @"Audio session interruption";
+                    player.clock.rate = 0;
+                } else if (allowed && player->interrupted) {
+                    player->interrupted = NO;
+                    [player recoverRendererIfNeeded];
+                    if (!player.failure && player.primed && !player->paused) player.clock.rate = 1;
+                    if (!player->blocked) [player pump];
+                }
+            });
+        }];
+    [self.notifications addObject:observer];
+    observer = [center addObserverForName:AVSampleBufferDisplayLayerFailedToDecodeNotification object:self.layer
+        queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            SLNativeMKV *player = weakSelf;
+            if (!player) return;
+            dispatch_async(player.worker, ^{
+                if (atomic_load(&player->cancelled) || player->interrupted) return;
+                if ([player recoverRendererIfNeeded]) [player pump];
+            });
+        }];
+    [self.notifications addObject:observer];
+}
+
+- (BOOL)recoverRendererIfNeeded {
+    if (self.layer.status != AVQueuedSampleBufferRenderingStatusFailed &&
+        self.audio.status != AVQueuedSampleBufferRenderingStatusFailed) return NO;
+    double now = NSProcessInfo.processInfo.systemUptime;
+    double position = self.time;
+    if (self.primed && now - rendererRecoveryAt > 20 && isfinite(position) && position >= 0) {
+        rendererRecoveryAt = now;
+        self.recoveries++;
+        self.lastInterruption = @"Sample renderer rejected queued data";
+        if ([self resetTo:position]) return YES;
+    }
+    [self fail:@"Apple sample renderer rejected this stream"];
+    return NO;
+}
+
 - (void)watch:(id<AVQueuedSampleBufferRendering>)renderer {
     blocked = renderer;
     uint64_t token = generation;
@@ -374,11 +591,11 @@ static int SLInterrupt(void *opaque) {
 }
 
 - (void)pump {
-    if (!input || !packet || eof || self.failure || atomic_load(&cancelled)) return;
+    if (!input || !packet || eof || interrupted || self.failure || atomic_load(&cancelled)) return;
     for (unsigned i = 0; i < 64 && !atomic_load(&cancelled); i++) {
         if (self.layer.status == AVQueuedSampleBufferRenderingStatusFailed ||
             self.audio.status == AVQueuedSampleBufferRenderingStatusFailed) {
-            [self fail:@"Apple sample renderer rejected this stream"];
+            if ([self recoverRendererIfNeeded]) [self pump];
             return;
         }
         if (!packet->buf) {
@@ -395,6 +612,11 @@ static int SLInterrupt(void *opaque) {
             }
             if (status < 0) { [self fail:@"MKV input stopped before end of stream"]; return; }
             self.packets++;
+        }
+        if (packet->stream_index == subtitleIndex) {
+            [self saveSubtitlePacket];
+            av_packet_unref(packet);
+            continue;
         }
         BOOL video = packet->stream_index == videoIndex;
         if (!video && packet->stream_index != audioIndex) { av_packet_unref(packet); continue; }
@@ -437,6 +659,8 @@ static int SLInterrupt(void *opaque) {
     blocked = nil;
     self.primed = NO;
     haveAudio = haveVideo = eof = NO;
+    [cues removeAllObjects];
+    [self updateEmbeddedCaption];
     atomic_store(&finalTimestamp, 0);
     lastEnd = target = time;
     [self.clock setRate:0 time:CMTimeMakeWithSeconds(time, AV_TIME_BASE)];
@@ -459,7 +683,12 @@ static int SLInterrupt(void *opaque) {
 - (void)setPaused:(BOOL)shouldPause {
     dispatch_async(self.worker, ^{
         self->paused = shouldPause;
-        self.clock.rate = !shouldPause && self.primed && !self.failure ? 1 : 0;
+        if (!shouldPause && self->interrupted) {
+            self->interrupted = NO;
+            [self recoverRendererIfNeeded];
+            if (!self->blocked) [self pump];
+        }
+        self.clock.rate = !shouldPause && !self->interrupted && self.primed && !self.failure ? 1 : 0;
     });
 }
 
@@ -471,9 +700,14 @@ static int SLInterrupt(void *opaque) {
 - (void)close {
     atomic_store(&cancelled, true);
     [self.range close];
+    for (id observer in self.notifications) [NSNotificationCenter.defaultCenter removeObserver:observer];
+    [self.notifications removeAllObjects];
+    self.captionChanged = nil;
     self.clock.rate = 0;
     dispatch_async(self.worker, ^{
         ++self->generation;
+        if (self->captionObserver) [self.clock removeTimeObserver:self->captionObserver];
+        self->captionObserver = nil;
         [self->blocked stopRequestingMediaData];
         self->blocked = nil;
         [self.audio flush];

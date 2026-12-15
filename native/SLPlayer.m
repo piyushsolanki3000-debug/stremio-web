@@ -36,6 +36,7 @@ extern void FSLabStartupStage(NSString *stage, NSString *detail);
 @property(nonatomic,strong) FSPlayer *fs;
 @property(nonatomic,strong) SLNativeMKV *nativeMKV;
 @property BOOL nativeSeekDispatched;
+@property double nativeArtworkDismissedMs;
 @property(nonatomic,strong) id fsFinished;
 @property(nonatomic,strong) id fsBufferObserver, fsPreparedObserver;
 @property BOOL fsBuild4Comparison, fsNativePresentation, fsProfileLight;
@@ -166,6 +167,7 @@ extern void FSLabStartupStage(NSString *stage, NSString *detail);
         NSDictionary *model = payload[@"captions"];
         [self.chrome setCaptionModel:model];
         self.fs.currentSubtitleExtraDelay = [model[@"delay"] floatValue];
+        [self.nativeMKV setSubtitleDelay:[model[@"delay"] doubleValue]];
     }
     if ([payload[@"menu"] isKindOfClass:NSDictionary.class]) [self.chrome showMenu:payload[@"menu"]];
     if ([payload[@"dismissMenu"] boolValue]) [self.chrome clearMenu];
@@ -281,6 +283,8 @@ extern void FSLabStartupStage(NSString *stage, NSString *detail);
 - (void)startNativeMKV {
     self.started = [NSDate date];
     self.nativeMKV = SLCreateNativeMKV();
+    __weak SLPlayer *weakSelf = self;
+    self.nativeMKV.captionChanged = ^(NSString *text) { [weakSelf.chrome setEmbeddedCaption:text]; };
     self.nativeMKV.layer.frame = self.surface.bounds;
     [self.surface.layer addSublayer:self.nativeMKV.layer];
     self.fsProfileEnabled = [NSUserDefaults.standardUserDefaults boolForKey:@"labProfileThreads"];
@@ -537,10 +541,12 @@ extern void FSLabStartupStage(NSString *stage, NSString *detail);
 }
 
 - (NSArray<NSDictionary *> *)embeddedSubtitleTracks {
+    if (self.nativeMKV) return self.nativeMKV.subtitleTracks ?: @[];
     return [self fsTracks:FS_VAL_TYPE__SUBTITLE selected:self.fs.monitor.subtitleMeta];
 }
 
 - (void)selectEmbeddedSubtitle:(NSInteger)identifier {
+    if (self.nativeMKV) { [self.nativeMKV selectSubtitle:identifier]; return; }
     if (!self.ready || !self.fs) return;
     if (identifier == -1) {
         [self.fs closeCurrentStream:FS_VAL_TYPE__SUBTITLE];
@@ -559,6 +565,7 @@ extern void FSLabStartupStage(NSString *stage, NSString *detail);
 
 - (void)loadAudioTracks:(void (^)(NSArray<NSDictionary *> *))completion {
     if (!self.ready || self.closed) { completion(@[]); return; }
+    if (self.nativeMKV) { completion(self.nativeMKV.audioTracks ?: @[]); return; }
     if (self.fs) { completion([self fsAudioTracks]); return; }
     AVPlayerItem *item = self.apple.currentItem;
     if (!item) { completion(@[]); return; }
@@ -581,6 +588,7 @@ extern void FSLabStartupStage(NSString *stage, NSString *detail);
 
 - (void)selectAudioTrack:(NSInteger)identifier {
     if (!self.ready || self.closed || identifier < 0) return;
+    if (self.nativeMKV) { [self.nativeMKV selectAudio:identifier]; return; }
     if (self.fs) {
         for (NSDictionary *track in [self fsAudioTracks]) {
             if ([track[@"id"] integerValue] == identifier) {
@@ -889,10 +897,6 @@ static NSString *SLThreadSubsystem(NSString *name) {
     BOOL failed = self.fs ? self.fs.playbackSchedule == FSPlayerPlaybackScheduleError :
         self.apple.currentItem.status == AVPlayerItemStatusFailed;
     if (self.nativeMKV.failure) self.playbackFailure = self.nativeMKV.failure;
-    if (self.nativeMKV.layer.status == AVQueuedSampleBufferRenderingStatusFailed) {
-        self.playbackFailure = @"Experimental Apple display layer rejected the stream";
-        failed = YES;
-    }
     if (failed || expired || self.nativeMKV.failure) {
         if (!self.playbackFailure) self.playbackFailure = self.fs ?
             (expired ? @"FSPlayer timed out waiting for H.264 VideoToolbox output" : @"FSPlayer playback failed") :
@@ -968,6 +972,7 @@ static NSString *SLThreadSubsystem(NSString *name) {
             ([self.format isEqual:@"mp4"]?@"AVPlayer · Direct MP4":[@"AVPlayer · " stringByAppendingString:format.length?format:@"Direct playback"]);
         if (self.nativeMKV) active = @"Experimental MKV · Apple compressed samples";
         [self.chrome setEngineIndicator:active];
+        if (self.nativeMKV) self.nativeArtworkDismissedMs = self.startupSeconds * 1000;
         [self.chrome setLoading:NO];
         [self.chrome setPlaying:!self.paused];
         [self.chrome updateTime:time duration:duration confirmed:YES];
@@ -1048,6 +1053,7 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian) {
         @"decoderEvidence":self.fs?(self.fs.monitor.vdecoder ?: @"No decoded frame observed"):@"AVPlayer active decoder not exposed"} mutableCopy];
     if (self.nativeMKV) {
         [d addEntriesFromDictionary:self.nativeMKV.metrics];
+        if (self.nativeArtworkDismissedMs > 0) d[@"loadingArtworkDismissedMs"] = @(self.nativeArtworkDismissedMs);
         d[@"engine"] = @"Native compressed MKV (experimental)";
         d[@"path"] = @"Independent Matroska demux and Apple sample synchronizer";
         d[@"renderer"] = @"Apple compressed samples";

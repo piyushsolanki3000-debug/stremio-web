@@ -56,7 +56,7 @@ replace('<div class="settingsCard"><h3>Trakt sync</h3>',
         '<details><summary>Developer playback experiments</summary>'
         '<label><input id="labLegacyScheduler" type="checkbox"> Use Build 3 scheduling and bridge cadence for the next MKV</label>'
         '<label><input id="labBuild4Comparison" type="checkbox"> Build 4 packet allocation and resume ordering (next MKV)</label>'
-        '<label><input type="checkbox" id="labCompressedMKV"> Experimental compressed-sample MKV (H.264 + AAC/AC3, first audio track only)</label>'
+        '<label><input type="checkbox" id="labCompressedMKV"> Experimental compressed-sample MKV (H.264 + AAC/AC3, text subtitles)</label>'
         '<label><input type="checkbox" id="labNativeMKVNetwork"> Experimental NSURLSession ranges (compressed MKV only)</label>'
         '<label>Compatibility MKV renderer <select id="labRenderer"><option value="metal">Metal compatibility</option>'
         '<option value="apple">Apple decoded samples (experimental)</option></select></label>'
