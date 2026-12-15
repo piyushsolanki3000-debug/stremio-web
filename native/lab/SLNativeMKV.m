@@ -12,6 +12,8 @@ static double SLThreadSeconds(void) {
 #include <libavcodec/avcodec.h>
 #include <libswresample/swresample.h>
 #include <libavutil/time.h>
+#include "SLPacketStorage.h"
+#include "SLNativeRange.inc"
 
 static const size_t SLMaxPacket = 8 * 1024 * 1024;
 
@@ -35,10 +37,38 @@ static CMBlockBufferRef SLBlock(const void *data, size_t size) CF_RETURNS_RETAIN
     return block;
 }
 
+static void SLFreePacketBlock(void *context, void *memory, size_t size) {
+    (void)memory;
+    (void)size;
+    AVBufferRef *buffer = context;
+    av_buffer_unref(&buffer);
+}
+
+static CMBlockBufferRef SLPacketBlock(const AVPacket *packet, BOOL *borrowed) CF_RETURNS_RETAINED {
+    *borrowed = NO;
+    if (packet->size <= 0 || (size_t)packet->size > SLMaxPacket) return NULL;
+    if (packet->buf && SLPacketFitsStorage(packet->data, packet->size, packet->buf->data, packet->buf->size)) {
+        AVBufferRef *owner = av_buffer_ref(packet->buf);
+        if (!owner) return NULL;
+        CMBlockBufferCustomBlockSource source = {kCMBlockBufferCustomBlockSourceVersion, NULL, SLFreePacketBlock, owner};
+        CMBlockBufferRef block = NULL;
+        OSStatus status = CMBlockBufferCreateWithMemoryBlock(kCFAllocatorDefault, packet->data,
+            packet->size, NULL, &source, 0, packet->size, 0, &block);
+        if (status == noErr) {
+            *borrowed = YES;
+            return block;
+        }
+        av_buffer_unref(&owner);
+    }
+    return SLBlock(packet->data, packet->size);
+}
+
 @interface SLNativeMKV () {
     atomic_bool cancelled;
     atomic_llong deadline;
     AVFormatContext *input;
+    AVIOContext *nativeIO;
+    uint8_t *audioScratch;
     AVCodecContext *audioCodec;
     SwrContext *converter;
     AVPacket *packet;
@@ -57,11 +87,15 @@ static CMBlockBufferRef SLBlock(const void *data, size_t size) CF_RETURNS_RETAIN
 @property(nonatomic,strong) AVSampleBufferAudioRenderer *audio;
 @property(nonatomic,strong) AVSampleBufferRenderSynchronizer *clock;
 @property(nonatomic,strong) dispatch_queue_t worker;
+@property(atomic,strong) SLNativeRange *range;
+@property(atomic,copy) NSString *networkPath;
+@property(atomic,copy) NSDictionary *startupStages;
+@property(nonatomic) double openingAt;
 @property(atomic,readwrite) double duration;
 @property(atomic,readwrite) BOOL primed;
 - (int)interrupted;
 @property(atomic,readwrite,copy) NSString *failure;
-@property(atomic) NSUInteger videoSamples, audioSamples, packets, stalls, videoBytes;
+@property(atomic) NSUInteger videoSamples, audioSamples, packets, stalls, videoBytes, borrowedPackets, videoCopiedBytes, audioCopiedBytes, audioConversions;
 @property(atomic) double demuxCPUSeconds, videoCPUSeconds, audioCPUSeconds;
 @end
 
@@ -93,13 +127,31 @@ static int SLInterrupt(void *opaque) {
     return atomic_load(&cancelled) || (until && av_gettime_relative() >= until);
 }
 
+- (void)stage:(NSString *)key {
+    if (self.startupStages[key]) return;
+    NSMutableDictionary *stages = [self.startupStages mutableCopy] ?: [NSMutableDictionary dictionary];
+    stages[key] = @((NSProcessInfo.processInfo.systemUptime - self.openingAt) * 1000);
+    self.startupStages = stages;
+}
+
 - (double)time { return CMTimeGetSeconds(self.clock.currentTime); }
 
 - (NSDictionary *)metrics {
     NSMutableDictionary *metrics = [@{@"compressedSamplesSubmitted":@(self.videoSamples),
         @"pcmBuffersSubmitted":@(self.audioSamples), @"demuxPackets":@(self.packets),
-        @"backpressure":@(self.stalls), @"compressedBytesCopied":@(self.videoBytes),
+        @"rendererFlowControlWaits":@(self.stalls), @"compressedBytesSubmitted":@(self.videoBytes),
+        @"compressedBytesCopied":@(self.videoCopiedBytes), @"packetBackedVideoSamples":@(self.borrowedPackets),
+        @"audioPCMBytesCopied":@(self.audioCopiedBytes), @"audioConversions":@(self.audioConversions),
+        @"startupStagesMs":self.startupStages ?: @{}, @"networkPath":self.networkPath ?: @"Unavailable",
         @"videoFormatDescriptions":@(self.videoSamples ? 1 : 0)} mutableCopy];
+    SLNativeRange *range = self.range;
+    if (range) @synchronized (range) {
+        metrics[@"nativeRangeRequests"] = @(range.requests);
+        metrics[@"nativeRangeRetries"] = @(range.retries);
+        metrics[@"nativeRangeBytes"] = @(range.receivedBytes);
+        metrics[@"nativeRangePeakBytes"] = @(range.peakBytes);
+        if (range.firstBytesAt) metrics[@"nativeFirstBytesMs"] = @((range.firstBytesAt - self.openingAt) * 1000);
+    }
     if (measure) {
         metrics[@"demuxCallerCPUSeconds"] = @(self.demuxCPUSeconds);
         metrics[@"sampleSubmitterCPUSeconds"] = @(self.videoCPUSeconds);
@@ -154,6 +206,8 @@ static int SLInterrupt(void *opaque) {
     audioCodec->pkt_timebase = input->streams[audioIndex]->time_base;
     if (avcodec_open2(audioCodec, decoder, NULL) < 0) return NO;
     outputRate = audio->sample_rate;
+    if (!audioScratch) audioScratch = av_malloc(32768 * 4);
+    if (!audioScratch) return NO;
     AudioStreamBasicDescription asbd = {
         .mSampleRate = outputRate, .mFormatID = kAudioFormatLinearPCM,
         .mFormatFlags = kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked,
@@ -176,6 +230,8 @@ static int SLInterrupt(void *opaque) {
 - (void)open:(NSURL *)url offset:(double)offset {
     dispatch_async(self.worker, ^{
         if (atomic_load(&self->cancelled)) return;
+        self.openingAt = NSProcessInfo.processInfo.systemUptime;
+        self.networkPath = url.isFileURL ? @"Local file" : @"FFmpeg HTTPS AVIO";
         self->input = avformat_alloc_context();
         if (!self->input) { [self fail:@"Demux allocation failed"]; return; }
         self->input->interrupt_callback = (AVIOInterruptCB){SLInterrupt, (__bridge void *)self};
@@ -187,15 +243,40 @@ static int SLInterrupt(void *opaque) {
         av_dict_set(&options, "rw_timeout", "10000000", 0);
         atomic_store(&self->deadline, av_gettime_relative() + 12000000);
         const char *source = url.isFileURL ? url.fileSystemRepresentation : url.absoluteString.UTF8String;
+        if (!url.isFileURL && [NSUserDefaults.standardUserDefaults boolForKey:@"labNativeMKVNetwork"]) {
+            if (![url.scheme.lowercaseString isEqual:@"https"]) {
+                av_dict_free(&options);
+                [self fail:@"Native range input requires HTTPS"];
+                return;
+            }
+            self.networkPath = @"NSURLSession bounded HTTPS ranges";
+            self.range = [[SLNativeRange alloc] initWithURL:url];
+            uint8_t *buffer = av_malloc(32768);
+            if (buffer) self->nativeIO = avio_alloc_context(buffer, 32768, 0,
+                (__bridge void *)self.range, SLRangeRead, NULL, SLRangeSeek);
+            if (!self->nativeIO) {
+                av_free(buffer);
+                av_dict_free(&options);
+                [self fail:@"Native range input could not allocate its AVIO buffer"];
+                return;
+            }
+            self->input->pb = self->nativeIO;
+            self->input->flags |= AVFMT_FLAG_CUSTOM_IO;
+        }
         const AVInputFormat *matroska = av_find_input_format("matroska");
         int status = matroska ? avformat_open_input(&self->input, source, matroska, &options) : AVERROR_DEMUXER_NOT_FOUND;
         av_dict_free(&options);
-        if (status >= 0) status = avformat_find_stream_info(self->input, NULL);
+        if (status >= 0) {
+            [self stage:@"containerOpened"];
+            status = avformat_find_stream_info(self->input, NULL);
+            if (status >= 0) [self stage:@"streamDiscoveryComplete"];
+        }
         atomic_store(&self->deadline, 0);
         if (status < 0 || ![self configure]) {
             [self fail:@"Experimental MKV requires AVC H.264 up to 1080p and an AAC or AC3 audio track"];
             return;
         }
+        [self stage:@"codecConfigurationComplete"];
         if (offset > 0 && ![self resetTo:offset]) { [self fail:@"Experimental MKV could not restore the saved position"]; return; }
         [self pump];
     });
@@ -206,7 +287,8 @@ static int SLInterrupt(void *opaque) {
     CMTime pts = SLTimestamp(packet->pts, stream->time_base, origin);
     CMTime dts = SLTimestamp(packet->dts, stream->time_base, origin);
     if (!CMTIME_IS_NUMERIC(pts) || packet->size <= 0) return NO;
-    CMBlockBufferRef block = SLBlock(packet->data, packet->size);
+    BOOL borrowed = NO;
+    CMBlockBufferRef block = SLPacketBlock(packet, &borrowed);
     if (!block) return NO;
     CMTime duration = packet->duration > 0 ? SLTimestamp(packet->duration, stream->time_base, 0) : kCMTimeInvalid;
     CMSampleTimingInfo timing = {duration, pts, dts};
@@ -225,6 +307,9 @@ static int SLInterrupt(void *opaque) {
     CFRelease(sample);
     self.videoSamples++;
     self.videoBytes += bytes;
+    if (borrowed) self.borrowedPackets++;
+    else self.videoCopiedBytes += bytes;
+    if (self.videoSamples == 1) [self stage:@"firstVideoSubmitted"];
     double end = CMTimeGetSeconds(pts) + (CMTIME_IS_NUMERIC(duration) ? CMTimeGetSeconds(duration) : 0);
     lastEnd = MAX(lastEnd, end);
     if (CMTimeGetSeconds(pts) >= target) haveVideo = YES;
@@ -245,9 +330,9 @@ static int SLInterrupt(void *opaque) {
         }
         int capacity = swr_get_out_samples(converter, pcm->nb_samples);
         if (capacity <= 0 || capacity > 32768) { av_frame_unref(pcm); return NO; }
-        uint8_t bytes[32768 * 4];
-        uint8_t *plane = bytes;
+        uint8_t *plane = audioScratch;
         int count = swr_convert(converter, &plane, capacity, (const uint8_t **)pcm->extended_data, pcm->nb_samples);
+        self.audioConversions++;
         av_frame_unref(pcm);
         if (count < 0) return NO;
         double start = CMTimeGetSeconds(pts);
@@ -256,7 +341,7 @@ static int SLInterrupt(void *opaque) {
         int skip = trim > 0 ? (int)trim : 0;
         pts = CMTimeAdd(pts, CMTimeMake(skip, outputRate));
         count -= skip;
-        CMBlockBufferRef block = SLBlock(bytes + skip * 4, count * 4);
+        CMBlockBufferRef block = SLBlock(audioScratch + skip * 4, count * 4);
         if (!block) return NO;
         CMSampleTimingInfo timing = {CMTimeMake(1, outputRate), pts, kCMTimeInvalid};
         size_t bytesPerFrame = 4;
@@ -267,6 +352,8 @@ static int SLInterrupt(void *opaque) {
         [self.audio enqueueSampleBuffer:sample];
         CFRelease(sample);
         self.audioSamples++;
+        self.audioCopiedBytes += (NSUInteger)count * 4;
+        if (self.audioSamples == 1) [self stage:@"firstAudioSubmitted"];
         haveAudio = YES;
         lastEnd = MAX(lastEnd, CMTimeGetSeconds(pts) + count / (double)outputRate);
     }
@@ -329,6 +416,7 @@ static int SLInterrupt(void *opaque) {
         if (!ok) { [self fail:@"Experimental MKV rejected a media sample"]; return; }
         if (!self.primed && haveVideo && haveAudio) {
             self.primed = YES;
+            [self stage:@"synchronizerStarted"];
             [self.clock setRate:paused ? 0 : 1 time:CMTimeMakeWithSeconds(target, AV_TIME_BASE)];
         }
     }
@@ -382,6 +470,7 @@ static int SLInterrupt(void *opaque) {
 
 - (void)close {
     atomic_store(&cancelled, true);
+    [self.range close];
     self.clock.rate = 0;
     dispatch_async(self.worker, ^{
         ++self->generation;
@@ -394,6 +483,12 @@ static int SLInterrupt(void *opaque) {
         avcodec_free_context(&self->audioCodec);
         swr_free(&self->converter);
         avformat_close_input(&self->input);
+        if (self->nativeIO) {
+            av_freep(&self->nativeIO->buffer);
+            avio_context_free(&self->nativeIO);
+        }
+        [self.range close];
+        av_freep(&self->audioScratch);
         if (self->audioFormat) { CFRelease(self->audioFormat); self->audioFormat = NULL; }
         if (self->videoFormat) { CFRelease(self->videoFormat); self->videoFormat = NULL; }
         // Release the final worker retain on the UI queue after layer detachment.

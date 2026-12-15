@@ -1053,7 +1053,7 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian) {
         d[@"renderer"] = @"Apple compressed samples";
         d[@"hardware"] = @"System managed; selected decoder unavailable";
         d[@"decoderEvidence"] = @"Compressed H.264 submitted; hardware selection unverified";
-        d[@"networkPath"] = self.localPlayback ? @"Local file" : @"FFmpeg HTTPS AVIO";
+
         d[@"audioPath"] = @"FFmpeg AAC/AC3 to PCM; Apple audio renderer";
         d[@"profileEnabled"] = @(self.fsProfileEnabled);
         if (self.fsProfile) d[@"threadProfile"] = self.fsProfile;
