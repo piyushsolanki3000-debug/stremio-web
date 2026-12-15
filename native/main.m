@@ -269,6 +269,7 @@ static NSURL *HTTPSURL(id value) {
 extern NSArray *FSLabStartupJournal(void);
 - (void)batteryReport {
     [self send:@"liteBatteryReport" arguments:@[@{@"schema":@2, @"enabled":@([self batteryEnabled]),
+        @"build4Comparison":@([NSUserDefaults.standardUserDefaults boolForKey:@"labBuild4Comparison"]),
         @"legacyScheduler":@([NSUserDefaults.standardUserDefaults boolForKey:@"labLegacyScheduler"]),
         @"profileThreads":@([NSUserDefaults.standardUserDefaults boolForKey:@"labProfileThreads"]),
         @"version":[self batteryVersion], @"build":NSBundle.mainBundle.infoDictionary[@"CFBundleVersion"] ?: @"", @"totals":[self batteryTotals],
@@ -346,6 +347,13 @@ extern NSArray *FSLabStartupJournal(void);
         [self.batteryReasons addObject:@"Developer thread profiling enabled"];
     BOOL valid = eligible && self.batteryDrain>0 && self.batteryReasons.count == 0;
     if (eligible && self.batteryDrain<=0) [self.batteryReasons addObject:@"Unchanged coarse battery reading; everyday estimate only"];
+    NSString *bucketVersion = [self batteryVersion];
+    if ([engine[@"configuration"] hasPrefix:@"Build 3"])
+        bucketVersion = [bucketVersion stringByAppendingString:@" · legacy schedule"];
+    if ([engine[@"packetQueueConfiguration"] hasPrefix:@"Build 4"])
+        bucketVersion = [bucketVersion stringByAppendingString:@" · Build 4 queue"];
+    if ([engine[@"profileEnabled"] boolValue])
+        bucketVersion = [bucketVersion stringByAppendingString:@" · profiled"];
     NSMutableDictionary *entry = [@{@"date":@([[NSDate date] timeIntervalSince1970]),
         @"seconds":@(MAX(0, Number(end[@"uptime"]) - Number(start[@"uptime"]))),
         @"observedSeconds":@(self.batterySeconds), @"observedDrain":@(self.batteryDrain),
@@ -353,8 +361,7 @@ extern NSArray *FSLabStartupJournal(void);
         @"batteryLevelChanges":@(self.batteryLevelChanges),
         @"minBrightness":@(self.minimumBatteryBrightness), @"maxBrightness":@(self.maximumBatteryBrightness),
         @"secondsSinceBatteryChange":@(self.latestBatteryChange>0?endTime-self.latestBatteryChange:-1), @"reasons":self.batteryReasons.array,
-        @"version":([engine[@"configuration"] hasPrefix:@"Build 3"] ?
-            [[self batteryVersion] stringByAppendingString:@" · comparison schedule"] : [self batteryVersion]),
+        @"version":bucketVersion,
         @"result":event, @"engine":engine,
         @"earlyBufferLimit":@(earlyLimit), @"ongoingBufferLimit":@(ongoingLimit),
         @"bridgeToWeb":@(self.batteryBridgeToWeb), @"bridgeFromWeb":@(self.batteryBridgeFromWeb)} mutableCopy];
@@ -615,6 +622,7 @@ extern NSArray *FSLabStartupJournal(void);
     NSString *action = String(body[@"action"]);
     if ([action isEqual:@"labExperiment"]) {
         NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+        [defaults setBool:[body[@"build4"] isEqual:@YES] forKey:@"labBuild4Comparison"];
         [defaults setBool:[body[@"legacy"] isEqual:@YES] forKey:@"labLegacyScheduler"];
         [defaults setBool:[body[@"profile"] isEqual:@YES] forKey:@"labProfileThreads"];
         [self batteryReport];

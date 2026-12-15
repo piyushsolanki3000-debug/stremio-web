@@ -821,6 +821,7 @@ function nativeDownloadAction(actions, m, meta, getEpisodes) {
  window.liteBatteryReport = function(report) {
    batteryReportData = report;
    el('batteryEnabled').checked = !!report.enabled;
+   el('labBuild4Comparison').checked = !!report.build4Comparison;
    el('labLegacyScheduler').checked = !!report.legacyScheduler;
    el('labProfileThreads').checked = !!report.profileThreads;
    if(report.earlyBufferLimit!=null)el('batteryEarlyLimit').value=report.earlyBufferLimit;
@@ -942,6 +943,9 @@ function nativeDownloadAction(actions, m, meta, getEpisodes) {
         ['Presentation interruptions','presentationStalls'],['Longest interruption (s)','longestPresentationGap'],
         ['Automatic retriggers','recoveryAttempts'],['Confirmed recoveries','recoverySuccesses'],
         ['Unconfirmed recoveries','recoveryUnconfirmed'],['GPU submissions per elapsed second','gpuSubmissionsPerSecond'],['Configuration','configuration'],
+        ['Packet queue configuration','packetQueueConfiguration'],['Queue descriptor allocations','queuePacketAllocations'],
+        ['Queue descriptor reuses','queuePacketReuses'],['Unselected non-subtitle packets skipped','unselectedNonSubtitlePackets'],
+        ['Resume seek requested (ms)','resumeIssuedMs'],['Resume seek elapsed (ms)','resumeSeekMs'],
         ['Video scheduler iterations','videoRefreshIterations'],['Demux read calls','demuxReadCalls'],
         ['AVIO bytes high-water','avioBytesReadHighWater'],['Audio callbacks','audioCallbacks'],
         ['Audio resample calls','audioResampleCalls'],['Display-link callbacks','displayLinkCallbacks'],
@@ -988,8 +992,8 @@ function nativeDownloadAction(actions, m, meta, getEpisodes) {
    if(early.value!==''&&ongoing.value!=='')nativeSend('batteryBufferLimits',{early:Number(early.value),ongoing:Number(ongoing.value)});
  }
  el('batteryEarlyLimit').onchange=el('batteryOngoingLimit').onchange=nativeSaveBufferLimits;
- ['labLegacyScheduler','labProfileThreads'].forEach(function(id){
-   el(id).onchange=function(){nativeSend('labExperiment',{legacy:el('labLegacyScheduler').checked,profile:el('labProfileThreads').checked})};
+ ['labBuild4Comparison','labLegacyScheduler','labProfileThreads'].forEach(function(id){
+   el(id).onchange=function(){nativeSend('labExperiment',{build4:el('labBuild4Comparison').checked,legacy:el('labLegacyScheduler').checked,profile:el('labProfileThreads').checked})};
  });
  el('labExportRaw').onclick=function(){nativeSend('labExportRaw')};
  el('batteryRefresh').onclick=function(){nativeSend('batteryReport')};

@@ -55,6 +55,7 @@ replace('<div class="settingsCard"><h3>Trakt sync</h3>',
         '<label>Benchmark ongoing buffer allowance (seconds) <input id="batteryOngoingLimit" type="number" min="0" max="10" step="0.5" value="1"></label>'
         '<details><summary>Developer playback experiments</summary>'
         '<label><input id="labLegacyScheduler" type="checkbox"> Use Build 3 scheduling and bridge cadence for the next MKV</label>'
+        '<label><input id="labBuild4Comparison" type="checkbox"> Build 4 packet allocation and resume ordering (next MKV)</label>'
         '<label><input id="labProfileThreads" type="checkbox"> Profile native threads for 30 seconds on the next MKV</label>'
         '<p>Profiling runs are excluded from controlled benchmarks.</p></details>'
         '<button id="labExportRaw">Share raw session archive</button>'

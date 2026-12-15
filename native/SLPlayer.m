@@ -1,3 +1,4 @@
+#import <sys/resource.h>
 #import <mach/mach.h>
 #import <pthread.h>
 #import "SLPlayer.h"
@@ -680,6 +681,8 @@ static NSDictionary *SLThreadCPUSnapshot(void) {
             char name[64] = {0};
             pthread_t thread = pthread_from_mach_thread_np(threads[i]);
             if (thread) pthread_getname_np(thread, name, sizeof(name));
+            if (threads[i] == pthread_mach_thread_np(pthread_self()))
+                snprintf(name, sizeof(name), "main/UI");
             snapshot[@(identity.thread_id)] = @{
                 @"name": [NSString stringWithUTF8String:name] ?: @"",
                 @"cpu": @(basic.user_time.seconds + basic.system_time.seconds +
@@ -691,23 +694,61 @@ static NSDictionary *SLThreadCPUSnapshot(void) {
     return snapshot;
 }
 
+static double SLProcessCPUSeconds(void) {
+    struct rusage usage = {0};
+    if (getrusage(RUSAGE_SELF, &usage) != 0) return -1;
+    return usage.ru_utime.tv_sec + usage.ru_stime.tv_sec +
+        (usage.ru_utime.tv_usec + usage.ru_stime.tv_usec) / 1e6;
+}
+static NSString *SLThreadSubsystem(NSString *name) {
+    if ([name isEqual:@"main/UI"]) return @"App main / UIKit / Metal submission";
+    if ([name isEqual:@"ff_read"]) return @"Demux / input / packet delivery";
+    if ([name isEqual:@"ff_vout"]) return @"Video scheduling";
+    if ([name hasPrefix:@"ff_video"] || [name hasPrefix:@"av:h264"]) return @"Video decode pipeline";
+    if ([name hasPrefix:@"ff_audio"] || [name hasPrefix:@"CoreAudio"]) return @"Audio pipeline";
+    return @"Unattributed";
+}
+
 - (void)startLabThreadProfile {
+    double cpuStart = SLProcessCPUSeconds();
     NSDictionary *start = SLThreadCPUSnapshot();
+    NSDictionary *countersStart = FSLabPipelineCounters();
     double began = NSProcessInfo.processInfo.systemUptime;
     __weak SLPlayer *weakSelf = self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 30 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
         SLPlayer *player = weakSelf;
         if (!player || player.closed || !player.ready) return;
         NSDictionary *end = SLThreadCPUSnapshot();
+        double cpuEnd = SLProcessCPUSeconds();
+        double wall = NSProcessInfo.processInfo.systemUptime-began;
+        double attributed = 0;
         NSMutableArray *rows = [NSMutableArray array];
         for (NSNumber *key in start) {
             NSDictionary *after = end[key];
             if (!after) continue;
             double delta = [after[@"cpu"] doubleValue] - [start[key][@"cpu"] doubleValue];
-            if (delta >= 0) [rows addObject:@{@"id":key, @"name":after[@"name"], @"cpuSeconds":@(delta)}];
+            if (delta >= 0) {
+                attributed += delta;
+                [rows addObject:@{@"id":key, @"name":after[@"name"], @"cpuSeconds":@(delta),
+                    @"percentOneCore":@(100*delta/wall), @"subsystem":SLThreadSubsystem(after[@"name"])}];
+            }
         }
-        player.fsProfile = @{@"wallSeconds":@(NSProcessInfo.processInfo.systemUptime-began),
-            @"survivingThreads":rows};
+        NSMutableDictionary *deltas = [NSMutableDictionary dictionary];
+        NSDictionary *countersEnd = FSLabPipelineCounters();
+        for (NSString *key in countersEnd) {
+            // Maxima and high-water marks are not additive interval counters.
+            if ([key hasSuffix:@"MaxMs"] || [key hasSuffix:@"HighWater"]) continue;
+            double elapsed = [countersEnd[key] doubleValue] - [countersStart[key] doubleValue];
+            if (elapsed >= 0) deltas[key] = @(elapsed);
+        }
+        NSMutableDictionary *report = [@{@"wallSeconds":@(wall), @"survivingThreadCPUSeconds":@(attributed),
+            @"survivingThreads":rows, @"operationDeltas":deltas} mutableCopy];
+        if (cpuStart >= 0 && cpuEnd >= cpuStart) {
+            report[@"processCPUSeconds"] = @(cpuEnd-cpuStart);
+            report[@"processPercentOneCore"] = @(100*(cpuEnd-cpuStart)/wall);
+            report[@"processMinusMatchedThreadCPUSeconds"] = @(cpuEnd-cpuStart-attributed);
+        }
+        player.fsProfile = report;
     });
 }
 
