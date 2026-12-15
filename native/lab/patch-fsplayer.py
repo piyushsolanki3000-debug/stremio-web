@@ -536,3 +536,68 @@ replace(metal_view, "        [self labDrawFrame];",
         """        uint64_t labDrawCPU = FSLabProfileBegin(3);
         [self labDrawFrame];
         FSLabProfileEnd(3, labDrawCPU);""")
+
+# Inline Apple presentation from the same scheduled VideoToolbox surfaces.
+replace(metal_view, "@property(nonatomic) BOOL labFirstFrameSubmitted;", """@property(nonatomic) BOOL labFirstFrameSubmitted;
+@property(nonatomic,strong) AVSampleBufferDisplayLayer *labNativeLayer;
+@property(nonatomic,strong) FSMetalRenderFrame *labNativeLastBuffer;
+@property(nonatomic) BOOL labNativeSubtitleVisible, labNativeSeeking, labNativeMode;""")
+replace(metal_view, "static _Atomic int labDeadlineMode;", """static _Atomic int labNativePresentation;
+__attribute__((visibility("default"))) void FSLabSetNativePresentation(int enabled) {
+    atomic_store_explicit(&labNativePresentation, enabled, memory_order_relaxed);
+}
+static _Atomic int labDeadlineMode;""")
+replace(metal_view, "    self.device = mtlDevice;", """    self.labNativeMode = atomic_load_explicit(&labNativePresentation, memory_order_relaxed);
+    self.device = mtlDevice;""")
+replace(metal_view, "- (void)labDrawFrame\n{",
+    Path(__file__).with_name("FSNativePresentation.inc").read_text() + """
+- (void)labDrawFrame
+{
+    if (self.labNativeMode) {
+        [self labDrawNativeFrame];
+        return;
+    }""")
+replace(metal_view, """        [super layoutSubviews];
+        CGSize pixels""", """        [super layoutSubviews];
+        if (self.labNativeMode) {
+            [self labAttachNativeLayer];
+            [CATransaction begin];
+            [CATransaction setDisableActions:YES];
+            self.labNativeLayer.frame = self.frame;
+            [CATransaction commit];
+        }
+        CGSize pixels""")
+replace(metal_view, "    if (self.window) {\n        if (@available(iOS 16.0, *)) {",
+        """    if (self.labNativeMode && !self.window) {
+        [self.labNativeLayer flushAndRemoveImage];
+        [self.labNativeLayer removeFromSuperlayer];
+        self.labNativeLayer = nil;
+        self.labNativeLastBuffer = nil;
+    }
+    if (self.window) {
+        if (@available(iOS 16.0, *)) {""")
+replace(metal_view, """    if (!currentAttach || currentAttach == self.lastDrawnFrame) {""",
+        """    if (!currentAttach || (currentAttach == self.lastDrawnFrame &&
+        (!self.labNativeMode || self.labFirstFrameSubmitted))) {""")
+replace(metal_view, "    self.isEnterBackground = YES;\n    _displayLinkWrapper.paused = YES;",
+        """    self.isEnterBackground = YES;
+    if (self.labNativeLayer) {
+        [self.labNativeLayer flush];
+        self.labNativeLastBuffer = nil;
+    }
+    _displayLinkWrapper.paused = YES;""")
+replace(wrapper, "extern void FSLabStartupStage(NSString *, NSString *);",
+        """extern void FSLabStartupStage(NSString *, NSString *);
+@interface FSMetalView (LabInlineSeek)
+- (void)labFlushInlineVideo;
+- (void)labResumeInlineVideoAfterSeek;
+@end""")
+replace(wrapper, """    _seeking = YES;
+    _canUpdateAccurateSeek = NO;""", """    if ([_view isKindOfClass:FSMetalView.class])
+        [(FSMetalView *)_view labFlushInlineVideo];
+    _seeking = YES;
+    _canUpdateAccurateSeek = NO;""")
+replace(wrapper, """        case FFP_MSG_ACCURATE_SEEK_COMPLETE: {""",
+        """        case FFP_MSG_ACCURATE_SEEK_COMPLETE: {
+            if ([_view isKindOfClass:FSMetalView.class])
+                [(FSMetalView *)_view labResumeInlineVideoAfterSeek];""")

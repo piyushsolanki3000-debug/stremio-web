@@ -12,6 +12,7 @@
 extern void FSLabResetCounters(void);
 extern void FSLabSetOperationProfiling(int enabled);
 extern NSDictionary *FSLabOperationProfile(void);
+extern void FSLabSetNativePresentation(int enabled);
 extern void FSLabSetPacketCache(int enabled);
 extern void FSLabSetDeadlineMode(int enabled);
 extern uint64_t FSLabReadCounter(unsigned kind);
@@ -34,7 +35,7 @@ extern void FSLabStartupStage(NSString *stage, NSString *detail);
 @property(nonatomic,strong) FSPlayer *fs;
 @property(nonatomic,strong) id fsFinished;
 @property(nonatomic,strong) id fsBufferObserver, fsPreparedObserver;
-@property BOOL fsBuild4Comparison;
+@property BOOL fsBuild4Comparison, fsNativePresentation;
 @property double fsResumeIssuedAt, fsResumeConfirmedAt;
 @property double fsBufferStarted, fsEngineBufferSeconds;
 @property NSUInteger fsEngineBufferEvents;
@@ -281,6 +282,8 @@ extern void FSLabStartupStage(NSString *stage, NSString *detail);
     FSLabSetDeadlineMode(self.fsDeadlineMode);
     self.fsBuild4Comparison = [NSUserDefaults.standardUserDefaults boolForKey:@"labBuild4Comparison"];
     FSLabSetPacketCache(!self.fsBuild4Comparison);
+    self.fsNativePresentation = [NSUserDefaults.standardUserDefaults boolForKey:@"labNativePresentation"];
+    FSLabSetNativePresentation(self.fsNativePresentation);
     self.fsRecoveryReasons = [NSMutableArray array];
     FSLabStartupStage(@"attempt", self.localPlayback ? @"Local MKV" : @"Streaming MKV");
     if (!VTIsHardwareDecodeSupported(kCMVideoCodecType_H264)) {
@@ -772,7 +775,7 @@ static NSString *SLThreadSubsystem(NSString *name) {
         self.fsStallActive = NO;
         return NO;
     }
-    uint64_t completed = FSLabReadCounter(3);
+    uint64_t completed = FSLabReadCounter(self.fsNativePresentation ? 23 : 3);
     if (!self.fsLastPresentation || completed != self.fsCompletedFrames) {
         if (self.fsStallActive) {
             self.fsLongestGap = MAX(self.fsLongestGap, uptime - self.fsLastPresentation);
@@ -895,7 +898,7 @@ static NSString *SLThreadSubsystem(NSString *name) {
         self.savedDuration = duration;
         NSString *format=[self.format uppercaseString];
         NSString *active=self.fs ?
-            @"FSPlayer · Direct MKV · VideoToolbox" :
+            (self.fsNativePresentation ? @"FSPlayer · Apple samples · VideoToolbox" : @"FSPlayer · Metal · VideoToolbox") :
             ([self.format isEqual:@"mp4"]?@"AVPlayer · Direct MP4":[@"AVPlayer · " stringByAppendingString:format.length?format:@"Direct playback"]);
         [self.chrome setEngineIndicator:active];
         [self.chrome setLoading:NO];
@@ -973,6 +976,8 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian) {
     if (self.fs) {
         d[@"configuration"] = self.fsDeadlineMode ? @"Deadline schedule / 15 s bridge" : @"Build 3 schedule / 8 s bridge";
         d[@"profileEnabled"] = @(self.fsProfileEnabled);
+        d[@"renderer"] = self.fsNativePresentation ? @"Apple decoded-sample presentation (experimental)" : @"Metal Direct Binding";
+        d[@"networkPath"] = self.localPlayback ? @"Local file" : @"FFmpeg input";
         d[@"packetQueueConfiguration"] = self.fsBuild4Comparison ? @"Build 4 packet allocation" : @"Bounded descriptor reuse";
         if (self.fsResumeIssuedAt > 0) {
             d[@"resumeIssuedMs"] = @((self.fsResumeIssuedAt-self.startupStarted)*1000);
