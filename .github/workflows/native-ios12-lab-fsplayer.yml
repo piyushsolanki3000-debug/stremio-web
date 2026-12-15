@@ -34,7 +34,7 @@ jobs:
         run: |
           ./FFToolChain/main.sh install -p ios -l 'ass ffmpeg'
           python3 ../native/lab/patch-fsplayer.py
-          git add -N ijkmedia/SLNativeMKV.h ijkmedia/SLNativeMKV.m ijkmedia/SLNativeRange.inc ijkmedia/SLPacketStorage.h
+          git add -N ijkmedia/SLNativeMKV.h ijkmedia/SLNativeMKV.m ijkmedia/SLNativeRange.inc ijkmedia/SLPacketStorage.h ijkmedia/SLRangePolicy.h
           git diff --binary > ../FSPlayer-Lab.patch
           export MY_PROJECT_DIR="$PWD"
           ./generate-proj.sh
@@ -61,6 +61,10 @@ jobs:
           "$RUNNER_TEMP/playback-clock"
           cc native/tests/battery-policy.c native/SLBatteryPolicy.c -lm -o "$RUNNER_TEMP/battery-policy"
           "$RUNNER_TEMP/battery-policy"
+          cc -fsanitize=address,undefined native/tests/native-input-policy.c -o "$RUNNER_TEMP/native-input-policy"
+          "$RUNNER_TEMP/native-input-policy"
+          cc -fsanitize=address,undefined native/tests/sample-buffer-lifetime.c -framework CoreMedia -framework CoreFoundation -o "$RUNNER_TEMP/sample-buffer-lifetime"
+          "$RUNNER_TEMP/sample-buffer-lifetime"
           node --check native/lite-native.js
       - name: Build and verify independent IPA
         env:

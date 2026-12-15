@@ -642,5 +642,5 @@ replace(metal_view, """    self.commandQueue = [self.device newCommandQueue];
 
 # Separate engine shares the already linked FFmpeg libraries. It does not
 # instantiate FSPlayer or use IJKPlayer's playback/scheduler queues.
-for filename in ("SLNativeMKV.h", "SLNativeMKV.m", "SLNativeRange.inc", "SLPacketStorage.h"):
+for filename in ("SLNativeMKV.h", "SLNativeMKV.m", "SLNativeRange.inc", "SLPacketStorage.h", "SLRangePolicy.h"):
     Path("ijkmedia", filename).write_bytes(Path(__file__).with_name(filename).read_bytes())

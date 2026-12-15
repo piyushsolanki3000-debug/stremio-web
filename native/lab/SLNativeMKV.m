@@ -15,6 +15,7 @@ static double SLThreadSeconds(void) {
 #include <libswresample/swresample.h>
 #include <libavutil/time.h>
 #include "SLPacketStorage.h"
+#include "SLRangePolicy.h"
 #include "SLNativeRange.inc"
 
 static const size_t SLMaxPacket = 8 * 1024 * 1024;
@@ -394,20 +395,26 @@ done:
             av_frame_unref(pcm);
             return NO;
         }
-        int capacity = swr_get_out_samples(converter, pcm->nb_samples);
-        if (capacity <= 0 || capacity > 32768) { av_frame_unref(pcm); return NO; }
-        uint8_t *plane = audioScratch;
-        int count = swr_convert(converter, &plane, capacity, (const uint8_t **)pcm->extended_data, pcm->nb_samples);
-        self.audioConversions++;
-        av_frame_unref(pcm);
-        if (count < 0) return NO;
+        const uint8_t *samples = pcm->data[0];
+        int count = pcm->nb_samples;
+        const AVChannelLayout stereo = AV_CHANNEL_LAYOUT_STEREO;
+        if (pcm->format != AV_SAMPLE_FMT_S16 || av_channel_layout_compare(&pcm->ch_layout, &stereo)) {
+            int capacity = swr_get_out_samples(converter, pcm->nb_samples);
+            if (capacity <= 0 || capacity > 32768) { av_frame_unref(pcm); return NO; }
+            uint8_t *plane = audioScratch;
+            count = swr_convert(converter, &plane, capacity, (const uint8_t **)pcm->extended_data, pcm->nb_samples);
+            samples = audioScratch;
+            self.audioConversions++;
+        }
+        if (count < 0 || count > 32768) { av_frame_unref(pcm); return NO; }
         double start = CMTimeGetSeconds(pts);
         double trim = ceil((target - start) * outputRate);
-        if (trim >= count || !count) continue;
+        if (trim >= count || !count) { av_frame_unref(pcm); continue; }
         int skip = trim > 0 ? (int)trim : 0;
         pts = CMTimeAdd(pts, CMTimeMake(skip, outputRate));
         count -= skip;
-        CMBlockBufferRef block = SLBlock(audioScratch + skip * 4, count * 4);
+        CMBlockBufferRef block = samples ? SLBlock(samples + skip * 4, count * 4) : NULL;
+        av_frame_unref(pcm);
         if (!block) return NO;
         CMSampleTimingInfo timing = {CMTimeMake(1, outputRate), pts, kCMTimeInvalid};
         size_t bytesPerFrame = 4;
@@ -566,7 +573,7 @@ done:
         self.audio.status != AVQueuedSampleBufferRenderingStatusFailed) return NO;
     double now = NSProcessInfo.processInfo.systemUptime;
     double position = self.time;
-    if (self.primed && now - rendererRecoveryAt > 20 && isfinite(position) && position >= 0) {
+    if (self.primed && (!rendererRecoveryAt || now - rendererRecoveryAt > 20) && isfinite(position) && position >= 0) {
         rendererRecoveryAt = now;
         self.recoveries++;
         self.lastInterruption = @"Sample renderer rejected queued data";

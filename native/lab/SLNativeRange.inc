@@ -44,7 +44,9 @@ enum { SLRangeWindow = 256 * 1024 };
         [redirect setValue:[task.originalRequest valueForHTTPHeaderField:@"Range"] forHTTPHeaderField:@"Range"];
         [redirect setValue:@"identity" forHTTPHeaderField:@"Accept-Encoding"];
         [redirect setValue:self.validator forHTTPHeaderField:@"If-Range"];
-        if (![response.URL.host.lowercaseString isEqual:request.URL.host.lowercaseString]) {
+        NSNumber *oldPort = response.URL.port ?: @443;
+        NSNumber *newPort = request.URL.port ?: @443;
+        if (![response.URL.host.lowercaseString isEqual:request.URL.host.lowercaseString] || ![oldPort isEqual:newPort]) {
             [redirect setValue:nil forHTTPHeaderField:@"Authorization"];
             [redirect setValue:nil forHTTPHeaderField:@"Cookie"];
         }
@@ -67,18 +69,13 @@ enum { SLRangeWindow = 256 * 1024 };
             if ([name isEqual:@"content-encoding"]) encoding = http.allHeaderFields[field];
             if ([name isEqual:@"etag"]) etag = http.allHeaderFields[field];
         }
-        long long start = 0, end = 0, total = 0;
-        int matched = 0;
-        const char *value = range.UTF8String;
-        if (value && range.length <= 96)
-            matched = sscanf(value, "bytes %lld-%lld/%lld", &start, &end, &total);
+        int64_t count = 0, total = 0;
         if (http.statusCode == 206 && (!encoding || [encoding.lowercaseString isEqual:@"identity"]) &&
-            matched == 3 && start == self.start && start >= 0 && end >= start && total > end &&
-            end - start < SLRangeWindow && (self.length < 0 || total == self.length) &&
-            (!self.validator || [self.validator isEqual:etag])) {
+            range.length <= 96 && SLParseRange(range.UTF8String, self.start, SLRangeWindow, &count, &total) &&
+            (self.length < 0 || total == self.length) && (!self.validator || [self.validator isEqual:etag])) {
             if (!self.validator && [etag hasPrefix:@"\""]) self.validator = etag;
             self.length = total;
-            self.expected = end - start + 1;
+            self.expected = count;
             self.valid = YES;
             completion(NSURLSessionResponseAllow);
         } else {
