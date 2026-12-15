@@ -823,7 +823,7 @@ function nativeDownloadAction(actions, m, meta, getEpisodes) {
    el('batteryEnabled').checked = !!report.enabled;
    el('labBuild4Comparison').checked = !!report.build4Comparison;
    el('labLegacyScheduler').checked = !!report.legacyScheduler;
-   el('labRenderer').value = report.labRenderer || 'metal';
+   el('labRenderer').value = report.labRenderer || 'apple';
    el('labProfilingMode').value = report.labProfilingMode || 'off';
    if(report.earlyBufferLimit!=null)el('batteryEarlyLimit').value=report.earlyBufferLimit;
    if(report.ongoingBufferLimit!=null)el('batteryOngoingLimit').value=report.ongoingBufferLimit;

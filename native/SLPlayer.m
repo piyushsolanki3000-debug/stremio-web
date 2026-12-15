@@ -283,7 +283,7 @@ extern void FSLabStartupStage(NSString *stage, NSString *detail);
     FSLabSetDeadlineMode(self.fsDeadlineMode);
     self.fsBuild4Comparison = [NSUserDefaults.standardUserDefaults boolForKey:@"labBuild4Comparison"];
     FSLabSetPacketCache(!self.fsBuild4Comparison);
-    self.fsNativePresentation = [NSUserDefaults.standardUserDefaults boolForKey:@"labNativePresentation"];
+    self.fsNativePresentation = ![[NSUserDefaults.standardUserDefaults objectForKey:@"labNativePresentation"] isEqual:@NO];
     FSLabSetNativePresentation(self.fsNativePresentation);
     self.fsRecoveryReasons = [NSMutableArray array];
     FSLabStartupStage(@"attempt", self.localPlayback ? @"Local MKV" : @"Streaming MKV");

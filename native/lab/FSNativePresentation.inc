@@ -1,3 +1,7 @@
+- (void)labFailNativePresentation:(NSString *)reason {
+    dispatch_async(dispatch_get_main_queue(), ^{ [self labFailRendering:reason]; });
+}
+
 // Coalesce producer wakeups into one main-thread delivery. FSPlayer has already
 // selected the due frame against its audio master clock.
 - (void)labScheduleNativeFrame {
@@ -7,19 +11,18 @@
     [self.renderSnapshotLock unlock];
     if (!schedule) return;
     __weak FSMetalView *weakView = self;
-    dispatch_async(dispatch_get_main_queue(), ^{
+    dispatch_async(self.labNativeQueue, ^{
         FSMetalView *view = weakView;
         if (!view) return;
         [view.renderSnapshotLock lock];
         view.labNativeDeliveryPending = NO;
         [view.renderSnapshotLock unlock];
-        if (view.labRenderFailed) return;
         FSLabCount(26, 1);
         uint64_t cpu = FSLabProfileBegin(3);
         @try {
             [view labDrawNativeFrame];
         } @catch (NSException *exception) {
-            [view labFailRendering:[NSString stringWithFormat:@"Native presentation %@: %@", exception.name, exception.reason]];
+            [view labFailNativePresentation:[NSString stringWithFormat:@"Native presentation %@: %@", exception.name, exception.reason]];
         } @finally {
             FSLabProfileEnd(3, cpu);
         }
@@ -29,7 +32,10 @@
 // Inline decoded-buffer presentation. FSPlayer's audio-master scheduling
 // selects due pictures before this renderer receives them.
 - (void)labAttachNativeLayer {
-    if (!self.superview || self.labNativeLayer) return;
+    if (!self.superview) return;
+    [self.renderSnapshotLock lock];
+    @try {
+        if (self.labNativeLayer) return;
     self.labNativeLayer = [AVSampleBufferDisplayLayer layer];
     self.labNativeLayer.frame = self.frame;
     self.labNativeLayer.videoGravity = AVLayerVideoGravityResizeAspect;
@@ -40,43 +46,67 @@
     self.clearColor = MTLClearColorMake(0, 0, 0, 0);
     self.colorPixelFormat = MTLPixelFormatBGRA8Unorm;
     [self.superview.layer insertSublayer:self.labNativeLayer below:self.layer];
-    FSLabStartupStage(@"native-layer", @"Decoded VideoToolbox buffers / FSPlayer audio-master pacing");
+    FSLabStartupStage(@"native-layer", @"Decoded VideoToolbox buffers / serial enqueue");
+    } @finally {
+        [self.renderSnapshotLock unlock];
+    }
+}
+
+// These lifecycle operations run on the view's main thread. The snapshot
+// lock serializes flush/remove against CoreMedia enqueue on the worker.
+- (void)labResetNativeLayerRemoving:(BOOL)remove {
+    [self.renderSnapshotLock lock];
+    @try {
+        if (remove) {
+            [self.labNativeLayer flushAndRemoveImage];
+            [self.labNativeLayer removeFromSuperlayer];
+            self.labNativeLayer = nil;
+        } else {
+            [self.labNativeLayer flush];
+        }
+        self.labNativeLastBuffer = nil;
+        ++self.labNativeGeneration;
+    } @finally {
+        [self.renderSnapshotLock unlock];
+    }
 }
 
 - (void)labFlushInlineVideo {
-    if (!self.labNativeLayer) return;
-    self.labNativeSeeking = YES;
+    if (!self.labNativeMode) return;
     [self.renderSnapshotLock lock];
+    self.labNativeSeeking = YES;
     self.currentFrame = nil;
     self.drawingFrame = nil;
     self.lastDrawnFrame = nil;
-    [self.renderSnapshotLock unlock];
     [self.labNativeLayer flushAndRemoveImage];
     self.labNativeLastBuffer = nil;
     self.labFirstFrameSubmitted = NO;
+    ++self.labNativeGeneration;
+    [self.renderSnapshotLock unlock];
 }
 
 - (void)labResumeInlineVideoAfterSeek {
+    if (!self.labNativeMode) return;
+    [self.renderSnapshotLock lock];
     self.labNativeSeeking = NO;
-    [self labWakeDisplayLink];
+    [self.renderSnapshotLock unlock];
+    [self labScheduleNativeFrame];
 }
 
 - (void)labDrawNativeFrame {
-    if (!self.window || self.isEnterBackground || self.labNativeSeeking) return;
-    [self labAttachNativeLayer];
-    AVSampleBufferDisplayLayer *layer = self.labNativeLayer;
-    if (!layer) return;
-    if (layer.status == AVQueuedSampleBufferRenderingStatusFailed) {
-        [self labFailRendering:layer.error.localizedDescription ?: @"Native sample buffer renderer failed"];
-        return;
-    }
     [self.renderSnapshotLock lock];
     @try {
+        AVSampleBufferDisplayLayer *layer = self.labNativeLayer;
+        if (!layer || self.isEnterBackground || self.labNativeSeeking) return;
+        if (layer.status == AVQueuedSampleBufferRenderingStatusFailed) {
+            [self labFailNativePresentation:layer.error.localizedDescription ?: @"Native sample buffer renderer failed"];
+            return;
+        }
         FSMetalRenderFrame *frame = self.currentFrame;
         CVPixelBufferRef pixel = frame.videoPicture;
         if (!pixel) return;
         if (frame.autoZRotate % 360 != 0 || (frame.sarNum > 0 && frame.sarDen > 0 && frame.sarNum != frame.sarDen)) {
-            [self labFailRendering:@"Native experiment supports unrotated square-pixel MKV; select Metal for this source"];
+            [self labFailNativePresentation:@"Native experiment supports unrotated square-pixel MKV; select Metal for this source"];
             return;
         }
         if (self.labNativeLastBuffer.videoPicture != pixel) {
@@ -87,7 +117,7 @@
             OSType format = CVPixelBufferGetPixelFormatType(pixel);
             if (format != kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange &&
                 format != kCVPixelFormatType_420YpCbCr8BiPlanarFullRange) {
-                [self labFailRendering:@"Native experiment requires 8-bit NV12 VideoToolbox output"];
+                [self labFailNativePresentation:@"Native experiment requires 8-bit NV12 VideoToolbox output"];
                 return;
             }
             size_t width = CVPixelBufferGetWidth(pixel), height = CVPixelBufferGetHeight(pixel);
@@ -118,7 +148,7 @@
             }
             if (status != noErr || !sample) {
                 if (sample) CFRelease(sample);
-                [self labFailRendering:[NSString stringWithFormat:@"Native sample creation failed (%d)", (int)status]];
+                [self labFailNativePresentation:[NSString stringWithFormat:@"Native sample creation failed (%d)", (int)status]];
                 return;
             }
             @try {
@@ -136,6 +166,40 @@
             FSLabCount(23, 1);
         }
         id<MTLTexture> subtitleTexture = frame.subTexture;
+        if (subtitleTexture != self.labNativePendingSubtitle) {
+            self.labNativePendingSubtitle = subtitleTexture;
+            if (!self.labNativeSubtitlePending) {
+                self.labNativeSubtitlePending = YES;
+                __weak FSMetalView *weakView = self;
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    [weakView labDrawPendingSubtitle];
+                });
+            }
+        }
+        self.lastDrawnFrame = frame;
+        if (!self.labFirstFrameSubmitted && layer.status == AVQueuedSampleBufferRenderingStatusRendering) {
+            self.labFirstFrameSubmitted = YES;
+            FSLabStartupStage(@"native-rendering", @"Display layer rendering status; physical scanout unobservable");
+            NSUInteger generation = self.labNativeGeneration;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [self.renderSnapshotLock lock];
+                BOOL current = generation == self.labNativeGeneration;
+                [self.renderSnapshotLock unlock];
+                if (current && self.window && !self.labRenderFailed)
+                    [[NSNotificationCenter defaultCenter] postNotificationName:@"FSLabFirstFrameReady" object:self];
+            });
+        }
+    } @finally {
+        [self.renderSnapshotLock unlock];
+    }
+}
+
+- (void)labDrawPendingSubtitle {
+    [self.renderSnapshotLock lock];
+    id<MTLTexture> subtitleTexture = self.labNativePendingSubtitle;
+    self.labNativeSubtitlePending = NO;
+    [self.renderSnapshotLock unlock];
+    if (!self.window || self.isEnterBackground || self.labRenderFailed) return;
         CGSize drawableSize = self.drawableSize;
         if (subtitleTexture != self.labNativeSubtitleTexture ||
             (subtitleTexture && !CGSizeEqualToSize(drawableSize, self.labNativeSubtitleSize))) {
@@ -144,6 +208,7 @@
             if (!drawable || !pass) return;
             pass.colorAttachments[0].loadAction = MTLLoadActionClear;
             pass.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 0);
+            if (!self.commandQueue) self.commandQueue = [self.device newCommandQueue];
             id<MTLCommandBuffer> command = [self.commandQueue commandBuffer];
             id<MTLRenderCommandEncoder> encoder = [command renderCommandEncoderWithDescriptor:pass];
             if (!encoder || (subtitleTexture && ![self setupSubPipelineIfNeed])) {
@@ -159,16 +224,4 @@
             self.labNativeSubtitleSize = drawableSize;
             FSLabCount(25, 1);
         }
-        self.lastDrawnFrame = frame;
-        if (!self.labFirstFrameSubmitted && layer.status == AVQueuedSampleBufferRenderingStatusRendering) {
-            self.labFirstFrameSubmitted = YES;
-            FSLabStartupStage(@"native-rendering", @"Display layer rendering status; physical scanout unobservable");
-            dispatch_async(dispatch_get_main_queue(), ^{
-                if (self.window && !self.labRenderFailed)
-                    [[NSNotificationCenter defaultCenter] postNotificationName:@"FSLabFirstFrameReady" object:self];
-            });
-        }
-    } @finally {
-        [self.renderSnapshotLock unlock];
-    }
 }

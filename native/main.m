@@ -272,7 +272,7 @@ extern NSArray *FSLabStartupJournal(void);
     [self send:@"liteBatteryReport" arguments:@[@{@"schema":@2, @"enabled":@([self batteryEnabled]),
         @"build4Comparison":@([NSUserDefaults.standardUserDefaults boolForKey:@"labBuild4Comparison"]),
         @"legacyScheduler":@([NSUserDefaults.standardUserDefaults boolForKey:@"labLegacyScheduler"]),
-        @"labRenderer": [NSUserDefaults.standardUserDefaults boolForKey:@"labNativePresentation"] ? @"apple" : @"metal",
+        @"labRenderer": ![[NSUserDefaults.standardUserDefaults objectForKey:@"labNativePresentation"] isEqual:@NO] ? @"apple" : @"metal",
         @"labProfilingMode": [NSUserDefaults.standardUserDefaults boolForKey:@"labProfileThreads"] ? @"detail" :
             ([NSUserDefaults.standardUserDefaults boolForKey:@"labProfileLight"] ? @"light" : @"off"),
         @"version":[self batteryVersion], @"build":NSBundle.mainBundle.infoDictionary[@"CFBundleVersion"] ?: @"", @"totals":[self batteryTotals],
