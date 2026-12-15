@@ -272,6 +272,7 @@ extern NSArray *FSLabStartupJournal(void);
     [self send:@"liteBatteryReport" arguments:@[@{@"schema":@2, @"enabled":@([self batteryEnabled]),
         @"build4Comparison":@([NSUserDefaults.standardUserDefaults boolForKey:@"labBuild4Comparison"]),
         @"legacyScheduler":@([NSUserDefaults.standardUserDefaults boolForKey:@"labLegacyScheduler"]),
+        @"labCompressedMKV": @([NSUserDefaults.standardUserDefaults boolForKey:@"labCompressedMKV"]),
         @"labRenderer": ![[NSUserDefaults.standardUserDefaults objectForKey:@"labNativePresentation"] isEqual:@NO] ? @"apple" : @"metal",
         @"labProfilingMode": [NSUserDefaults.standardUserDefaults boolForKey:@"labProfileThreads"] ? @"detail" :
             ([NSUserDefaults.standardUserDefaults boolForKey:@"labProfileLight"] ? @"light" : @"off"),
@@ -625,7 +626,10 @@ extern NSArray *FSLabStartupJournal(void);
         return;
     }
     NSString *action = String(body[@"action"]);
-    if ([action isEqual:@"labExperiment"]) {
+    if ([action isEqual:@"labCompressedMKV"]) {
+        [NSUserDefaults.standardUserDefaults setBool:[body[@"enabled"] isEqual:@YES] forKey:@"labCompressedMKV"];
+        [self batteryReport];
+    } else if ([action isEqual:@"labExperiment"]) {
         NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
         [defaults setBool:[body[@"build4"] isEqual:@YES] forKey:@"labBuild4Comparison"];
         [defaults setBool:[body[@"legacy"] isEqual:@YES] forKey:@"labLegacyScheduler"];

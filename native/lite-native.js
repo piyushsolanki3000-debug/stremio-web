@@ -823,6 +823,7 @@ function nativeDownloadAction(actions, m, meta, getEpisodes) {
    el('batteryEnabled').checked = !!report.enabled;
    el('labBuild4Comparison').checked = !!report.build4Comparison;
    el('labLegacyScheduler').checked = !!report.legacyScheduler;
+   el('labCompressedMKV').checked = !!report.labCompressedMKV;
    el('labRenderer').value = report.labRenderer || 'apple';
    el('labProfilingMode').value = report.labProfilingMode || 'off';
    if(report.earlyBufferLimit!=null)el('batteryEarlyLimit').value=report.earlyBufferLimit;
@@ -1000,6 +1001,7 @@ function nativeDownloadAction(actions, m, meta, getEpisodes) {
    if(early.value!==''&&ongoing.value!=='')nativeSend('batteryBufferLimits',{early:Number(early.value),ongoing:Number(ongoing.value)});
  }
  el('batteryEarlyLimit').onchange=el('batteryOngoingLimit').onchange=nativeSaveBufferLimits;
+ el('labCompressedMKV').onchange=function(){nativeSend('labCompressedMKV',{enabled:this.checked})};
  ['labBuild4Comparison','labLegacyScheduler','labRenderer','labProfilingMode'].forEach(function(id){
    el(id).onchange=function(){nativeSend('labExperiment',{build4:el('labBuild4Comparison').checked,legacy:el('labLegacyScheduler').checked,renderer:el('labRenderer').value,profiling:el('labProfilingMode').value})};
  });

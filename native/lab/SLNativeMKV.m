@@ -1,0 +1,372 @@
+#import "SLNativeMKV.h"
+#import <stdatomic.h>
+#include <math.h>
+#include <time.h>
+#include <libavformat/avformat.h>
+#include <libavcodec/avcodec.h>
+#include <libswresample/swresample.h>
+#include <libavutil/time.h>
+
+static const size_t SLMaxPacket = 8 * 1024 * 1024;
+
+static CMTime SLTimestamp(int64_t value, AVRational base, int64_t origin) {
+    if (value == AV_NOPTS_VALUE) return kCMTimeInvalid;
+    int64_t micros = av_rescale_q(value, base, AV_TIME_BASE_Q);
+    if (micros < -INT64_C(100000000000000) || micros > INT64_C(100000000000000))
+        return kCMTimeInvalid;
+    return CMTimeMake(micros - origin, AV_TIME_BASE);
+}
+
+static CMBlockBufferRef SLBlock(const void *data, size_t size) CF_RETURNS_RETAINED {
+    if (!data || !size || size > SLMaxPacket) return NULL;
+    CMBlockBufferRef block = NULL;
+    if (CMBlockBufferCreateWithMemoryBlock(kCFAllocatorDefault, NULL, size, kCFAllocatorDefault,
+                                          NULL, 0, size, 0, &block) != noErr) return NULL;
+    if (CMBlockBufferReplaceDataBytes(data, block, 0, size) != noErr) {
+        CFRelease(block);
+        return NULL;
+    }
+    return block;
+}
+
+@interface SLNativeMKV () {
+    atomic_bool cancelled;
+    atomic_llong deadline;
+    AVFormatContext *input;
+    AVCodecContext *audioCodec;
+    SwrContext *converter;
+    AVPacket *packet;
+    AVFrame *pcm;
+    CMVideoFormatDescriptionRef videoFormat;
+    CMAudioFormatDescriptionRef audioFormat;
+    int videoIndex, audioIndex, outputRate;
+    int64_t origin;
+    atomic_llong finalTimestamp;
+    double target, lastEnd;
+    BOOL paused, eof, haveVideo, haveAudio;
+    uint64_t generation;
+    id<AVQueuedSampleBufferRendering> blocked;
+}
+@property(nonatomic,readwrite) AVSampleBufferDisplayLayer *layer;
+@property(nonatomic,strong) AVSampleBufferAudioRenderer *audio;
+@property(nonatomic,strong) AVSampleBufferRenderSynchronizer *clock;
+@property(nonatomic,strong) dispatch_queue_t worker;
+@property(atomic,readwrite) double duration;
+@property(atomic,readwrite) BOOL primed;
+- (int)interrupted;
+@property(atomic,readwrite,copy) NSString *failure;
+@property(atomic) NSUInteger videoSamples, audioSamples, packets, stalls, videoBytes;
+@property(atomic) double demuxCPUSeconds;
+@end
+
+static int SLInterrupt(void *opaque) {
+    SLNativeMKV *player = (__bridge SLNativeMKV *)opaque;
+    return [player interrupted];
+}
+
+@implementation SLNativeMKV
+
+- (instancetype)init {
+    if (!(self = [super init])) return nil;
+    atomic_init(&cancelled, false);
+    atomic_init(&deadline, 0);
+    atomic_init(&finalTimestamp, 0);
+    _worker = dispatch_queue_create("org.stremiolab.compressed-mkv", DISPATCH_QUEUE_SERIAL);
+    _clock = [AVSampleBufferRenderSynchronizer new];
+    _audio = [AVSampleBufferAudioRenderer new];
+    _layer = [AVSampleBufferDisplayLayer layer];
+    _layer.videoGravity = AVLayerVideoGravityResizeAspect;
+    [_clock addRenderer:_audio];
+    [_clock addRenderer:_layer];
+    return self;
+}
+
+- (int)interrupted {
+    long long until = atomic_load(&deadline);
+    return atomic_load(&cancelled) || (until && av_gettime_relative() >= until);
+}
+
+- (double)time { return CMTimeGetSeconds(self.clock.currentTime); }
+
+- (NSDictionary *)metrics {
+    return @{@"compressedSamples":@(self.videoSamples), @"pcmSamples":@(self.audioSamples),
+             @"demuxPackets":@(self.packets), @"backpressure":@(self.stalls),
+             @"compressedBytesCopied":@(self.videoBytes), @"demuxCPUSeconds":@(self.demuxCPUSeconds),
+             @"videoFormatDescriptions":@(self.videoSamples ? 1 : 0)};
+}
+
+- (void)fail:(NSString *)reason {
+    if (atomic_load(&cancelled)) return;
+    self.failure = reason;
+    [blocked stopRequestingMediaData];
+    blocked = nil;
+    self.clock.rate = 0;
+}
+
+- (BOOL)configure {
+    if (!input->iformat || strcmp(input->iformat->name, "matroska,webm")) return NO;
+    videoIndex = av_find_best_stream(input, AVMEDIA_TYPE_VIDEO, -1, -1, NULL, 0);
+    audioIndex = av_find_best_stream(input, AVMEDIA_TYPE_AUDIO, -1, videoIndex, NULL, 0);
+    if (videoIndex < 0 || audioIndex < 0) return NO;
+    AVCodecParameters *video = input->streams[videoIndex]->codecpar;
+    AVCodecParameters *audio = input->streams[audioIndex]->codecpar;
+    if (video->codec_id != AV_CODEC_ID_H264 || video->extradata_size < 7 ||
+        video->extradata_size > 65536 || video->extradata[0] != 1 ||
+        video->width <= 0 || video->height <= 0 || video->width > 1920 || video->height > 1088 ||
+        (audio->codec_id != AV_CODEC_ID_AC3 && audio->codec_id != AV_CODEC_ID_AAC) ||
+        audio->sample_rate < 8000 || audio->sample_rate > 96000) return NO;
+    NSData *avc = [NSData dataWithBytes:video->extradata length:video->extradata_size];
+    NSDictionary *extensions = @{(__bridge NSString *)kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms:@{@"avcC":avc}};
+    if (CMVideoFormatDescriptionCreate(kCFAllocatorDefault, kCMVideoCodecType_H264, video->width, video->height,
+                                       (__bridge CFDictionaryRef)extensions, &videoFormat) != noErr) return NO;
+
+    const AVCodec *decoder = avcodec_find_decoder(audio->codec_id);
+    if (!decoder) return NO;
+    audioCodec = avcodec_alloc_context3(decoder);
+    if (!audioCodec || avcodec_parameters_to_context(audioCodec, audio) < 0 ||
+        avcodec_open2(audioCodec, decoder, NULL) < 0) return NO;
+    outputRate = audio->sample_rate;
+    AudioStreamBasicDescription asbd = {
+        .mSampleRate = outputRate, .mFormatID = kAudioFormatLinearPCM,
+        .mFormatFlags = kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked,
+        .mBytesPerPacket = 4, .mFramesPerPacket = 1, .mBytesPerFrame = 4,
+        .mChannelsPerFrame = 2, .mBitsPerChannel = 16
+    };
+    if (CMAudioFormatDescriptionCreate(kCFAllocatorDefault, &asbd, 0, NULL, 0, NULL, NULL, &audioFormat) != noErr) return NO;
+    AVChannelLayout stereo = AV_CHANNEL_LAYOUT_STEREO;
+    if (swr_alloc_set_opts2(&converter, &stereo, AV_SAMPLE_FMT_S16, outputRate,
+                           &audioCodec->ch_layout, audioCodec->sample_fmt, audioCodec->sample_rate, 0, NULL) < 0 ||
+        swr_init(converter) < 0) return NO;
+    packet = av_packet_alloc();
+    pcm = av_frame_alloc();
+    origin = input->start_time == AV_NOPTS_VALUE ? 0 : input->start_time;
+    if (origin < -INT64_C(100000000000000) || origin > INT64_C(100000000000000)) return NO;
+    self.duration = input->duration > 0 ? input->duration / (double)AV_TIME_BASE : 0;
+    return packet && pcm;
+}
+
+- (void)open:(NSURL *)url offset:(double)offset {
+    dispatch_async(self.worker, ^{
+        if (atomic_load(&self->cancelled)) return;
+        self->input = avformat_alloc_context();
+        if (!self->input) { [self fail:@"Demux allocation failed"]; return; }
+        self->input->interrupt_callback = (AVIOInterruptCB){SLInterrupt, (__bridge void *)self};
+        AVDictionary *options = NULL;
+        av_dict_set(&options, "protocol_whitelist", url.isFileURL ? "file" : "https,tls,tcp", 0);
+        av_dict_set(&options, "tls_verify", "1", 0);
+        NSString *roots = [NSBundle.mainBundle pathForResource:@"media-roots" ofType:@"pem" inDirectory:@"Licenses"];
+        if (roots) av_dict_set(&options, "ca_file", roots.fileSystemRepresentation, 0);
+        av_dict_set(&options, "rw_timeout", "10000000", 0);
+        atomic_store(&self->deadline, av_gettime_relative() + 12000000);
+        const char *source = url.isFileURL ? url.fileSystemRepresentation : url.absoluteString.UTF8String;
+        int status = avformat_open_input(&self->input, source, NULL, &options);
+        av_dict_free(&options);
+        if (status >= 0) status = avformat_find_stream_info(self->input, NULL);
+        atomic_store(&self->deadline, 0);
+        if (status < 0 || ![self configure]) {
+            [self fail:@"Experimental MKV requires AVC H.264 up to 1080p and an AAC or AC3 audio track"];
+            return;
+        }
+        if (offset > 0 && ![self resetTo:offset]) { [self fail:@"Experimental MKV could not restore the saved position"]; return; }
+        [self pump];
+    });
+}
+
+- (BOOL)sendVideo {
+    AVStream *stream = input->streams[videoIndex];
+    CMTime pts = SLTimestamp(packet->pts, stream->time_base, origin);
+    CMTime dts = SLTimestamp(packet->dts, stream->time_base, origin);
+    if (!CMTIME_IS_NUMERIC(pts) || packet->size <= 0) return NO;
+    CMBlockBufferRef block = SLBlock(packet->data, packet->size);
+    if (!block) return NO;
+    CMTime duration = packet->duration > 0 ? SLTimestamp(packet->duration, stream->time_base, 0) : kCMTimeInvalid;
+    CMSampleTimingInfo timing = {duration, pts, dts};
+    CMSampleBufferRef sample = NULL;
+    size_t bytes = packet->size;
+    OSStatus status = CMSampleBufferCreateReady(kCFAllocatorDefault, block, videoFormat, 1, 1, &timing, 1, &bytes, &sample);
+    CFRelease(block);
+    if (status != noErr) return NO;
+    CFArrayRef attachments = CMSampleBufferGetSampleAttachmentsArray(sample, true);
+    if (attachments && CFArrayGetCount(attachments)) {
+        CFMutableDictionaryRef flags = (CFMutableDictionaryRef)CFArrayGetValueAtIndex(attachments, 0);
+        if (!(packet->flags & AV_PKT_FLAG_KEY)) CFDictionarySetValue(flags, kCMSampleAttachmentKey_NotSync, kCFBooleanTrue);
+        if (CMTimeGetSeconds(pts) < target) CFDictionarySetValue(flags, kCMSampleAttachmentKey_DoNotDisplay, kCFBooleanTrue);
+    }
+    [self.layer enqueueSampleBuffer:sample];
+    CFRelease(sample);
+    self.videoSamples++;
+    self.videoBytes += bytes;
+    double end = CMTimeGetSeconds(pts) + (CMTIME_IS_NUMERIC(duration) ? CMTimeGetSeconds(duration) : 0);
+    lastEnd = MAX(lastEnd, end);
+    if (CMTimeGetSeconds(pts) >= target) haveVideo = YES;
+    return YES;
+}
+
+- (BOOL)sendAudio {
+    if (avcodec_send_packet(audioCodec, packet) < 0) return NO;
+    for (;;) {
+        int result = avcodec_receive_frame(audioCodec, pcm);
+        if (result == AVERROR(EAGAIN) || result == AVERROR_EOF) return YES;
+        if (result < 0) return NO;
+        CMTime pts = SLTimestamp(pcm->best_effort_timestamp, input->streams[audioIndex]->time_base, origin);
+        if (!CMTIME_IS_NUMERIC(pts) || pcm->sample_rate != outputRate ||
+            pcm->format != audioCodec->sample_fmt || av_channel_layout_compare(&pcm->ch_layout, &audioCodec->ch_layout)) {
+            av_frame_unref(pcm);
+            return NO;
+        }
+        int capacity = swr_get_out_samples(converter, pcm->nb_samples);
+        if (capacity <= 0 || capacity > 32768) { av_frame_unref(pcm); return NO; }
+        uint8_t bytes[32768 * 4];
+        uint8_t *plane = bytes;
+        int count = swr_convert(converter, &plane, capacity, (const uint8_t **)pcm->extended_data, pcm->nb_samples);
+        av_frame_unref(pcm);
+        if (count < 0) return NO;
+        double start = CMTimeGetSeconds(pts);
+        double trim = ceil((target - start) * outputRate);
+        if (trim >= count || !count) continue;
+        int skip = trim > 0 ? (int)trim : 0;
+        pts = CMTimeAdd(pts, CMTimeMake(skip, outputRate));
+        count -= skip;
+        CMBlockBufferRef block = SLBlock(bytes + skip * 4, count * 4);
+        if (!block) return NO;
+        CMSampleTimingInfo timing = {CMTimeMake(1, outputRate), pts, kCMTimeInvalid};
+        size_t bytesPerFrame = 4;
+        CMSampleBufferRef sample = NULL;
+        OSStatus status = CMSampleBufferCreateReady(kCFAllocatorDefault, block, audioFormat, count, 1, &timing, 1, &bytesPerFrame, &sample);
+        CFRelease(block);
+        if (status != noErr) return NO;
+        [self.audio enqueueSampleBuffer:sample];
+        CFRelease(sample);
+        self.audioSamples++;
+        haveAudio = YES;
+        lastEnd = MAX(lastEnd, CMTimeGetSeconds(pts) + count / (double)outputRate);
+    }
+}
+
+- (void)watch:(id<AVQueuedSampleBufferRendering>)renderer {
+    blocked = renderer;
+    uint64_t token = generation;
+    __weak SLNativeMKV *weakSelf = self;
+    __weak id<AVQueuedSampleBufferRendering> weakRenderer = renderer;
+    [renderer requestMediaDataWhenReadyOnQueue:self.worker usingBlock:^{
+        SLNativeMKV *player = weakSelf;
+        if (!player || player->generation != token || player->blocked != weakRenderer) return;
+        [player->blocked stopRequestingMediaData];
+        player->blocked = nil;
+        [player pump];
+    }];
+}
+
+- (void)pump {
+    if (!input || !packet || eof || self.failure || atomic_load(&cancelled)) return;
+    for (unsigned i = 0; i < 64 && !atomic_load(&cancelled); i++) {
+        if (self.layer.status == AVQueuedSampleBufferRenderingStatusFailed ||
+            self.audio.status == AVQueuedSampleBufferRenderingStatusFailed) {
+            [self fail:@"Apple sample renderer rejected this stream"];
+            return;
+        }
+        if (!packet->buf) {
+            atomic_store(&deadline, av_gettime_relative() + 10000000);
+            struct timespec started = {0}, finished = {0};
+            clock_gettime(CLOCK_THREAD_CPUTIME_ID, &started);
+            int status = av_read_frame(input, packet);
+            if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &finished) == 0)
+                self.demuxCPUSeconds += (finished.tv_sec - started.tv_sec) + (finished.tv_nsec - started.tv_nsec) / 1e9;
+            atomic_store(&deadline, 0);
+            if (status == AVERROR_EOF) {
+                eof = YES;
+                atomic_store(&finalTimestamp, (long long)(lastEnd * AV_TIME_BASE));
+                if (!self.primed) [self fail:@"MKV ended before both tracks could start"];
+                return;
+            }
+            if (status < 0) { [self fail:@"MKV input stopped before end of stream"]; return; }
+            self.packets++;
+        }
+        BOOL video = packet->stream_index == videoIndex;
+        if (!video && packet->stream_index != audioIndex) { av_packet_unref(packet); continue; }
+        id<AVQueuedSampleBufferRendering> renderer = video ? self.layer : self.audio;
+        if (!renderer.readyForMoreMediaData) {
+            if (!self.primed) { [self fail:@"MKV tracks exceed the native preroll window"]; return; }
+            self.stalls++;
+            [self watch:renderer];
+            return;
+        }
+        BOOL ok = video ? [self sendVideo] : [self sendAudio];
+        av_packet_unref(packet);
+        if (!ok) { [self fail:@"Experimental MKV rejected a media sample"]; return; }
+        if (!self.primed && haveVideo && haveAudio) {
+            self.primed = YES;
+            [self.clock setRate:paused ? 0 : 1 time:CMTimeMakeWithSeconds(target, AV_TIME_BASE)];
+        }
+    }
+    uint64_t token = generation;
+    dispatch_async(self.worker, ^{ if (self->generation == token) [self pump]; });
+}
+
+- (BOOL)resetTo:(double)time {
+    if (!isfinite(time) || time < 0 || time > 8640000) return NO;
+    atomic_store(&deadline, av_gettime_relative() + 10000000);
+    int64_t ts = av_rescale_q((int64_t)(time * AV_TIME_BASE) + origin, AV_TIME_BASE_Q,
+                              input->streams[videoIndex]->time_base);
+    int status = av_seek_frame(input, videoIndex, ts, AVSEEK_FLAG_BACKWARD);
+    atomic_store(&deadline, 0);
+    if (status < 0) return NO;
+    ++generation;
+    [blocked stopRequestingMediaData];
+    blocked = nil;
+    self.primed = NO;
+    haveAudio = haveVideo = eof = NO;
+    atomic_store(&finalTimestamp, 0);
+    lastEnd = target = time;
+    [self.clock setRate:0 time:CMTimeMakeWithSeconds(time, AV_TIME_BASE)];
+    [self.layer flushAndRemoveImage];
+    [self.audio flush];
+    av_packet_unref(packet);
+    avcodec_flush_buffers(audioCodec);
+    swr_close(converter);
+    return swr_init(converter) >= 0;
+}
+
+- (void)seek:(double)time completion:(void (^)(BOOL))completion {
+    dispatch_async(self.worker, ^{
+        BOOL success = !atomic_load(&self->cancelled) && self->input && [self resetTo:time];
+        if (success) [self pump];
+        dispatch_async(dispatch_get_main_queue(), ^{ completion(success && !self.failure); });
+    });
+}
+
+- (void)setPaused:(BOOL)shouldPause {
+    dispatch_async(self.worker, ^{
+        self->paused = shouldPause;
+        self.clock.rate = !shouldPause && self.primed && !self.failure ? 1 : 0;
+    });
+}
+
+- (BOOL)ended {
+    long long end = atomic_load(&finalTimestamp);
+    return self.primed && end > 0 && self.time >= end / (double)AV_TIME_BASE;
+}
+
+- (void)close {
+    atomic_store(&cancelled, true);
+    self.clock.rate = 0;
+    dispatch_async(self.worker, ^{
+        ++self->generation;
+        [self->blocked stopRequestingMediaData];
+        self->blocked = nil;
+        [self.audio flush];
+        [self.layer flushAndRemoveImage];
+        av_packet_free(&self->packet);
+        av_frame_free(&self->pcm);
+        avcodec_free_context(&self->audioCodec);
+        swr_free(&self->converter);
+        avformat_close_input(&self->input);
+        if (self->audioFormat) { CFRelease(self->audioFormat); self->audioFormat = NULL; }
+        if (self->videoFormat) { CFRelease(self->videoFormat); self->videoFormat = NULL; }
+        // Release the final worker retain on the UI queue after layer detachment.
+        dispatch_async(dispatch_get_main_queue(), ^{ (void)self.layer; });
+    });
+}
+@end
+
+__attribute__((visibility("default"))) SLNativeMKV *SLCreateNativeMKV(void) { return [SLNativeMKV new]; }

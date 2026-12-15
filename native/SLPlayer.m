@@ -6,6 +6,7 @@
 #import "SLAudioSampler.h"
 #import "MSPlaybackPolicy.h"
 #import "SLContainerProbe.h"
+#import "lab/SLNativeMKV.h"
 #import <AVKit/AVKit.h>
 #import <VideoToolbox/VideoToolbox.h>
 #import <FSPlayer/FSPlayer.h>
@@ -33,6 +34,8 @@ extern void FSLabStartupStage(NSString *stage, NSString *detail);
 @property(nonatomic,strong) AVPlayer *apple;
 @property(nonatomic,strong) AVPlayerLayer *appleLayer;
 @property(nonatomic,strong) FSPlayer *fs;
+@property(nonatomic,strong) SLNativeMKV *nativeMKV;
+@property BOOL nativeSeekDispatched;
 @property(nonatomic,strong) id fsFinished;
 @property(nonatomic,strong) id fsBufferObserver, fsPreparedObserver;
 @property BOOL fsBuild4Comparison, fsNativePresentation, fsProfileLight;
@@ -181,6 +184,7 @@ extern void FSLabStartupStage(NSString *stage, NSString *detail);
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     self.appleLayer.frame = self.surface.bounds;
+    self.nativeMKV.layer.frame = self.surface.bounds;
     [CATransaction commit];
 }
 
@@ -225,8 +229,10 @@ extern void FSLabStartupStage(NSString *stage, NSString *detail);
         [self finish:@"failed"];
         return;
     }
-    if ([self.format isEqualToString:@"mkv"]) [self startFS];
-    else [self startApple];
+    if ([self.format isEqualToString:@"mkv"]) {
+        if ([NSUserDefaults.standardUserDefaults boolForKey:@"labCompressedMKV"]) [self startNativeMKV];
+        else [self startFS];
+    } else [self startApple];
     if (!self.closed) [self scheduleTick:0.4];
 }
 
@@ -270,6 +276,18 @@ extern void FSLabStartupStage(NSString *stage, NSString *detail);
     [self.appleLayer removeFromSuperlayer];
     self.appleLayer = nil;
     self.apple = nil;
+}
+
+- (void)startNativeMKV {
+    self.started = [NSDate date];
+    self.nativeMKV = SLCreateNativeMKV();
+    self.nativeMKV.layer.frame = self.surface.bounds;
+    [self.surface.layer addSublayer:self.nativeMKV.layer];
+    self.fsProfileEnabled = [NSUserDefaults.standardUserDefaults boolForKey:@"labProfileThreads"];
+    self.fsProfileLight = [NSUserDefaults.standardUserDefaults boolForKey:@"labProfileLight"];
+    FSLabSetOperationProfiling(0);
+    [self.nativeMKV setPaused:self.paused];
+    [self.nativeMKV open:self.url offset:self.offset];
 }
 
 - (void)startFS {
@@ -426,6 +444,7 @@ extern void FSLabStartupStage(NSString *stage, NSString *detail);
     [self.chrome setPlaying:!paused];
     if (self.ready && paused && !self.seekPending) [self.timer invalidate];
     else [self scheduleTick:0.4];
+    [self.nativeMKV setPaused:paused];
     if (paused) {
         [self.fs pause];
         [self.apple pause];
@@ -456,7 +475,7 @@ extern void FSLabStartupStage(NSString *stage, NSString *detail);
     BOOL pending = self.seekPending;
     self.seekSequence = sequence;
     self.seekPending = YES;
-    if (self.savedDuration <= 0 || (!self.apple && !self.fs.isPreparedToPlay)) {
+    if (self.savedDuration <= 0 || (!self.nativeMKV && !self.apple && !self.fs.isPreparedToPlay)) {
         [self completeSeek:NO time:0];
         return;
     }
@@ -466,7 +485,18 @@ extern void FSLabStartupStage(NSString *stage, NSString *detail);
         if (!pending) [self issueFSSeek];
         return;
     }
-    self.seekExpires = NSProcessInfo.processInfo.systemUptime + 10;
+    self.seekExpires = NSProcessInfo.processInfo.systemUptime + 12;
+    if (self.nativeMKV) {
+        self.nativeSeekDispatched = NO;
+        __weak SLPlayer *weakSelf = self;
+        [self.nativeMKV seek:self.seekTarget completion:^(BOOL success) {
+            SLPlayer *player = weakSelf;
+            if (!player || player.closed || player.seekSequence != sequence || !player.seekPending) return;
+            if (!success) [player completeSeek:NO time:0];
+            else player.nativeSeekDispatched = YES;
+        }];
+        return;
+    }
     AVPlayer *engine = self.apple;
     [engine.currentItem cancelPendingSeeks];
     __weak SLPlayer *weakSelf = self;
@@ -851,13 +881,15 @@ static NSString *SLThreadSubsystem(NSString *name) {
 }
 
 - (void)tick {
-    double time = self.fs ? self.fs.currentPlaybackTime : CMTimeGetSeconds(self.apple.currentTime);
+    double time = self.nativeMKV ? self.nativeMKV.time : (self.fs ? self.fs.currentPlaybackTime : CMTimeGetSeconds(self.apple.currentTime));
     double duration = self.fs ?
         (self.ready && [self.format isEqual:@"mkv"] && self.savedDuration>0 ? self.savedDuration : self.fs.duration) : CMTimeGetSeconds(self.apple.currentItem.duration);
+    if (self.nativeMKV) duration = self.nativeMKV.duration;
     BOOL expired = !self.ready && -self.started.timeIntervalSinceNow > 18;
     BOOL failed = self.fs ? self.fs.playbackSchedule == FSPlayerPlaybackScheduleError :
         self.apple.currentItem.status == AVPlayerItemStatusFailed;
-    if (failed || expired) {
+    if (self.nativeMKV.failure) self.playbackFailure = self.nativeMKV.failure;
+    if (failed || expired || self.nativeMKV.failure) {
         if (!self.playbackFailure) self.playbackFailure = self.fs ?
             (expired ? @"FSPlayer timed out waiting for H.264 VideoToolbox output" : @"FSPlayer playback failed") :
             (self.apple.currentItem.error.localizedDescription ?: @"AVPlayer startup timed out");
@@ -869,10 +901,11 @@ static NSString *SLThreadSubsystem(NSString *name) {
     if (!self.ready) {
         BOOL output = self.fs ? [self fsVideoToolboxOutput] && self.fsFirstFrameReady && time > 0 :
             self.apple.currentItem.status == AVPlayerItemStatusReadyToPlay;
+        if (self.nativeMKV) output = self.nativeMKV.primed;
         if (!output || self.seeking) return;
         // Wait for seekability and duration before restoring a saved position.
         if (self.offset >= 5 && (!duration || (self.fs && !self.fs.isPreparedToPlay))) return;
-        double target = MSResumePosition(self.offset, duration);
+        double target = self.nativeMKV ? 0 : MSResumePosition(self.offset, duration);
         if (target > 0) {
             if (self.fs) {
                 if (!self.fsResumeConfirmed) {
@@ -909,8 +942,8 @@ static NSString *SLThreadSubsystem(NSString *name) {
         }
         if (self.apple && time <= 0) return;
         self.ready = YES;
-        if (self.fs && self.fsProfileEnabled) [self startLabThreadProfile];
-        else if (self.fs && self.fsProfileLight) [self startLabLightProfile];
+        if ((self.fs || self.nativeMKV) && self.fsProfileEnabled) [self startLabThreadProfile];
+        else if ((self.fs || self.nativeMKV) && self.fsProfileLight) [self startLabLightProfile];
         self.readyAt=NSProcessInfo.processInfo.systemUptime;
         self.startupSeconds=self.readyAt-self.startupStarted;
         if (self.collectBatteryDiagnostics) {
@@ -929,11 +962,17 @@ static NSString *SLThreadSubsystem(NSString *name) {
         NSString *active=self.fs ?
             (self.fsNativePresentation ? @"FSPlayer · Apple samples · VideoToolbox" : @"FSPlayer · Metal · VideoToolbox") :
             ([self.format isEqual:@"mp4"]?@"AVPlayer · Direct MP4":[@"AVPlayer · " stringByAppendingString:format.length?format:@"Direct playback"]);
+        if (self.nativeMKV) active = @"Experimental MKV · Apple compressed samples";
         [self.chrome setEngineIndicator:active];
         [self.chrome setLoading:NO];
         [self.chrome setPlaying:!self.paused];
         [self.chrome updateTime:time duration:duration confirmed:YES];
         self.report(@"ready", time, duration);
+    }
+    if (!self.seekPending && self.nativeMKV.ended) {
+        self.savedTime = time;
+        [self finish:@"ended"];
+        return;
     }
     double uptime = NSProcessInfo.processInfo.systemUptime;
     BOOL waiting=self.fs ? (self.fs.loadState & FSPlayerLoadStateStalled) != 0 :
@@ -944,7 +983,8 @@ static NSString *SLThreadSubsystem(NSString *name) {
             (self.fs || time <= self.savedTime) uptime:uptime];
     if (self.seekPending) {
         BOOL expiredSeek = uptime >= self.seekExpires;
-        if (expiredSeek) [self completeSeek:NO time:0];
+        if (self.nativeMKV.primed && self.nativeSeekDispatched) [self completeSeek:YES time:time];
+        else if (expiredSeek) [self completeSeek:NO time:0];
         return;
     }
     if (self.seekConfirmedAt > 0) {
@@ -1002,6 +1042,18 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian) {
         @"earlyBufferSeconds":@(earlyBuffer),
         @"ongoingBufferSeconds":@(MAX(0,self.bufferingDuration+pendingBuffer-earlyBuffer)),
         @"decoderEvidence":self.fs?(self.fs.monitor.vdecoder ?: @"No decoded frame observed"):@"AVPlayer active decoder not exposed"} mutableCopy];
+    if (self.nativeMKV) {
+        [d addEntriesFromDictionary:self.nativeMKV.metrics];
+        d[@"engine"] = @"Native compressed MKV (experimental)";
+        d[@"path"] = @"Independent Matroska demux and Apple sample synchronizer";
+        d[@"renderer"] = @"Apple compressed samples";
+        d[@"hardware"] = @"System managed; selected decoder unavailable";
+        d[@"decoderEvidence"] = @"Compressed H.264 submitted; hardware selection unverified";
+        d[@"networkPath"] = self.localPlayback ? @"Local file" : @"FFmpeg HTTPS AVIO";
+        d[@"audioPath"] = @"FFmpeg AAC/AC3 to PCM; Apple audio renderer";
+        d[@"profileEnabled"] = @(self.fsProfileEnabled);
+        if (self.fsProfile) d[@"threadProfile"] = self.fsProfile;
+    }
     if (self.fs) {
         d[@"configuration"] = self.fsDeadlineMode ? @"Deadline schedule / 15 s bridge" : @"Build 3 schedule / 8 s bridge";
         d[@"profileEnabled"] = @(self.fsProfileEnabled);
@@ -1090,7 +1142,7 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian) {
     if (self.closed) return;
     // Capture the final native position before tearing down either engine.
     if (self.ready && !self.seekPending && !self.seekConfirmedAt && [event isEqualToString:@"closed"]) {
-        double t = self.fs ? self.fs.currentPlaybackTime : CMTimeGetSeconds(self.apple.currentTime);
+        double t = self.nativeMKV ? self.nativeMKV.time : (self.fs ? self.fs.currentPlaybackTime : CMTimeGetSeconds(self.apple.currentTime));
         if (isfinite(t) && t >= 0) self.savedTime = t;
     }
     if ([event isEqual:@"failed"] && [self.format isEqual:@"mkv"])
@@ -1101,6 +1153,9 @@ static NSString *SLCodecLabel(uint32_t code, BOOL littleEndian) {
     self.probe=nil;
     [self.timer invalidate];
     [self removeApple];
+    [self.nativeMKV.layer removeFromSuperlayer];
+    [self.nativeMKV close];
+    self.nativeMKV = nil;
     if (self.fs) {
         if (self.fsPreparedObserver) [NSNotificationCenter.defaultCenter removeObserver:self.fsPreparedObserver];
         self.fsPreparedObserver = nil;

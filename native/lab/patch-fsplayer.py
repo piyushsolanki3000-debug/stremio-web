@@ -639,3 +639,8 @@ replace(metal_view, "    CVReturn ret = CVMetalTextureCacheCreate(kCFAllocatorDe
 replace(metal_view, """    self.commandQueue = [self.device newCommandQueue];
     if (!self.commandQueue) {""", """    if (!self.labNativeMode) self.commandQueue = [self.device newCommandQueue];
     if (!self.labNativeMode && !self.commandQueue) {""")
+
+# Separate engine shares the already linked FFmpeg libraries. It does not
+# instantiate FSPlayer or use IJKPlayer's playback/scheduler queues.
+for filename in ("SLNativeMKV.h", "SLNativeMKV.m"):
+    Path("ijkmedia", filename).write_bytes(Path(__file__).with_name(filename).read_bytes())
