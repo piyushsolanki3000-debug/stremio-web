@@ -17,8 +17,14 @@
 - (void)labFlushInlineVideo {
     if (!self.labNativeLayer) return;
     self.labNativeSeeking = YES;
+    [self.renderSnapshotLock lock];
+    self.currentFrame = nil;
+    self.drawingFrame = nil;
+    self.lastDrawnFrame = nil;
+    [self.renderSnapshotLock unlock];
     [self.labNativeLayer flushAndRemoveImage];
     self.labNativeLastBuffer = nil;
+    self.labFirstFrameSubmitted = NO;
 }
 
 - (void)labResumeInlineVideoAfterSeek {

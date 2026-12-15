@@ -46,6 +46,7 @@ int FSLabUsePacketCache(void) {
 
 #include <mach/mach.h>
 #include <pthread.h>
+#include <time.h>
 #import <os/log.h>
 #import <os/signpost.h>
 static _Atomic int labProfileOperations;
@@ -56,7 +57,8 @@ static os_log_t FSLabOperationLog(void) {
     dispatch_once(&once, ^{ log = os_log_create("com.stremiolite.lab", "PlaybackOperations"); });
     return log;
 }
-static _Atomic uint64_t labProfileSeen[4], labProfileSamples[4], labProfileCPU[4];
+static _Atomic uint64_t labProfileSeen[4], labProfileSamples[4], labProfileCPU[4], labProfileElapsed[4];
+static _Thread_local uint64_t labProfileElapsedStart[4];
 
 __attribute__((visibility("default"))) void FSLabSetOperationProfiling(int enabled) {
     atomic_store_explicit(&labProfileOperations, 0, memory_order_relaxed);
@@ -64,6 +66,7 @@ __attribute__((visibility("default"))) void FSLabSetOperationProfiling(int enabl
         atomic_store_explicit(&labProfileSeen[i], 0, memory_order_relaxed);
         atomic_store_explicit(&labProfileSamples[i], 0, memory_order_relaxed);
         atomic_store_explicit(&labProfileCPU[i], 0, memory_order_relaxed);
+        atomic_store_explicit(&labProfileElapsed[i], 0, memory_order_relaxed);
     }
     @synchronized (FSMetalView.class) { labProfileContexts = [NSMutableDictionary dictionary]; }
     atomic_store_explicit(&labProfileOperations, enabled, memory_order_relaxed);
@@ -80,17 +83,29 @@ static uint64_t FSLabCurrentCPU(void) {
         (uint64_t)(info.system_time.microseconds + info.user_time.microseconds);
 }
 
+static uint64_t FSLabMonotonicMicroseconds(void) {
+    struct timespec now = {0};
+    if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) return 0;
+    return (uint64_t)now.tv_sec * 1000000 + (uint64_t)now.tv_nsec / 1000;
+}
+
 uint64_t FSLabProfileBegin(unsigned kind) {
     if (!atomic_load_explicit(&labProfileOperations, memory_order_relaxed)) return 0;
     // Sample one in 64 invocations. No CPU queries run with profiling off.
     if (atomic_fetch_add_explicit(&labProfileSeen[kind], 1, memory_order_relaxed) % 64) return 0;
-    return FSLabCurrentCPU();
+    uint64_t cpu = FSLabCurrentCPU();
+    if (cpu) labProfileElapsedStart[kind] = FSLabMonotonicMicroseconds();
+    return cpu;
 }
 
 void FSLabProfileEnd(unsigned kind, uint64_t start) {
     if (!start) return;
+    uint64_t elapsedEnd = FSLabMonotonicMicroseconds();
+    uint64_t elapsedStart = labProfileElapsedStart[kind];
     uint64_t end = FSLabCurrentCPU();
     if (!end || end < start) return;
+    if (elapsedStart && elapsedEnd >= elapsedStart)
+        atomic_fetch_add_explicit(&labProfileElapsed[kind], elapsedEnd - elapsedStart, memory_order_relaxed);
     uint64_t previous = atomic_fetch_add_explicit(&labProfileSamples[kind], 1, memory_order_relaxed);
     if (!previous) {
         @autoreleasepool {
@@ -123,7 +138,8 @@ __attribute__((visibility("default"))) NSDictionary *FSLabOperationProfile(void)
         if (samples) report[labels[i]] = @{
             @"calls": @(atomic_load_explicit(&labProfileSeen[i], memory_order_relaxed)),
             @"samples": @(samples), @"firstObservedContext": contexts[@(i)] ?: @{},
-            @"sampledCPUSeconds": @(atomic_load_explicit(&labProfileCPU[i], memory_order_relaxed)/1e6)};
+            @"sampledCPUSeconds": @(atomic_load_explicit(&labProfileCPU[i], memory_order_relaxed)/1e6),
+            @"sampledElapsedSeconds": @(atomic_load_explicit(&labProfileElapsed[i], memory_order_relaxed)/1e6)};
     }
     return report;
 }

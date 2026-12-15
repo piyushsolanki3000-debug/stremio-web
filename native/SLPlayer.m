@@ -333,7 +333,7 @@ extern void FSLabStartupStage(NSString *stage, NSString *detail);
             SLPlayer *player = weakSelf;
             if (player && !player.closed) {
                 player.fsFirstFrameReady = YES;
-                player.fsGPUReadyAt = NSProcessInfo.processInfo.systemUptime;
+                if (player.fsGPUReadyAt <= 0) player.fsGPUReadyAt = NSProcessInfo.processInfo.systemUptime;
                 if (!player.ready) [player tick];
             }
         }];
@@ -879,6 +879,7 @@ static NSString *SLThreadSubsystem(NSString *name) {
                     if (!self.seeking && !self.resumeRequested) {
                         self.resumeRequested = YES;
                         self.fsResumeIssuedAt = NSProcessInfo.processInfo.systemUptime;
+                        if (self.fsNativePresentation) self.fsFirstFrameReady = NO;
                         self.fs.currentPlaybackTime = target;
                     }
                     return;

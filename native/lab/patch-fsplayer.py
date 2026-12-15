@@ -601,3 +601,7 @@ replace(wrapper, """        case FFP_MSG_ACCURATE_SEEK_COMPLETE: {""",
         """        case FFP_MSG_ACCURATE_SEEK_COMPLETE: {
             if ([_view isKindOfClass:FSMetalView.class])
                 [(FSMetalView *)_view labResumeInlineVideoAfterSeek];""")
+
+replace(metal_view, """    [self updateBackgroundTransparencyForFrame:currentAttach force:NO];""",
+        """    if (!self.labNativeMode)
+        [self updateBackgroundTransparencyForFrame:currentAttach force:NO];""")
