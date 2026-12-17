@@ -42,6 +42,13 @@ jobs:
         run: pnpm test
       - name: Lint
         run: pnpm lint
+      - name: Include Stremio Lite in Pages artifact
+        run: |
+          mkdir -p build/lite
+          cp -a lite/. build/lite/
+          test -f build/lite/index.html
+          test -f build/lite/playback-lab.html
+          grep -q 'Version 157' build/lite/index.html
       - name: Upload Pages preview
         if: (github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork == false) && github.actor != 'dependabot[bot]'
         uses: actions/upload-artifact@v7
