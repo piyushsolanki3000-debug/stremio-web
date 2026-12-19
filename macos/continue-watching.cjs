@@ -23,7 +23,10 @@ window.seedContinue = function () {
   ];
   getMeta = function (m, done) {
     done(null,{meta:{id:m.id,name:m.name,type:m.type,videos:m.type==='series'?
-      [{id:video,season:3,episode:5,title:'The right episode'}]:undefined}});
+      [{id:video,season:3,episode:5,title:'The right episode',thumbnail:'https://media.test/episode.jpg'},
+       {id:'tt1234567:3:6',season:3,episode:6,title:'Another episode'},
+       {id:'tt1234567:1:1',season:1,episode:1,title:'Pilot'},
+       {id:'tt1234567:0:1',season:0,episode:1,title:'Special'}]:undefined}});
   };
   api = function (path, payload, done) { done(null,[]); };
   request = function (url, done) {
@@ -35,6 +38,10 @@ window.seedContinue = function () {
   show('homePanel');
   renderContinue();
   window.currentVideo = function () { return playingRecord.video; };
+  window.episodeMetadata = function (mode) {
+    if (mode==='restore') liteEpisodeContext=window.savedEpisodeMetadata;
+    else { window.savedEpisodeMetadata=liteEpisodeContext; liteEpisodeContext=null; }
+  };
   window.currentOffset = function (id) { return libraryItems.find(item => item.state.video_id===id).state.timeOffset; };
 };
 function ipadCompatibility(st) {`);
@@ -64,13 +71,47 @@ function ipadCompatibility(st) {`);
       assert(current.requested.includes(fixture.id) || current.requested.includes(encodeURIComponent(fixture.id)));
       assert.equal(current.play.offset,fixture.offset);
       assert.equal(current.play.format,fixture.format);
+      const menu = (action,value) => page.evaluate(({token,action,value}) => {
+        const previous = messages.length;
+        liteNativeInterfaceAction(token,action,value,42,0);
+        return messages.slice(previous).filter(message=>message.menu).at(-1)?.menu;
+      },{token:current.play.token,action,value});
+      await page.evaluate(token=>liteNativePlayback(token,'ready',42,120,0),current.play.token);
+      if(fixture.format==='mkv'){
+        const original = await menu('episodes');
+        assert.equal(original.page,'episodes:3');
+        assert.equal(original.rows.find(row=>row.current).title,'The right episode');
+        assert(Array.isArray(original.rows.find(row=>row.current).artwork));
+        const picker = await menu('seasons');
+        assert.deepEqual(picker.rows.map(row=>row.title),['Season 1','Season 3','Specials']);
+        const season = await menu('select',picker.rows[0].id);
+        assert.equal(season.page,'episodes:1');
+        assert.equal(season.rows[0].title,'Pilot');
+        await page.evaluate(()=>episodeMetadata('hide'));
+        const loading=await menu('episodes');
+        assert.match(loading.rows[0].title,/loading/);
+        await page.evaluate(()=>episodeMetadata('restore'));
+        assert.equal((await menu('select',loading.rows[1].id)).page,'episodes:3');
+      }else assert.equal(await menu('episodes'),undefined);
       await page.evaluate(token => {
-        liteNativePlayback(token,'ready',42,120,0);
         liteNativePlayback(token,'closed',54,120,0);
       },current.play.token);
       const updated = await page.evaluate(id => currentOffset(id),fixture.id);
       assert.equal(updated,54000);
     }
-    console.log('Continue Watching cards resolved the saved episode and movie, dispatched the resume offset, and updated progress on close.');
+    await page.goto('https://mac.test/',{waitUntil:'domcontentloaded'});
+    await page.evaluate(() => seedContinue());
+    await page.getByRole('button',{name:'Continue playing Saved episode'}).click();
+    await page.waitForFunction(() => messages.some(message => message.action==='play'));
+    await page.evaluate(() => {
+      const {token} = messages.find(message => message.action==='play');
+      liteNativePlayback(token,'ready',42,120,0);
+      liteNativeInterfaceAction(token,'episodes',null,54,0);
+      const {menu} = messages.filter(message=>message.menu?.page==='episodes:3').at(-1);
+      liteNativeInterfaceAction(token,'select',menu.rows.find(row=>row.title==='Another episode').id,54,0);
+    });
+    await page.waitForFunction(() => requested.some(url => decodeURIComponent(url).includes('tt1234567:3:6')));
+    assert.equal(await page.evaluate(() => currentOffset('tt1234567:3:5')),54000);
+    console.log('Continue Watching, season order, artwork arrays, missing metadata, movie guard, and episode switching with prior progress passed.');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

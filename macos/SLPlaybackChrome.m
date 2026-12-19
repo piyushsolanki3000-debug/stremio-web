@@ -16,6 +16,23 @@
 }
 @end
 
+@interface SLPanelSurface : NSView
+@end
+@implementation SLPanelSurface
+- (void)drawRect:(NSRect)dirtyRect {
+    NSBezierPath *surface = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(self.bounds,.5,.5)
+        xRadius:14 yRadius:14];
+    [[NSColor colorWithWhite:.075 alpha:.94] setFill];
+    [surface fill];
+    [[NSColor colorWithWhite:1 alpha:.16] setStroke];
+    [surface stroke];
+}
+- (void)setFrameSize:(NSSize)size {
+    [super setFrameSize:size];
+    self.needsDisplay = YES;
+}
+@end
+
 static NSString *SLMenuText(id value) {
     return [value isKindOfClass:NSString.class] ? value : nil;
 }
@@ -408,6 +425,18 @@ static NSURL *SLMenuArtworkURL(id artwork) {
     return button;
 }
 
+- (NSTextField *)menuText:(NSString *)title secondary:(BOOL)secondary {
+    NSTextField *text = [self label:12];
+    text.stringValue = title;
+    if (secondary) text.textColor = NSColor.secondaryLabelColor;
+    return text;
+}
+
+- (void)captionOpacityChanged:(NSSlider *)slider {
+    [NSUserDefaults.standardUserDefaults setDouble:slider.doubleValue forKey:@"macCaptionBackground"];
+    [self layoutCaption];
+}
+
 - (void)refreshVolumeButton:(SLActionButton *)button {
     button.title = self.volume.doubleValue > 0 ? @"Mute" : @"Unmute";
     [button setAccessibilityLabel:button.title];
@@ -447,7 +476,7 @@ static NSURL *SLMenuArtworkURL(id artwork) {
     self.menuAnchor = anchor;
     self.updatingMenu = NO;
     self.thumbnailTasks = [NSMutableArray array];
-    self.panelShell = [NSView new];
+    self.panelShell = [SLPanelSurface new];
     self.panelShell.wantsLayer = YES;
     self.panelShell.layer.cornerRadius = 14;
     self.panelShell.layer.shadowColor = NSColor.blackColor.CGColor;
@@ -458,9 +487,6 @@ static NSURL *SLMenuArtworkURL(id artwork) {
     self.panel.wantsLayer = YES;
     self.panel.layer.cornerRadius = 14;
     self.panel.layer.masksToBounds = YES;
-    self.panel.layer.borderWidth = 1;
-    self.panel.layer.borderColor = [NSColor colorWithWhite:1 alpha:.14].CGColor;
-    self.panel.layer.backgroundColor = [NSColor colorWithWhite:.075 alpha:.94].CGColor;
     self.panel.hasVerticalScroller = YES;
     self.panel.scrollerStyle = NSScrollerStyleOverlay;
     self.panel.autohidesScrollers = YES;
@@ -476,7 +502,7 @@ static NSURL *SLMenuArtworkURL(id artwork) {
     [list addArrangedSubview:heading];
     if ([menu[@"back"] respondsToSelector:@selector(boolValue)] && [menu[@"back"] boolValue])
         [list addArrangedSubview:[self menuButton:@"‹  Back" action:@"menuBack" selected:NO]];
-    if ([page hasPrefix:@"episodes:"] || ([menu[@"seasonPicker"] respondsToSelector:@selector(boolValue)] && [menu[@"seasonPicker"] boolValue])) {
+    if ([menu[@"seasonPicker"] respondsToSelector:@selector(boolValue)] && [menu[@"seasonPicker"] boolValue]) {
         SLActionButton *season = [self menuButton:[title stringByAppendingString:@"  ▾"] action:@"seasons" selected:NO];
         [list addArrangedSubview:season];
     }
@@ -531,11 +557,12 @@ static NSURL *SLMenuArtworkURL(id artwork) {
         if (url) {
             NSImageView *thumbnail = [NSImageView new];
             thumbnail.imageScaling = NSImageScaleProportionallyUpOrDown;
-            thumbnail.image = [self.menuThumbnails objectForKey:url];
+            NSImage *cached = [self.menuThumbnails objectForKey:url];
+            thumbnail.image = cached ?: [NSImage imageWithSystemSymbolName:@"film" accessibilityDescription:nil];
             [thumbnail.widthAnchor constraintEqualToConstant:60].active = YES;
             [thumbnail.heightAnchor constraintEqualToConstant:35].active = YES;
             entry = [NSStackView stackViewWithViews:@[thumbnail,copy]];
-            if (!thumbnail.image) {
+            if (!cached) {
                 __weak NSImageView *weakThumbnail = thumbnail;
                 NSCache *cache = self.menuThumbnails;
                 NSURLSessionDataTask *task = [NSURLSession.sharedSession dataTaskWithURL:url completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
@@ -562,6 +589,14 @@ static NSURL *SLMenuArtworkURL(id artwork) {
         [list addArrangedSubview:entry];
     }
     if ([page isEqual:@"audio"]) [list addArrangedSubview:[self menuVolumeRow]];
+    if ([page isEqual:@"mac-appearance"]) {
+        NSNumber *opacity = [NSUserDefaults.standardUserDefaults objectForKey:@"macCaptionBackground"] ?: @.62;
+        NSSlider *slider = [NSSlider sliderWithValue:opacity.doubleValue minValue:0 maxValue:1
+            target:self action:@selector(captionOpacityChanged:)];
+        [slider setAccessibilityLabel:@"Caption background opacity"];
+        [slider.widthAnchor constraintEqualToConstant:115].active = YES;
+        [list addArrangedSubview:[NSStackView stackViewWithViews:@[[self menuText:@"Opacity" secondary:YES],slider]]];
+    }
     if ([page isEqual:@"subtitles"])
         [list addArrangedSubview:[self menuButton:@"Caption style…" action:@"captionAppearance" selected:NO]];
     list.frame = NSMakeRect(0,0,324,MAX(1,ceil(list.fittingSize.height)));
@@ -632,7 +667,21 @@ static NSURL *SLMenuArtworkURL(id artwork) {
         @{@"title":@"Raise", @"id":@"position:1"}, @{@"title":@"Lower", @"id":@"position:-1"},
         @{@"title":@"Toggle text shadow", @"id":@"shadow:toggle"}
     ];
-    [self showMenu:@{@"title":@"Subtitle appearance",@"page":@"mac-appearance",@"rows":rows}];
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    double size = [defaults doubleForKey:@"macCaptionSize"] ?: 22;
+    NSNumber *opacity = [defaults objectForKey:@"macCaptionBackground"] ?: @.62;
+    NSMutableArray *choices = [NSMutableArray arrayWithCapacity:rows.count];
+    for (NSDictionary *row in rows) {
+        NSString *identifier = row[@"id"];
+        BOOL selected = ([identifier hasPrefix:@"size:"] && [[identifier substringFromIndex:5] doubleValue] == size) ||
+            ([identifier hasPrefix:@"background:"] && [[identifier substringFromIndex:11] doubleValue] == opacity.doubleValue);
+        if (selected) {
+            NSMutableDictionary *marked = [row mutableCopy];
+            marked[@"selected"] = @YES;
+            [choices addObject:marked];
+        } else [choices addObject:row];
+    }
+    [self showMenu:@{@"title":@"Subtitle appearance",@"page":@"mac-appearance",@"rows":choices}];
     self.appearanceMenu = YES;
 }
 - (void)changeAppearance:(NSString *)choice {
@@ -650,6 +699,7 @@ static NSURL *SLMenuArtworkURL(id artwork) {
         [defaults setBool:setting && !setting.boolValue forKey:@"macCaptionShadow"];
     }
     [self layoutCaption];
+    [self showAppearance];
 }
 - (void)layoutCaption {
     NSString *text = self.caption.stringValue;

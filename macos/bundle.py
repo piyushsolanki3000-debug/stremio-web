@@ -43,7 +43,8 @@ change("var quickStart=!!(m.quickResume&&el('smartAuto').checked&&!applePreferre
        "var quickStart=!!(m.quickResume&&(m.resumeRequested||el('smartAuto').checked)&&!applePreferred()&&")
 start = source.index("function streams(id,fresh,manual)")
 end = source.index("if(quickStart){", start)
-stream_code = source[start:end].replace("el('smartAuto').checked","(m.resumeRequested||el('smartAuto').checked)").replace('el("smartAuto").checked','(m.resumeRequested||el("smartAuto").checked)')
+stream_code = source[start:end].replace("function streams(id,fresh,manual)", "function streams(id,fresh,manual,episodeAutoplay)")
+stream_code = stream_code.replace("el('smartAuto').checked","(episodeAutoplay||m.resumeRequested||el('smartAuto').checked)").replace('el("smartAuto").checked','(episodeAutoplay||m.resumeRequested||el("smartAuto").checked)')
 # The preflight overlay cannot see errors on the hidden browsing page. Offer
 # a native source panel with retry even if the first search produced no rows.
 stream_code = stream_code.replace("el('litePlayerStatus').textContent='Choose a source';",
@@ -81,4 +82,13 @@ change("    step('liteSubtitleDelayReadout','Subtitle delay');", """    step('li
     nativeUIKitRow(rows,'Reset delay',function(){el('macResetSubtitleDelay').click();draw()});""")
 change("    ['subtitleStatus','liteAutoSyncStatus'].forEach(function(id){",
        "    ['liteAutoSyncStatus'].forEach(function(id){")
+change("meta:meta,play:function(id){saveLocal();show('detail');streams(id,false,false)}",
+       "meta:meta,play:function(id,episodeAutoplay){saveLocal();show('detail');streams(id,false,false,episodeAutoplay)}")
+change("if(ep.id!==rec.video)ctx.play(ep.id);", """if(ep.id!==rec.video){
+          if(!rec.native.seekPending){
+            nativeUIKitRememberResume(rec,rec.native.time,rec.native.duration);
+            if(el('autoSync').checked)syncProgress(true);
+          }
+          ctx.play(ep.id,true);
+        }""")
 path.write_text(source)
