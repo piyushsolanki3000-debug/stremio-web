@@ -30,7 +30,11 @@ for name in ('SLPlayer.h', 'SLPlayer.m', 'main.m'):
         start = source.index('    CGSize size = self.view.bounds.size;')
         end = source.index('    [CATransaction begin];',start)
         source = source[:start]+'    self.surface.frame = self.view.bounds;\n'+source[end:]
-        change('    self.vlc.libraryInstance.loggers = nil;', '')
+        change('    self.vlc.libraryInstance.loggers = nil;', '''    if ([NSProcessInfo.processInfo.arguments containsObject:@"--playback-smoke"]) {
+        VLCConsoleLogger *logger = [VLCConsoleLogger new];
+        logger.level = VLCLogLevelDebug;
+        self.vlc.libraryInstance.loggers = @[logger];
+    }''')
         change('NSView *video = [[NSView alloc] initWithFrame:self.surface.bounds];',
                'VLCVideoView *video = [[VLCVideoView alloc] initWithFrame:self.surface.bounds];')
         change('    self.vlc.drawable = video;', '    [self.vlc setVideoView:video];')
