@@ -20,7 +20,9 @@ for name in ('SLPlayer.h', 'SLPlayer.m', 'main.m'):
             change(old,new)
     source = source.replace('NSViewAutoresizingFlexibleWidth','NSViewWidthSizable').replace('NSViewAutoresizingFlexibleHeight','NSViewHeightSizable')
     if name == 'SLPlayer.m':
-        change('<MobileVLCKit/MobileVLCKit.h>', '<VLCKit/VLCKit.h>')
+        change('#import <MobileVLCKit/MobileVLCKit.h>', '#import <VLCKit/VLCKit.h>\n#import "SLMacVLCVideo.h"')
+        change('@property(nonatomic,strong) VLCMediaPlayer *vlc;', '@property(nonatomic,strong) VLCMediaPlayer *vlc;\n@property(nonatomic,strong) NSView *vlcView;\n@property(nonatomic,strong) SLMacVLCVideo *fallbackView;\n@property BOOL useFallbackOutput;')
+
         change('        self.modalPresentationStyle = UIModalPresentationFullScreen;','')
         change('- (void)viewDidLoad {','- (void)loadView { self.view = [[NSView alloc] initWithFrame:NSMakeRect(0,0,1100,700)]; }\n\n- (void)viewDidLoad {')
         change('    self.view.backgroundColor = UIColor.blackColor;', '    self.view.wantsLayer = YES;\n    self.view.layer.backgroundColor = NSColor.blackColor.CGColor;')
@@ -35,23 +37,35 @@ for name in ('SLPlayer.h', 'SLPlayer.m', 'main.m'):
         logger.level = kVLCLogLevelDebug;
         self.vlc.libraryInstance.loggers = @[logger];
     }''')
-        change('NSView *video = [[NSView alloc] initWithFrame:self.surface.bounds];',
-               'VLCVideoView *video = [[VLCVideoView alloc] initWithFrame:self.surface.bounds];')
-        change('    self.vlc.drawable = video;', '    [self.vlc setVideoView:video];')
-        change('    self.vlc.media = [VLCMedia mediaWithURL:self.url];', '''    self.vlc.media = [VLCMedia mediaWithURL:self.url];
-    if ([NSProcessInfo.processInfo.arguments containsObject:@"--playback-smoke"]) {
-        [self.vlc.media addOption:@":vout=dummy"];
-        [self.vlc.media addOption:@":aout=dummy"];
-        [self.vlc.media addOption:@":avcodec-hw=none"];
-    }''')
-
+        change('    NSView *video = [[NSView alloc] initWithFrame:self.surface.bounds];', '''    [self.vlcView removeFromSuperview];
+    self.fallbackView = nil;
+    NSView *video;
+    if (self.useFallbackOutput || [NSProcessInfo.processInfo.arguments containsObject:@"--playback-smoke"]) {
+        self.fallbackView = [[SLMacVLCVideo alloc] initWithFrame:self.surface.bounds];
+        video = self.fallbackView;
+    } else video = [[VLCVideoView alloc] initWithFrame:self.surface.bounds];
+    self.vlcView = video;''')
+        change('    self.vlc.drawable = video;', '    if (!self.fallbackView) [self.vlc setVideoView:(VLCVideoView *)video];')
         change('    self.vlc = [[VLCMediaPlayer alloc] initWithOptions:@[@"--quiet", @"--no-video-title-show", @"--no-osd", @"--avcodec-hw=any"]];', '''    NSMutableArray *options = [@[@"--quiet", @"--no-video-title-show", @"--no-osd", @"--avcodec-hw=any", @"--stats"] mutableCopy];
-    // Hosted virtual Macs can lack a CGL context or audio device.
     if ([NSProcessInfo.processInfo.arguments containsObject:@"--playback-smoke"])
-        [options addObjectsFromArray:@[@"--vout=dummy", @"--aout=dummy", @"--avcodec-hw=none"]];
-    self.vlc = [[VLCMediaPlayer alloc] initWithOptions:options];''')
-        change('self.vlc.media.statistics.displayedPictures > 0 :',
-               '(self.vlc.media.statistics.displayedPictures > 0 || self.vlc.videoSize.width > 0) :')
+        [options addObjectsFromArray:@[@"--aout=dummy", @"--avcodec-hw=none"]];
+    self.vlc = self.fallbackView ? [self.fallbackView playerWithOptions:options] :
+        [[VLCMediaPlayer alloc] initWithOptions:options];
+    if (!self.vlc) { [self finish:@"failed"]; return; }''')
+        change('    self.vlc.libraryInstance.loggers = nil;', '')
+        change('    BOOL expired = !self.ready && -self.started.timeIntervalSinceNow > 18;', '''
+    if (self.vlc && !self.ready && !self.fallbackView && !self.useFallbackOutput &&
+        !self.vlc.hasVideoOut && time > 1.5 && -self.started.timeIntervalSinceNow > 2) {
+        [MSVLCRetirement retire:self.vlc completion:nil];
+        self.vlc = nil;
+        self.useFallbackOutput = YES;
+        self.resumeRequested = NO;
+        [self startVLC];
+        return;
+    }
+    BOOL expired = !self.ready && -self.started.timeIntervalSinceNow > 18;''')
+        change('self.vlc.hasVideoOut && time > 0 &&\n            self.vlc.media.statistics.displayedPictures > 0 :',
+               'time > 0 && (self.fallbackView ? self.fallbackView.receivedFrame :\n            self.vlc.hasVideoOut && (self.vlc.media.statistics.displayedPictures > 0 || self.vlc.videoSize.width > 0)) :')
         change('    if (failed || (!self.ready && expired)) {', '''    if (failed || (!self.ready && expired)) {
         if (self.vlc) NSLog(@"Desktop VLC readiness failed (state=%ld, vout=%d, time=%.2f, dimensions=%.0fx%.0f, pictures=%ld)",
             (long)vlcState, self.vlc.hasVideoOut, time, self.vlc.videoSize.width, self.vlc.videoSize.height,
@@ -155,7 +169,7 @@ for name in ('SLPlayer.h', 'SLPlayer.m', 'main.m'):
             }
             if ([event isEqual:@"seekFailed"]) exit(4);
             if ([event isEqual:@"seeked"] && ready && fabs(time-1)<0.5) {
-                puts([format isEqual:@"mkv"] ? "MKV headless decode, track discovery, switch requests and seek passed" : "MP4 playback and seek passed");
+                puts([format isEqual:@"mkv"] ? "MKV VLC frame delivery, track discovery, switch requests and seek passed" : "MP4 playback and seek passed");
                 exit(0);
             }
         }];
