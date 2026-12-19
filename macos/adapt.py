@@ -75,6 +75,25 @@ for name in ('SLPlayer.h', 'SLPlayer.m', 'main.m'):
     self.vlc = self.fallbackView ? [self.fallbackView playerWithOptions:options] :
         [[VLCMediaPlayer alloc] initWithOptions:options];
     if (!self.vlc) { [self finish:@"failed"]; return; }''')
+        change('            [player tick];\n            [player finish:@"ended"];',
+               '            if (!player || note.object != player.apple.currentItem) return;\n            [player finishAtMediaEnd];')
+        change('    if (self.vlc && vlcState == VLCMediaPlayerStateEnded) {\n        [self finish:@"ended"];\n        return;\n    }','')
+        change('    if (failed || (!self.ready && expired)) {', '''    if (!failed && self.ready && self.vlc && vlcState == VLCMediaPlayerStateEnded) {
+        [self finishAtMediaEnd];
+        return;
+    }
+    if (failed || (!self.ready && expired)) {''')
+        change('- (void)finish:(NSString *)event {', '''- (void)finishAtMediaEnd {
+    if (!self.ready || self.closed) return;
+    double duration = self.vlc ? self.savedDuration : CMTimeGetSeconds(self.apple.currentItem.duration);
+    if (isfinite(duration) && duration > 0) {
+        self.savedTime = duration;
+        self.savedDuration = duration;
+    }
+    [self finish:@"ended"];
+}
+
+- (void)finish:(NSString *)event {''')
         change('    BOOL expired = !self.ready && -self.started.timeIntervalSinceNow > 18;', '''
     if (self.vlc && !self.ready && !self.fallbackView && !self.useFallbackOutput &&
         !self.vlc.hasVideoOut && time > 1.5 && -self.started.timeIntervalSinceNow > 2) {
@@ -182,15 +201,24 @@ static NSButton *SLFixtureButton(NSView *view, NSString *identifier) {
     __weak App *weakSelf = self;
     __block BOOL ready = NO;
     __block NSUInteger confirmedSeeks = 0;
+    __block BOOL creditsReached = NO;
+    __block BOOL creditsClicked = NO;
+    __block BOOL countdownFired = NO;
     self.player = [[SLPlayer alloc] initWithURL:[NSURL fileURLWithPath:path] format:format title:@"Playback fixture" offset:7
         report:^(NSString *event, double time, double duration) {
             App *app = weakSelf;
             if ([event isEqual:@"failed"]) exit(2);
+            if ([event isEqual:@"ended"]) {
+                if (!creditsReached || !creditsClicked || !countdownFired || time < 23 || duration < 23) exit(11);
+                fprintf(stderr,"Natural end after intro seek, credits, and Watch Next countdown passed (%s)\\n",format.UTF8String);
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW,200*NSEC_PER_MSEC),dispatch_get_main_queue(), ^{ exit(0); });
+                return;
+            }
             if ([event isEqual:@"ready"] && !ready) {
                 ready = YES;
                 fprintf(stderr,"fixture resumed at %.3f seconds\\n",time);
                 if (fabs(time-7)>1.5) exit(7);
-                [app.player updateInterface:@{@"configuration":@{@"title":@"The Library · S3 E5", @"series":@YES, @"hasNext":@YES},
+                [app.player updateInterface:@{@"configuration":@{@"title":@"The Library · S3 E5", @"series":@YES, @"hasNext":@YES, @"intro":@[@6,@9]},
                     @"captions":@{@"cues":@[@[@0,@20,@"This subtitle has a compact background."]], @"size":@22, @"opacity":@.62}}];
                 if ([format isEqual:@"mkv"]) {
                     [app.window setContentSize:NSMakeSize(1440,900)];
@@ -203,18 +231,25 @@ static NSButton *SLFixtureButton(NSView *view, NSString *identifier) {
                         [app.player selectAudioTrack:[tracks.lastObject[@"id"] integerValue]];
                         [app.player selectEmbeddedSubtitle:[app.player.embeddedSubtitleTracks.lastObject[@"id"] integerValue]];
                     }
-                    [app.player seekTo:5 sequence:1];
+                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,400*NSEC_PER_MSEC),dispatch_get_main_queue(), ^{
+                        NSButton *skip = SLFixtureButton(app.player.view,@"skip");
+                        if (!skip || skip.hidden || ![skip.title isEqual:@"Skip intro"]) exit(9);
+                        [skip performClick:nil];
+                    });
                 }];
             }
             if ([event isEqual:@"seekFailed"]) exit(4);
             if ([event isEqual:@"seeked"] && ready) {
                 fprintf(stderr,"fixture seek completed at %.3f seconds\\n",time);
-                double expected = confirmedSeeks ? 10 : 5;
+                double expected = confirmedSeeks==0 ? 9 : confirmedSeeks==1 ? 5 : confirmedSeeks==2 ? 10 : 18;
                 if (fabs(time-expected)>1.3) exit(6);
-                if (++confirmedSeeks == 1) {
-                    dispatch_async(dispatch_get_main_queue(), ^{ [app.player seekTo:10 sequence:2]; });
+                confirmedSeeks++;
+                if (confirmedSeeks <= 2) {
+                    NSUInteger sequence = confirmedSeeks+1;
+                    dispatch_async(dispatch_get_main_queue(), ^{ [app.player seekTo:sequence==2 ? 5 : 10 sequence:sequence]; });
                     return;
                 }
+                if (confirmedSeeks == 4) return;
                 NSDictionary *episodes = @{@"title":@"Season 3",@"page":@"episodes:3",@"seasonPicker":@YES,@"rows":@[
                     @{@"title":@"The Library",@"detail":@"E5 · Now playing",@"id":@"1",@"selected":@YES,
                       @"progress":@45,@"artwork":@[@"https://example.invalid/episode.jpg"]},
@@ -239,7 +274,9 @@ static NSButton *SLFixtureButton(NSView *view, NSString *identifier) {
                 fprintf(stderr,"Native episode artwork-array, null metadata and repeat-open fixture passed (%s)\\n",format.UTF8String);
                 if ([format isEqual:@"mp4"]) {
                     puts("MP4 playback, saved resume and repeated seeks passed");
-                    exit(0);
+                    [app.player updateInterface:@{@"configuration":@{@"title":@"Playback fixture",@"series":@YES,@"hasNext":@YES,@"outro":@17}}];
+                    dispatch_async(dispatch_get_main_queue(), ^{ [app.player seekTo:18 sequence:4]; });
+                    return;
                 }
                 SLMacSnapshot(app.player.view,@"player-900x560-retina.png");
                 NSArray *panels = @[episodes,seasons,
@@ -275,7 +312,6 @@ static NSButton *SLFixtureButton(NSView *view, NSString *identifier) {
                 [settings performClick:nil];
                 if (SLFixtureButton(app.player.view,@"settingsBack")) exit(8);
                 puts("MKV VLC frame delivery, track discovery, switch requests, resume and repeated seeks passed");
-                if (!NSProcessInfo.processInfo.environment[@"STREMIO_MAC_SCREENSHOTS"]) exit(0);
                 [app.window toggleFullScreen:nil];
                 dispatch_after(dispatch_time(DISPATCH_TIME_NOW,2*NSEC_PER_SEC),dispatch_get_main_queue(), ^{
                     if (app.window.styleMask & NSWindowStyleMaskFullScreen) {
@@ -284,10 +320,31 @@ static NSButton *SLFixtureButton(NSView *view, NSString *identifier) {
                         [app.player updateInterface:@{@"dismissMenu":@YES}];
                         puts("Fullscreen episode panel fixture passed");
                     }
-                    exit(0);
+                    [app.player updateInterface:@{@"configuration":@{@"title":@"Playback fixture",@"series":@YES,@"hasNext":@YES,@"outro":@17}}];
+                    [app.player seekTo:18 sequence:4];
                 });
             }
         }];
+    self.player.interfaceAction = ^(NSString *action, id value) {
+        App *app = weakSelf;
+        if ([action isEqual:@"credits"]) {
+            if (creditsReached) exit(10);
+            creditsReached = YES;
+            NSButton *skip = SLFixtureButton(app.player.view,@"skip");
+            if (!skip || skip.hidden || ![skip.title isEqual:@"Skip credits"]) exit(10);
+            [skip performClick:nil];
+        } else if ([action isEqual:@"skip-credits"]) {
+            creditsClicked = YES;
+            [app.player updateInterface:@{@"menu":@{@"title":@"Watch Next",@"page":@"mac-watch-next",
+                @"countdown":@1,@"countdownAction":@"next-fixture",@"rows":@[
+                @{@"title":@"Episode 6",@"detail":@"S3 · E6",@"id":@"next-fixture"},
+                @{@"title":@"Cancel",@"id":@"cancel-fixture"}]}}];
+            SLMacSnapshot(app.player.view,@"player-watch-next-retina.png");
+        } else if ([action isEqual:@"select"] && [value isEqual:@"next-fixture"]) {
+            countdownFired = YES;
+            [app.player updateInterface:@{@"dismissMenu":@YES}];
+        }
+    };
     self.player.localPlayback = YES;
     NSViewController *root = self.window.contentViewController;
     [root addChildViewController:self.player];
@@ -296,7 +353,7 @@ static NSButton *SLFixtureButton(NSView *view, NSString *identifier) {
     [root.view addSubview:self.player.view];
     self.web.hidden = YES;
     [self.player start];
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,25*NSEC_PER_SEC),dispatch_get_main_queue(),^{ exit(5); });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,36*NSEC_PER_SEC),dispatch_get_main_queue(),^{ exit(5); });
 }
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)sender { return YES; }
 @end

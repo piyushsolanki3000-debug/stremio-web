@@ -81,7 +81,8 @@ static NSURL *SLMenuArtworkURL(id artwork) {
 @property NSStackView *tools, *transport;
 @property SLMacTimeline *slider;
 @property NSSlider *volume;
-@property NSTimer *hideTimer;
+@property NSTimer *hideTimer, *watchCountdown;
+@property BOOL creditsRequested;
 @property NSTrackingArea *movement;
 @property double previousVolume;
 @property NSScrollView *panel;
@@ -209,6 +210,11 @@ static NSURL *SLMenuArtworkURL(id artwork) {
     _volume.toolTip = @"Playback volume";
     [self addSubview:_volume];
     _skipButton = [self button:@"Skip intro" action:@"skip"];
+    _skipButton.bordered = NO;
+    _skipButton.wantsLayer = YES;
+    _skipButton.layer.cornerRadius = 8;
+    _skipButton.layer.backgroundColor = [NSColor colorWithWhite:.08 alpha:.92].CGColor;
+    _skipButton.contentTintColor = NSColor.whiteColor;
     [self addSubview:_skipButton];
     _skipButton.hidden = YES;
     __weak typeof(self) weakSelf = self;
@@ -257,7 +263,7 @@ static NSURL *SLMenuArtworkURL(id artwork) {
     self.position.frame = NSMakeRect(margin,height-86,120,19);
     self.endPosition.frame = NSMakeRect(width-margin-120,height-86,120,19);
     self.volume.frame = NSMakeRect(width-margin-100,height-47,100,24);
-    self.skipButton.frame = NSMakeRect(width-margin-140,height-145,140,27);
+    self.skipButton.frame = NSMakeRect(width-margin-142,height-182,142,34);
     [self layoutCaption];
     if (self.panel) {
         CGFloat panelWidth = MIN(324,MAX(1,width-24));
@@ -400,6 +406,11 @@ static NSURL *SLMenuArtworkURL(id artwork) {
     if ([action isEqual:@"fullscreen"]) { [self.window toggleFullScreen:nil]; return; }
     if ([action isEqual:@"rewind"] || [action isEqual:@"forward"]) {
         [self requestSeek:self.time + ([action isEqual:@"rewind"] ? -10 : 10)]; return;
+    }
+    if ([action isEqual:@"skip"] && ![sender.title isEqual:@"Skip intro"] && ![self.metadata[@"offline"] boolValue]) {
+        sender.hidden = YES;
+        if (self.action) self.action([sender.title isEqual:@"Skip credits"] ? @"skip-credits" : @"play-next",@(self.time));
+        return;
     }
     if ([action isEqual:@"skip"] && [sender.title isEqual:@"Skip intro"]) {
         self.introSkipped = YES; sender.hidden = YES;
@@ -599,6 +610,26 @@ static NSURL *SLMenuArtworkURL(id artwork) {
     }
     if ([page isEqual:@"subtitles"])
         [list addArrangedSubview:[self menuButton:@"Caption style…" action:@"captionAppearance" selected:NO]];
+    if ([page isEqual:@"mac-watch-next"]) {
+        NSString *choice = SLMenuText(menu[@"countdownAction"]);
+        NSInteger seconds = [menu[@"countdown"] respondsToSelector:@selector(integerValue)] ? [menu[@"countdown"] integerValue] : 0;
+        if (choice.length && seconds > 0) {
+            NSTextField *label = [self menuText:[NSString stringWithFormat:@"Playing next in %ld s",(long)seconds] secondary:YES];
+            [list addArrangedSubview:label];
+            NSTimeInterval deadline = NSProcessInfo.processInfo.systemUptime + seconds;
+            __weak typeof(self) weakSelf = self;
+            self.watchCountdown = [NSTimer scheduledTimerWithTimeInterval:1 repeats:YES block:^(NSTimer *timer) {
+                SLPlaybackChrome *view = weakSelf;
+                if (!view) { [timer invalidate]; return; }
+                NSInteger remaining = (NSInteger)ceil(deadline - NSProcessInfo.processInfo.systemUptime);
+                if (remaining <= 0) {
+                    [timer invalidate];
+                    view.watchCountdown = nil;
+                    if (view.action) view.action(@"select",choice);
+                } else label.stringValue = [NSString stringWithFormat:@"Playing next in %ld s",(long)remaining];
+            }];
+        }
+    }
     list.frame = NSMakeRect(0,0,324,MAX(1,ceil(list.fittingSize.height)));
     self.panel.documentView = list;
     [self.panelShell addSubview:self.panel];
@@ -627,6 +658,8 @@ static NSURL *SLMenuArtworkURL(id artwork) {
 }
 
 - (void)clearMenu {
+    [self.watchCountdown invalidate];
+    self.watchCountdown = nil;
     [self activeMenuButton].layer.borderWidth = 0;
     if (self.menuMouseMonitor) [NSEvent removeMonitor:self.menuMouseMonitor];
     self.menuMouseMonitor = nil;
@@ -749,8 +782,7 @@ static NSURL *SLMenuArtworkURL(id artwork) {
     if (outro<=0 && catalog.count==2 && fabs([catalog[1] doubleValue]-duration)<=120)
         outro=[catalog[0] doubleValue];
     if (outro>0 && outro<duration-5) return outro;
-    return ![self.metadata[@"series"] boolValue] && duration>=1200 ?
-        duration-MIN(duration*.05,300) : 0;
+    return 0;
 }
 
 - (NSArray *)introMarker {
@@ -794,7 +826,7 @@ static NSURL *SLMenuArtworkURL(id artwork) {
     if (outro<=0 && catalog.count==2 && fabs([catalog[1] doubleValue]-self.duration)<=120) outro=[catalog[0] doubleValue];
     BOOL marked = outro>0 && outro<self.duration-5;
     double threshold = marked ? outro : self.duration-MIN(45,self.duration*.05);
-    if ([self.metadata[@"hasNext"] boolValue] && self.time>=threshold)
+    if ((marked || [self.metadata[@"hasNext"] boolValue]) && self.time>=threshold)
         [self showSkipTitle:marked?@"Skip credits":@"Next episode"];
     else if (!self.skipButton.hidden) self.skipButton.hidden=YES;
 }
@@ -808,6 +840,12 @@ static NSURL *SLMenuArtworkURL(id artwork) {
     self.slider.fraction = duration > 0 ? time / duration : 0;
     self.position.stringValue = SLPlaybackTimestamp(time);
     [self refreshSkip];
+    double credits = [self creditsBoundaryForDuration:duration];
+    if (!self.creditsRequested && self.playing && !self.loading && !self.panel &&
+        ![self.metadata[@"offline"] boolValue] && self.action && credits > 0 && time >= credits) {
+        self.creditsRequested = YES;
+        self.action(@"credits",@(time));
+    }
     [self updateCaption];
 }
 - (void)setCaptionModel:(NSDictionary *)model {

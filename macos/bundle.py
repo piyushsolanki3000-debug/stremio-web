@@ -91,4 +91,29 @@ change("if(ep.id!==rec.video)ctx.play(ep.id);", """if(ep.id!==rec.video){
           }
           ctx.play(ep.id,true);
         }""")
+change("window.liteNativePlayback = function(token, event, time, duration, sequence) {",
+       Path("macos/progression.js").read_text()+"\nwindow.liteNativePlayback = function(token, event, time, duration, sequence) {")
+change("  state.time = time;\n  state.duration = duration;\n  if (event === 'ready') {", """  state.time = time;
+  state.duration = duration;
+  if(event==='ended'&&!rec.offline){
+    if(state.phase==='ready')macNativeProgression(rec,'ended');
+    return;
+  }
+  if (event === 'ready') {""")
+change("    if(nativeUIKitOnline){liteUpdateSkip();if(cues.length){liteRunAutoSync(false);nativeUIKitCaptions()}}",
+       "    if(nativeUIKitOnline){if(rec.offline)liteUpdateSkip();if(cues.length){liteRunAutoSync(false);nativeUIKitCaptions()}}")
+change("  }else if(action==='episodes'){", """  }else if(!rec.offline&&['credits','skip-credits','play-next','cancel'].includes(action)){
+    macNativeProgression(rec,action);
+  }else if(action==='episodes'){""")
+change("  }else if(action==='dismissMenu'){\n    nativeUIKitStopMenu();liteClosePanel();",
+       """  }else if(action==='dismissMenu'){
+    if(nativeUIKitMenuType==='mac-watch-next'){rec.macWatchCancelled=true;rec.macWatchShown=false}
+    nativeUIKitStopMenu();liteClosePanel();""")
+change("    record.catalogSegments=markers;nativeUIKitConfigure();\n    liteUpdateSkip();",
+       "    record.catalogSegments=markers;\n    if(record.native&&nativeUIKitOnline)nativeUIKitConfigure();else liteUpdateSkip();")
+change("function saveLocal(){if(!playingRecord||!playingRecord.item||playingRecord.completionQueued||playingRecord.awaitResume",
+       "function saveLocal(){if(!playingRecord||!playingRecord.item||playingRecord.macComplete||playingRecord.completionQueued||playingRecord.awaitResume")
+change("if(!pending&&(!auth||!playingRecord||!playingRecord.item||playingRecord.completionQueued",
+       "if(!pending&&(!auth||!playingRecord||!playingRecord.item||playingRecord.macComplete||playingRecord.completionQueued")
+change("||rec.awaitResume||time<1||duration<=0)return;", "||rec.awaitResume||rec.macComplete||time<1||duration<=0)return;")
 path.write_text(source)
