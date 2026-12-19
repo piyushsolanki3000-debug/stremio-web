@@ -38,8 +38,11 @@ for name in ('SLPlayer.h', 'SLPlayer.m', 'main.m'):
         change('NSView *video = [[NSView alloc] initWithFrame:self.surface.bounds];',
                'VLCVideoView *video = [[VLCVideoView alloc] initWithFrame:self.surface.bounds];')
         change('    self.vlc.drawable = video;', '    [self.vlc setVideoView:video];')
-        change('@[@"--quiet", @"--no-video-title-show", @"--no-osd", @"--avcodec-hw=any"]',
-               '@[@"--no-video-title-show", @"--no-osd", @"--avcodec-hw=any", @"--stats"]')
+        change('    self.vlc = [[VLCMediaPlayer alloc] initWithOptions:@[@"--quiet", @"--no-video-title-show", @"--no-osd", @"--avcodec-hw=any"]];', '''    NSMutableArray *options = [@[@"--quiet", @"--no-video-title-show", @"--no-osd", @"--avcodec-hw=any", @"--stats"] mutableCopy];
+    // Hosted virtual Macs can lack a CGL context or audio device.
+    if ([NSProcessInfo.processInfo.arguments containsObject:@"--playback-smoke"])
+        [options addObjectsFromArray:@[@"--vout=dummy", @"--aout=dummy", @"--avcodec-hw=none"]];
+    self.vlc = [[VLCMediaPlayer alloc] initWithOptions:options];''')
         change('self.vlc.media.statistics.displayedPictures > 0 :',
                '(self.vlc.media.statistics.displayedPictures > 0 || self.vlc.videoSize.width > 0) :')
         change('    if (failed || (!self.ready && expired)) {', '''    if (failed || (!self.ready && expired)) {
@@ -145,7 +148,7 @@ for name in ('SLPlayer.h', 'SLPlayer.m', 'main.m'):
             }
             if ([event isEqual:@"seekFailed"]) exit(4);
             if ([event isEqual:@"seeked"] && ready && fabs(time-1)<0.5) {
-                puts([format isEqual:@"mkv"] ? "MKV playback, track discovery, switch requests and seek passed" : "MP4 playback and seek passed");
+                puts([format isEqual:@"mkv"] ? "MKV headless decode, track discovery, switch requests and seek passed" : "MP4 playback and seek passed");
                 exit(0);
             }
         }];

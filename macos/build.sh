@@ -86,6 +86,7 @@ if [[ "$(uname -m)" == arm64 ]] && launchctl print "gui/$(id -u)" >/dev/null 2>&
   printf '1\n00:00:00,100 --> 00:00:10,000\nPlayback fixture\n' > "$work/sample.srt"
   ffmpeg -v error -i "$work/sample.mp4" -i "$work/sample.srt" -map 0:v -map 0:a -map 0:a -map 1:s \
     -c:v copy -c:a ac3 -c:s srt "$work/sample.mkv"
+  rm "$work/sample.srt"
   "$mount/Stremio Lite.app/Contents/MacOS/StremioLite" --playback-smoke "$work/sample.mp4" mp4
   "$mount/Stremio Lite.app/Contents/MacOS/StremioLite" --playback-smoke "$work/sample.mkv" mkv
 
