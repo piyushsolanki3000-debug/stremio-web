@@ -84,7 +84,7 @@ static NSArray<NSURL *> *SLMenuArtworkURLs(id artwork) {
 @property SLMacTimeline *slider;
 @property NSSlider *volume;
 @property NSTimer *hideTimer, *watchCountdown;
-@property BOOL creditsRequested, watchVisible;
+@property BOOL creditsRequested, watchVisible, cursorHiddenByPlayer;
 @property NSTrackingArea *movement;
 @property double previousVolume;
 @property NSScrollView *panel;
@@ -342,9 +342,12 @@ static __weak SLPlaybackChrome *SLCursorOwner;
 - (void)mouseExited:(NSEvent *)event { [self revealControls]; }
 
 - (void)restorePlayerCursor {
-    if (SLCursorOwner != self) return;
-    [NSCursor setHiddenUntilMouseMoves:NO];
-    SLCursorOwner = nil;
+    if (!self.cursorHiddenByPlayer) return;
+    self.cursorHiddenByPlayer = NO;
+    if (!SLCursorOwner || SLCursorOwner == self) {
+        [NSCursor setHiddenUntilMouseMoves:NO];
+        SLCursorOwner = nil;
+    }
 }
 
 - (void)viewWillMoveToWindow:(NSWindow *)newWindow {
@@ -370,13 +373,16 @@ static __weak SLPlaybackChrome *SLCursorOwner;
     _controlsHidden = hidden;
     NSArray<NSView *> *controls = [self regularControls];
     if (!hidden) {
-        NSUInteger index = 0;
-        for (NSView *view in controls) {
-            [view.animator setAlphaValue:1];
-            view.alphaValue = 1;
-            view.hidden = self.loading && index >= 4;
-            index++;
-        }
+        [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
+            context.duration = 0;
+            NSUInteger index = 0;
+            for (NSView *view in controls) {
+                [view.animator setAlphaValue:1];
+                view.alphaValue = 1;
+                view.hidden = self.loading && index >= 4;
+                index++;
+            }
+        } completionHandler:nil];
     } else {
         self.preview.hidden = YES;
         [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
@@ -407,7 +413,9 @@ static __weak SLPlaybackChrome *SLCursorOwner;
         if (NSEvent.pressedMouseButtons) { [view revealControls]; return; }
         NSPoint pointer = [view convertPoint:view.window.mouseLocationOutsideOfEventStream fromView:nil];
         if (NSPointInRect(pointer,view.bounds)) {
+            [SLCursorOwner restorePlayerCursor];
             SLCursorOwner = view;
+            view.cursorHiddenByPlayer = YES;
             [NSCursor setHiddenUntilMouseMoves:YES];
         }
         view.controlsHidden = YES;

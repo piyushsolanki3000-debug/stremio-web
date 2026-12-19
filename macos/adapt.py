@@ -181,7 +181,7 @@ for name in ('SLPlayer.h', 'SLPlayer.m', 'main.m'):
 ''')
         change('    root.view.backgroundColor = UIColor.blackColor;', '    root.view.wantsLayer = YES;\n    root.view.layer.backgroundColor = NSColor.blackColor.CGColor;')
         change('    config.allowsInlineMediaPlayback = YES;','')
-        change('#import "SLMacPlatform.h"', '#import "SLMacPlatform.h"\n#import "SLMacTrailer.h"')
+        change('#import "SLMacPlatform.h"', '#import "SLMacPlatform.h"\n#import "SLMacTrailer.h"\n#import "SLPlaybackChrome.h"')
         change('@property(nonatomic,strong) NSWindow *window;', '@property(nonatomic,strong) NSWindow *window;\n@property(nonatomic,strong) SLMacTrailer *trailer;')
         change('    NSString *action = String(body[@"action"]);', '''    NSString *action = String(body[@"action"]);
     if ([action isEqual:@"macTrailer"]) {
@@ -210,11 +210,65 @@ for name in ('SLPlayer.h', 'SLPlayer.m', 'main.m'):
 ''')
         start=source.index('    return YES;',source.index('- (void)applicationDidFinishLaunching:'))
         source=source[:start]+'''    [NSApplication.sharedApplication activateIgnoringOtherApps:YES];
+    if ([arguments containsObject:@"--chrome-smoke"]) [self runChromeSmoke];
     if (arguments.count == 3 && [arguments[1] isEqual:@"--trailer-smoke"]) {
         self.trailer = [SLMacTrailer new];
         [self.trailer showVideo:arguments[2] title:@"YouTube playback fixture" inWindow:self.window];
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW,32*NSEC_PER_SEC),dispatch_get_main_queue(),^{ exit(14); });
     }
+}
+static void SLChromeAfter(double seconds, dispatch_block_t block) {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(seconds*NSEC_PER_SEC)),dispatch_get_main_queue(),block);
+}
+- (void)runChromeSmoke {
+    SLPlaybackChrome *chrome = [[SLPlaybackChrome alloc] initWithFrame:self.window.contentView.bounds];
+    chrome.autoresizingMask = NSViewWidthSizable|NSViewHeightSizable;
+    [self.window.contentView addSubview:chrome];
+    [self.window makeKeyAndOrderFront:nil];
+    [chrome configure:@{@"title":@"Cursor fixture",@"series":@YES,@"intro":@[@0,@30]}];
+    [chrome setLoading:NO];
+    SLChromeAfter(.5,^{
+        [chrome setPlaying:YES];
+        [chrome updateTime:2 duration:60 confirmed:YES];
+        SLChromeAfter(3.55,^{
+            if (![[chrome valueForKey:@"controlsHidden"] boolValue] || [[chrome valueForKey:@"skipButton"] isHidden]) exit(21);
+            [chrome mouseMoved:nil];
+            if ([[chrome valueForKey:@"controlsHidden"] boolValue]) exit(22);
+            [chrome showMenu:@{@"title":@"Audio",@"page":@"audio",@"rows":@[]}];
+            SLChromeAfter(3.35,^{
+                if ([[chrome valueForKey:@"controlsHidden"] boolValue]) exit(23);
+                [chrome clearMenu];
+                SLChromeAfter(3.55,^{
+                    if (![[chrome valueForKey:@"controlsHidden"] boolValue]) exit(24);
+                    NSPanel *other = [[NSPanel alloc] initWithContentRect:NSMakeRect(30,30,200,100)
+                        styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
+                    [other makeKeyAndOrderFront:nil];
+                    if ([[chrome valueForKey:@"controlsHidden"] boolValue]) exit(30);
+                    [other orderOut:nil];
+                    [self.window makeKeyAndOrderFront:nil];
+                    [chrome setPlaying:NO];
+                    SLChromeAfter(3.35,^{
+                        if ([[chrome valueForKey:@"controlsHidden"] boolValue]) exit(25);
+                        [self.window toggleFullScreen:nil];
+                        SLChromeAfter(1.8,^{
+                            if (!(self.window.styleMask&NSWindowStyleMaskFullScreen)) exit(26);
+                            [chrome setPlaying:YES];
+                            SLChromeAfter(3.55,^{
+                                if (![[chrome valueForKey:@"controlsHidden"] boolValue]) exit(27);
+                                [chrome mouseMoved:nil];
+                                if ([[chrome valueForKey:@"controlsHidden"] boolValue]) exit(28);
+                                [chrome invalidate];
+                                [chrome removeFromSuperview];
+                                puts("AppKit windowed and fullscreen fade, pointer activity, paused state, menu suspend and restart passed");
+                                exit(0);
+                            });
+                        });
+                    });
+                });
+            });
+        });
+    });
+    SLChromeAfter(26,^{ exit(29); });
 }
 static NSButton *SLFixtureButton(NSView *view, NSString *identifier) {
     if ([view isKindOfClass:NSButton.class] && [view.identifier isEqual:identifier]) return (NSButton *)view;

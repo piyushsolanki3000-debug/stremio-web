@@ -92,7 +92,8 @@ if [[ "$(uname -m)" == arm64 ]] && launchctl print "gui/$(id -u)" >/dev/null 2>&
   mkdir -p screenshots
   STREMIO_MAC_SCREENSHOTS="$PWD/screenshots" "$mount/Stremio Lite.app/Contents/MacOS/StremioLite" --playback-smoke "$work/sample.mkv" mkv
   executable="$mount/Stremio Lite.app/Contents/MacOS/StremioLite"
-  for video in YoHD9XEInc0 b9EkMc79ZSU dQw4w9WgXcQ; do
+  "$executable" --chrome-smoke
+  for video in YoHD9XEInc0 b9EkMc79ZSU OMOVFvcNfvE; do
     if "$executable" --trailer-smoke "$video" >"$work/trailer-$video.log" 2>&1; then
       echo "Live YouTube playback advanced: $video"
     else
