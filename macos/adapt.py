@@ -32,7 +32,7 @@ for name in ('SLPlayer.h', 'SLPlayer.m', 'main.m'):
         source = source[:start]+'    self.surface.frame = self.view.bounds;\n'+source[end:]
         change('    self.vlc.libraryInstance.loggers = nil;', '''    if ([NSProcessInfo.processInfo.arguments containsObject:@"--playback-smoke"]) {
         VLCConsoleLogger *logger = [VLCConsoleLogger new];
-        logger.level = VLCLogLevelDebug;
+        logger.level = kVLCLogLevelDebug;
         self.vlc.libraryInstance.loggers = @[logger];
     }''')
         change('NSView *video = [[NSView alloc] initWithFrame:self.surface.bounds];',
