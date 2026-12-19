@@ -31,7 +31,7 @@ function destroy() {
 }
 function fail(code) {
   destroy();
-  const text = {100:'This video is private or has been removed.',101:'The owner disabled embedded playback.',150:'The owner disabled embedded playback.',153:'YouTube could not identify the embedded player.'};
+  const text = {100:'This video is private or has been removed.',101:'The owner disabled embedded playback.',150:'YouTube declined embedded playback.',153:'YouTube could not identify the embedded player.'};
   message.textContent = text[code] || 'YouTube playback is unavailable in the app.';
   fallback.hidden = false;
   retry.hidden = false;

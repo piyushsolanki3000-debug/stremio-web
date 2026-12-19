@@ -33,6 +33,12 @@
     configuration.mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeNone;
     configuration.preferences.elementFullscreenEnabled = YES;
     [configuration.userContentController addScriptMessageHandler:self name:@"trailer"];
+    if ([NSProcessInfo.processInfo.arguments containsObject:@"--trailer-smoke"]) {
+        NSString *observation = @"if (location.origin==='https://www.youtube.com' && location.pathname.startsWith('/embed/')) "
+            "window.webkit.messageHandlers.trailer.postMessage({event:'identity',referrer:document.referrer})";
+        [configuration.userContentController addUserScript:[[WKUserScript alloc] initWithSource:observation
+            injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:NO]];
+    }
     self.web = [[WKWebView alloc] initWithFrame:NSZeroRect configuration:configuration];
     self.web.navigationDelegate = self;
     self.web.translatesAutoresizingMaskIntoConstraints = NO;
@@ -109,8 +115,16 @@
 }
 
 - (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)message {
-    if (message.webView != self.web || !message.frameInfo.isMainFrame || ![message.body isKindOfClass:NSDictionary.class]) return;
+    if (message.webView != self.web || ![message.body isKindOfClass:NSDictionary.class]) return;
     NSString *event = message.body[@"event"];
+    if (!message.frameInfo.isMainFrame) {
+        if ([NSProcessInfo.processInfo.arguments containsObject:@"--trailer-smoke"] &&
+            [event isEqual:@"identity"] && [message.frameInfo.securityOrigin.host isEqual:@"www.youtube.com"]) {
+            NSString *expected = [NSString stringWithFormat:@"https://%@/",NSBundle.mainBundle.bundleIdentifier.lowercaseString];
+            NSLog(@"YouTube document received bundle referrer: %@",[message.body[@"referrer"] isEqual:expected] ? @"yes" : @"no");
+        }
+        return;
+    }
     if ([NSProcessInfo.processInfo.arguments containsObject:@"--trailer-smoke"] &&
         ([event isEqual:@"playing"] || [event isEqual:@"error"])) {
         NSLog(@"YouTube trailer fixture: %@ %@",event,message.body[@"code"] ?: @"");
