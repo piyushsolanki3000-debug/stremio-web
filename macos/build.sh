@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+set -euo pipefail
+baseline=0963ad521ab15cbedd8201688f4ef032d769d80b
+git diff --exit-code "$baseline" -- native lite
+work=$(mktemp -d)
+mount="$work/mounted"
+trap 'hdiutil detach "$mount" >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
+app="$work/staging/Stremio Lite.app"
+mkdir -p "$app/Contents/"{MacOS,Frameworks,Resources} "$mount"
+resources="$app/Contents/Resources"
+archive="$work/vlckit.tar.xz"
+curl -fsSL --retry 3 https://download.videolan.org/pub/cocoapods/prod/VLCKit-3.7.3-319ed2c0-79128878.tar.xz -o "$archive"
+echo "019afdae4e2e2d0f3ac325fac8f7ba0af25dca70b9d157df7d60db88e0be8e5d  $archive" | shasum -a 256 -c -
+tar -xJf "$archive" -C "$work"
+vendor="$work/VLCKit - binary package"
+framework="$app/Contents/Frameworks/VLCKit.framework"
+ditto "$vendor/VLCKit.xcframework/macos-arm64_x86_64/VLCKit.framework" "$framework"
+find "$framework" -name '._*' -delete
+while IFS= read -r -d '' binary; do
+  if [[ "$(file -b "$binary")" == *Mach-O* ]]; then
+    arch=$(xcrun lipo -archs "$binary")
+    if [[ "$arch" != arm64 ]]; then
+      xcrun lipo "$binary" -thin arm64 -output "$binary.arm64"
+      chmod +x "$binary.arm64"
+      mv "$binary.arm64" "$binary"
+    fi
+    test "$(xcrun lipo -archs "$binary")" = arm64
+    codesign --force --sign - --timestamp=none "$binary"
+  fi
+done < <(find "$framework" -type f -print0)
+codesign --force --sign - --timestamp=none "$framework"
+python3 macos/adapt.py "$work/src"
+python3 native/bundle-lite.py "$resources/Lite/index.html"
+cp native/account-bridge.js native/StremIOS-LICENSE.txt Resources/ThirdPartyNotices.txt LICENSE.md "$resources/"
+cp "$vendor/COPYING.txt" "$resources/VLCKit-COPYING.txt"
+cp macos/Info.plist "$app/Contents/"
+mkdir -p "$work/AppIcon.iconset"
+for pixels in 16 32 128 256 512; do
+  sips -z "$pixels" "$pixels" native/AppIcon.png --out "$work/AppIcon.iconset/icon_${pixels}x${pixels}.png" >/dev/null
+  scaled=$((pixels*2))
+  sips -z "$scaled" "$scaled" native/AppIcon.png --out "$work/AppIcon.iconset/icon_${pixels}x${pixels}@2x.png" >/dev/null
+done
+iconutil -c icns "$work/AppIcon.iconset" -o "$resources/AppIcon.icns"
+xcrun --sdk macosx clang -arch arm64 -mmacosx-version-min=13.0 -O2 -fobjc-arc -g   -I macos -I "$work/src" -I native -F "$app/Contents/Frameworks"   -framework AppKit -framework WebKit -framework AVFoundation -framework AVKit -framework CoreMedia   -framework MediaToolbox -framework VideoToolbox -framework QuartzCore -framework IOKit -framework VLCKit   -Wl,-rpath,@executable_path/../Frameworks   "$work/src/main.m" "$work/src/SLPlayer.m" macos/SLMacPlatform.m macos/SLPlaybackChrome.m   native/SLDownloads.m native/SLAudioSampler.m native/MSPlaybackPolicy.c native/SLContainerProbe.c native/SLBatteryPolicy.c   -o "$app/Contents/MacOS/StremioLite"
+codesign --force --sign - --timestamp=none "$app"
+codesign --verify --deep --strict "$app"
+test "$(xcrun lipo -archs "$app/Contents/MacOS/StremioLite")" = arm64
+xcrun otool -L "$app/Contents/MacOS/StremioLite"
+plutil -lint "$app/Contents/Info.plist"
+ln -s /Applications "$work/staging/Applications"
+dmg=Stremio-Lite-0.5.2-macOS-arm64.dmg
+hdiutil create -volname 'Stremio Lite' -srcfolder "$work/staging" -format UDZO "$dmg"
+hdiutil verify "$dmg"
+hdiutil attach "$dmg" -nobrowse -readonly -mountpoint "$mount"
+test -d "$mount/Stremio Lite.app"
+test "$(readlink "$mount/Applications")" = /Applications
+codesign --verify --deep --strict "$mount/Stremio Lite.app"
+if [[ "$(uname -m)" == arm64 ]] && launchctl print "gui/$(id -u)" >/dev/null 2>&1; then
+  "$mount/Stremio Lite.app/Contents/MacOS/StremioLite" >"$work/launch.log" 2>&1 &
+  pid=$!
+  sleep 8
+  kill -0 "$pid" || { cat "$work/launch.log"; exit 1; }
+  kill "$pid"
+  wait "$pid" || true
+  echo "ARM64 AppKit process survived launch smoke test."
+else
+  echo "GUI launch check requires an ARM64 desktop session."
+fi
+shasum -a 256 "$dmg" | tee "$dmg.sha256"
+printf '::notice title=Verified DMG SHA-256::%s\n' "$(cut -d ' ' -f 1 "$dmg.sha256")"

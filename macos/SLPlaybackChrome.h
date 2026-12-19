@@ -1,0 +1,18 @@
+#import <AppKit/AppKit.h>
+
+@interface SLPlaybackChrome : NSView
+@property(nonatomic, copy) void (^action)(NSString *name, id value);
+- (void)updateBatterySaver:(BOOL)enabled announce:(BOOL)announce;
+- (void)setEngineIndicator:(NSString *)engine;
+- (void)configure:(NSDictionary *)metadata;
+- (void)updateTime:(double)time duration:(double)duration confirmed:(BOOL)confirmed;
+- (void)setPlaying:(BOOL)playing;
+- (void)setLoading:(BOOL)loading;
+- (void)showPlaybackFailure;
+- (BOOL)needsFineClockAtTime:(double)time duration:(double)duration;
+- (double)creditsBoundaryForDuration:(double)duration;
+- (void)setCaptionModel:(NSDictionary *)model;
+- (void)showMenu:(NSDictionary *)menu;
+- (void)clearMenu;
+- (void)invalidate;
+@end

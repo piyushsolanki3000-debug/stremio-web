@@ -1,0 +1,31 @@
+name: Native macOS DMG
+on:
+  push:
+    branches: [native-macos]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dmg:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Test shared source policy
+        run: |
+          node tests/native-source-ranking.cjs
+          cc -fsanitize=address,undefined native/tests/playback-clock.c native/MSPlaybackPolicy.c -lm -o /tmp/stremio-clock
+          /tmp/stremio-clock
+          cc -fsanitize=address,undefined native/tests/battery-policy.c native/SLBatteryPolicy.c -lm -o /tmp/stremio-battery
+          /tmp/stremio-battery
+      - name: Build and verify the macOS DMG
+        run: bash macos/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Stremio-Lite-0.5.2-macOS-arm64
+          path: |
+            Stremio-Lite-0.5.2-macOS-arm64.dmg
+            Stremio-Lite-0.5.2-macOS-arm64.dmg.sha256
+          if-no-files-found: error
