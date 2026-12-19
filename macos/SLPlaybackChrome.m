@@ -292,7 +292,7 @@
 }
 - (void)showPlaybackFailure { [self setLoading:NO]; self.engine.stringValue = @"Playback failed · choose Sources to retry"; }
 - (void)setPlaying:(BOOL)playing {
-    self.playing = playing;
+    _playing = playing;
     self.playButton.image = SLPlayerIcon(playing ? @"pause" : @"play",28);
     [self.playButton setAccessibilityLabel:playing ? @"Pause" : @"Play"];
     [self revealControls];

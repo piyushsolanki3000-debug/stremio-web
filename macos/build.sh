@@ -4,7 +4,17 @@ baseline=0963ad521ab15cbedd8201688f4ef032d769d80b
 git diff --exit-code "$baseline" -- native lite
 work=$(mktemp -d)
 mount="$work/mounted"
-trap 'hdiutil detach "$mount" >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
+mounted=0
+cleanup() {
+  local result=$?
+  if [[ "$mounted" == 1 ]]; then
+    hdiutil detach "$mount" >/dev/null 2>&1 ||
+      hdiutil detach -force "$mount" >/dev/null 2>&1 || return "$result"
+  fi
+  rm -rf "$work"
+  return "$result"
+}
+trap cleanup EXIT
 app="$work/staging/Stremio Lite.app"
 mkdir -p "$app/Contents/"{MacOS,Frameworks,Resources} "$mount"
 resources="$app/Contents/Resources"
@@ -59,6 +69,7 @@ for attempt in 1 2 3; do
 done
 hdiutil verify "$dmg"
 hdiutil attach "$dmg" -nobrowse -readonly -mountpoint "$mount"
+mounted=1
 test -d "$mount/Stremio Lite.app"
 test "$(readlink "$mount/Applications")" = /Applications
 codesign --verify --deep --strict "$mount/Stremio Lite.app"
