@@ -16,6 +16,20 @@
 }
 @end
 
+static NSString *SLMenuText(id value) {
+    return [value isKindOfClass:NSString.class] ? value : nil;
+}
+
+static NSURL *SLMenuArtworkURL(id artwork) {
+    NSArray *values = [artwork isKindOfClass:NSArray.class] ? artwork : artwork ? @[artwork] : @[];
+    for (id value in values) {
+        NSString *text = SLMenuText(value);
+        NSURL *url = text.length ? [NSURL URLWithString:text] : nil;
+        if ([url.scheme.lowercaseString isEqual:@"https"] && url.host.length && !url.user && !url.password) return url;
+    }
+    return nil;
+}
+
 @interface SLActionButton : NSButton
 @property(nonatomic,copy) NSString *rowIdentifier;
 @end
@@ -54,6 +68,12 @@
 @property NSTrackingArea *movement;
 @property double previousVolume;
 @property NSScrollView *panel;
+@property NSView *panelShell;
+@property NSMutableArray<NSURLSessionDataTask *> *thumbnailTasks;
+@property NSCache<NSURL *, NSImage *> *menuThumbnails;
+@property NSString *menuAnchor;
+@property id menuMouseMonitor;
+@property BOOL updatingMenu;
 @property NSURLSessionDataTask *artworkTask;
 @property id keyboard;
 @property double time, duration;
@@ -105,6 +125,8 @@
 - (instancetype)initWithFrame:(NSRect)frame {
     if (!(self = [super initWithFrame:frame])) return nil;
     self.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+    _menuThumbnails = [NSCache new];
+    _menuThumbnails.countLimit = 64;
     _artwork = [NSImageView new];
     _artwork.wantsLayer = YES;
     _artwork.layer.backgroundColor = NSColor.blackColor.CGColor;
@@ -145,7 +167,7 @@
     _saver = [self button:@"Battery Saver" action:@"batterySaver"];
     _tools = [self row:@[_saver,[self button:@"Subtitles" action:@"subtitles"],[self button:@"Audio" action:@"audio"],
         [self button:@"Episodes" action:@"episodes"],[self button:@"Sources" action:@"sources"],
-        [self button:@"Subtitle appearance" action:@"appearance"],[self button:@"Full Screen" action:@"fullscreen"],[self button:@"Close" action:@"close"]]];
+        [self button:@"Playback settings" action:@"appearance"],[self button:@"Full Screen" action:@"fullscreen"],[self button:@"Close" action:@"close"]]];
     _playButton = [self button:@"Play" action:@"togglePlayback"];
     _transport = [self row:@[[self button:@"Previous" action:@"previous"],[self button:@"−10 s" action:@"rewind"],
         _playButton,[self button:@"+10 s" action:@"forward"],[self button:@"Next" action:@"next"]]];
@@ -177,7 +199,10 @@
         SLPlaybackChrome *view = weakSelf;
         if (!view.window.isKeyWindow || event.modifierFlags & (NSEventModifierFlagCommand|NSEventModifierFlagControl|NSEventModifierFlagOption)) return event;
         if ([view.window.firstResponder isKindOfClass:NSTextView.class]) return event;
-        if (view.panel && event.keyCode != 53) return event;
+        if (view.panel && event.keyCode != 53) {
+            if (event.keyCode == 48 || event.keyCode == 36 || event.keyCode == 49) return event;
+            return nil;
+        }
         [view revealControls];
         switch (event.keyCode) {
             case 49: if (view.action) view.action(@"togglePlayback", nil); return nil;
@@ -218,8 +243,14 @@
     self.skipButton.frame = NSMakeRect(width-margin-140,height-145,140,27);
     [self layoutCaption];
     if (self.panel) {
+        CGFloat panelWidth = MIN(324,MAX(1,width-24));
+        NSView *anchor = [self activeMenuButton];
+        CGFloat right = anchor ? NSMaxX([anchor convertRect:anchor.bounds toView:self]) : width-12;
+        CGFloat left = MAX(12,MIN(width-panelWidth-12,right-panelWidth));
+        self.panel.documentView.frame = NSMakeRect(0,0,panelWidth,NSHeight(self.panel.documentView.frame));
         CGFloat panelHeight = MIN(NSHeight(self.panel.documentView.frame), MAX(1,height-160));
-        self.panel.frame = NSMakeRect(MAX(10,width-395),60,MIN(380,width-20),panelHeight);
+        self.panelShell.frame = NSMakeRect(left,57,panelWidth,panelHeight);
+        self.panel.frame = self.panelShell.bounds;
     }
 }
 - (void)configure:(NSDictionary *)metadata {
@@ -335,7 +366,18 @@
 - (void)pressed:(SLActionButton *)sender {
     NSString *action = sender.identifier;
     [self revealControls];
-    if ([action isEqual:@"appearance"]) { [self showAppearance]; return; }
+    if ([@[@"episodes",@"subtitles",@"audio",@"sources",@"appearance"] containsObject:action]) {
+        if ([self.menuAnchor isEqual:action] && self.panel) { [self dismissPanel]; return; }
+        if (self.panel) [self dismissPanel];
+        self.menuAnchor = action;
+        if ([action isEqual:@"appearance"]) { [self showPlaybackSettings]; return; }
+    }
+    if ([action isEqual:@"captionAppearance"]) { [self showAppearance]; return; }
+    if ([action isEqual:@"settingsBack"]) { [self showPlaybackSettings]; return; }
+    if ([action isEqual:@"mute"]) { [self toggleMute]; [self refreshVolumeButton:sender];
+        for (NSView *view in sender.superview.subviews)
+            if ([view isKindOfClass:NSSlider.class]) [(NSSlider *)view setDoubleValue:self.volume.doubleValue];
+        return; }
     if ([action isEqual:@"dismissMenu"]) { [self dismissPanel]; return; }
     if ([action isEqual:@"appearanceChoice"]) { [self changeAppearance:sender.rowIdentifier]; return; }
     if ([action isEqual:@"fullscreen"]) { [self.window toggleFullScreen:nil]; return; }
@@ -349,79 +391,237 @@
     if ([action isEqual:@"select"]) { if (self.action) self.action(action,sender.rowIdentifier); return; }
     if (self.action) self.action(action,[action isEqual:@"skip"] ? @(self.time) : nil);
 }
+- (NSView *)activeMenuButton {
+    for (NSView *button in self.tools.arrangedSubviews)
+        if ([button.identifier isEqual:self.menuAnchor]) return button;
+    return nil;
+}
+
+- (SLActionButton *)menuButton:(NSString *)label action:(NSString *)action selected:(BOOL)selected {
+    SLActionButton *button = (SLActionButton *)[self button:label action:action];
+    button.bordered = NO;
+    button.alignment = NSTextAlignmentLeft;
+    button.font = [NSFont systemFontOfSize:13 weight:selected ? NSFontWeightSemibold : NSFontWeightRegular];
+    button.contentTintColor = selected ? NSColor.whiteColor : NSColor.labelColor;
+    [button setAccessibilityLabel:label];
+    [button.heightAnchor constraintGreaterThanOrEqualToConstant:27].active = YES;
+    return button;
+}
+
+- (void)refreshVolumeButton:(SLActionButton *)button {
+    button.title = self.volume.doubleValue > 0 ? @"Mute" : @"Unmute";
+    [button setAccessibilityLabel:button.title];
+}
+
+- (void)menuVolumeChanged:(NSSlider *)slider {
+    self.volume.doubleValue = slider.doubleValue;
+    [self volumeChanged:self.volume];
+    [self refreshVolumeButton:(SLActionButton *)[slider.superview viewWithTag:501]];
+}
+
+- (NSView *)menuVolumeRow {
+    SLActionButton *mute = [self menuButton:@"" action:@"mute" selected:NO];
+    mute.tag = 501;
+    [self refreshVolumeButton:mute];
+    NSSlider *level = [NSSlider sliderWithValue:self.volume.doubleValue minValue:0 maxValue:1
+        target:self action:@selector(menuVolumeChanged:)];
+    [level setAccessibilityLabel:@"Playback volume"];
+    [level.widthAnchor constraintEqualToConstant:126].active = YES;
+    return [NSStackView stackViewWithViews:@[mute,level]];
+}
+
 - (void)showMenu:(NSDictionary *)menu {
+    if (!NSThread.isMainThread) {
+        dispatch_async(dispatch_get_main_queue(), ^{ [self showMenu:menu]; });
+        return;
+    }
+    NSString *page = SLMenuText(menu[@"page"]) ?: @"";
+    if (!self.menuAnchor) {
+        NSString *candidate = [page componentsSeparatedByString:@":"].firstObject;
+        if ([candidate isEqual:@"seasons"]) candidate = @"episodes";
+        if ([@[@"episodes",@"audio",@"subtitles",@"sources"] containsObject:candidate]) self.menuAnchor = candidate;
+    }
+    NSString *anchor = self.menuAnchor;
+    self.updatingMenu = YES;
     [self clearMenu];
-    [self revealControls];
+    self.menuAnchor = anchor;
+    self.updatingMenu = NO;
+    self.thumbnailTasks = [NSMutableArray array];
+    self.panelShell = [NSView new];
+    self.panelShell.wantsLayer = YES;
+    self.panelShell.layer.cornerRadius = 14;
+    self.panelShell.layer.shadowColor = NSColor.blackColor.CGColor;
+    self.panelShell.layer.shadowOpacity = .45;
+    self.panelShell.layer.shadowRadius = 12;
+    self.panelShell.layer.shadowOffset = CGSizeMake(0,-4);
     self.panel = [NSScrollView new];
+    self.panel.wantsLayer = YES;
+    self.panel.layer.cornerRadius = 14;
+    self.panel.layer.masksToBounds = YES;
+    self.panel.layer.borderWidth = 1;
+    self.panel.layer.borderColor = [NSColor colorWithWhite:1 alpha:.14].CGColor;
+    self.panel.layer.backgroundColor = [NSColor colorWithWhite:.075 alpha:.94].CGColor;
     self.panel.hasVerticalScroller = YES;
-    self.panel.drawsBackground = YES;
-    self.panel.backgroundColor = [NSColor colorWithWhite:.13 alpha:1];
-    NSArray *rows = menu[@"rows"] ?: @[];
+    self.panel.scrollerStyle = NSScrollerStyleOverlay;
+    self.panel.autohidesScrollers = YES;
+    self.panel.drawsBackground = NO;
     NSStackView *list = [NSStackView new];
     list.orientation = NSUserInterfaceLayoutOrientationVertical;
     list.alignment = NSLayoutAttributeLeading;
-    list.edgeInsets = NSEdgeInsetsMake(8,8,8,8);
-    [list addArrangedSubview:[self button:@"Close menu" action:@"dismissMenu"]];
-    if ([menu[@"back"] boolValue]) [list addArrangedSubview:[self button:@"Back" action:@"menuBack"]];
-    if ([menu[@"seasonPicker"] boolValue]) [list addArrangedSubview:[self button:menu[@"title"] ?: @"Season" action:@"seasons"]];
-    else {
-        NSTextField *title = [self label:16];
-        title.stringValue = menu[@"title"] ?: @"";
-        [list addArrangedSubview:title];
+    list.spacing = 4;
+    list.edgeInsets = NSEdgeInsetsMake(12,14,12,14);
+    NSString *title = SLMenuText(menu[@"title"]) ?: @"Playback";
+    NSTextField *heading = [self label:16];
+    heading.stringValue = [page hasPrefix:@"episodes:"] ? @"Episodes" : title;
+    [list addArrangedSubview:heading];
+    if ([menu[@"back"] respondsToSelector:@selector(boolValue)] && [menu[@"back"] boolValue])
+        [list addArrangedSubview:[self menuButton:@"‹  Back" action:@"menuBack" selected:NO]];
+    if ([page hasPrefix:@"episodes:"] || ([menu[@"seasonPicker"] respondsToSelector:@selector(boolValue)] && [menu[@"seasonPicker"] boolValue])) {
+        SLActionButton *season = [self menuButton:[title stringByAppendingString:@"  ▾"] action:@"seasons" selected:NO];
+        [list addArrangedSubview:season];
     }
-    for (NSDictionary *row in rows) {
-        NSString *label = row[@"label"] ?: row[@"title"] ?: @"";
-        NSString *detail = row[@"detail"] ?: row[@"subtitle"];
-        if (detail.length) label = [label stringByAppendingFormat:@" · %@",detail];
-        if ([row[@"kind"] isEqual:@"step"]) {
-            NSTextField *value = [self label:13];
-            value.stringValue = label;
-            SLActionButton *minus = (SLActionButton *)[self button:@"−" action:@"select"];
-            SLActionButton *plus = (SLActionButton *)[self button:@"+" action:@"select"];
-            minus.rowIdentifier = row[@"decrease"];
-            plus.rowIdentifier = row[@"increase"];
-            minus.enabled = minus.rowIdentifier.length > 0;
-            plus.enabled = plus.rowIdentifier.length > 0;
-            [list addArrangedSubview:[NSStackView stackViewWithViews:@[minus,value,plus]]];
+    NSArray *rows = [menu[@"rows"] isKindOfClass:NSArray.class] ? menu[@"rows"] : @[];
+    NSView *current = nil;
+    for (id value in rows) {
+        if (![value isKindOfClass:NSDictionary.class]) continue;
+        NSDictionary *row = value;
+        NSString *label = SLMenuText(row[@"label"]) ?: SLMenuText(row[@"title"]) ?: @"";
+        NSString *detail = SLMenuText(row[@"detail"]) ?: SLMenuText(row[@"subtitle"]);
+        NSString *kind = SLMenuText(row[@"kind"]);
+        NSString *identifier = SLMenuText(row[@"id"]);
+        if ([kind isEqual:@"section"] || [kind isEqual:@"message"] || !identifier && ![kind isEqual:@"step"]) {
+            NSTextField *text = [self label:[kind isEqual:@"section"] ? 12 : 11];
+            text.textColor = NSColor.secondaryLabelColor;
+            text.stringValue = detail.length ? [NSString stringWithFormat:@"%@ · %@",label,detail] : label;
+            [list addArrangedSubview:text];
             continue;
         }
-        if ([row[@"selected"] boolValue]) label = [@"✓  " stringByAppendingString:label];
-        SLActionButton *button = (SLActionButton *)[self button:label action:@"select"];
-        button.rowIdentifier = row[@"id"];
-        if ([row[@"id"] containsString:@":"] && [menu[@"title"] isEqual:@"Subtitle appearance"]) button.identifier = @"appearanceChoice";
-        button.enabled = [row[@"id"] length] != 0;
-        NSString *art = row[@"artwork"];
-        NSURL *url = art.length ? [NSURL URLWithString:art] : nil;
-        if ([url.scheme.lowercaseString isEqual:@"https"] && !url.user && !url.password) {
-            NSImageView *thumbnail = [[NSImageView alloc] initWithFrame:NSMakeRect(0,0,94,53)];
+        if ([kind isEqual:@"step"]) {
+            NSTextField *readout = [self label:12];
+            readout.stringValue = detail.length ? [NSString stringWithFormat:@"%@  %@",label,detail] : label;
+            SLActionButton *minus = [self menuButton:@"−" action:@"select" selected:NO];
+            SLActionButton *plus = [self menuButton:@"+" action:@"select" selected:NO];
+            minus.rowIdentifier = SLMenuText(row[@"decrease"]);
+            plus.rowIdentifier = SLMenuText(row[@"increase"]);
+            minus.enabled = minus.rowIdentifier.length > 0;
+            plus.enabled = plus.rowIdentifier.length > 0;
+            [list addArrangedSubview:[NSStackView stackViewWithViews:@[readout,minus,plus]]];
+            continue;
+        }
+        BOOL selected = [row[@"selected"] respondsToSelector:@selector(boolValue)] && [row[@"selected"] boolValue];
+        SLActionButton *button = [self menuButton:selected ? [@"✓  " stringByAppendingString:label] : label
+            action:@"select" selected:selected];
+        button.rowIdentifier = identifier;
+        if ([identifier hasPrefix:@"mac:"]) button.identifier = [identifier substringFromIndex:4];
+        else if ([identifier containsString:@":"] && [page isEqual:@"mac-appearance"]) button.identifier = @"appearanceChoice";
+        NSStackView *copy = [NSStackView stackViewWithViews:@[button]];
+        copy.orientation = NSUserInterfaceLayoutOrientationVertical;
+        copy.alignment = NSLayoutAttributeLeading;
+        copy.spacing = 1;
+        if (detail.length) {
+            NSTextField *secondary = [self label:11];
+            secondary.textColor = NSColor.secondaryLabelColor;
+            secondary.stringValue = detail;
+            [copy addArrangedSubview:secondary];
+        }
+        NSURL *url = SLMenuArtworkURL(row[@"artwork"]);
+        NSView *entry = copy;
+        CGFloat rowWidth = MIN(270,MAX(120,NSWidth(self.bounds)-57));
+        [button.widthAnchor constraintLessThanOrEqualToConstant:url ? rowWidth-64 : rowWidth].active = YES;
+        if (url) {
+            NSImageView *thumbnail = [NSImageView new];
             thumbnail.imageScaling = NSImageScaleProportionallyUpOrDown;
-            [thumbnail.widthAnchor constraintEqualToConstant:94].active = YES;
-            [thumbnail.heightAnchor constraintEqualToConstant:53].active = YES;
-            NSStackView *entry = [NSStackView stackViewWithViews:@[thumbnail,button]];
-            entry.orientation = NSUserInterfaceLayoutOrientationHorizontal;
-            [list addArrangedSubview:entry];
-            __weak NSImageView *weakThumbnail = thumbnail;
-            [[[NSURLSession sharedSession] dataTaskWithURL:url completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
-                if (error || data.length > 2*1024*1024) return;
-                NSImage *image = [[NSImage alloc] initWithData:data];
-                dispatch_async(dispatch_get_main_queue(), ^{ weakThumbnail.image = image; });
-            }] resume];
-        } else [list addArrangedSubview:button];
+            thumbnail.image = [self.menuThumbnails objectForKey:url];
+            [thumbnail.widthAnchor constraintEqualToConstant:60].active = YES;
+            [thumbnail.heightAnchor constraintEqualToConstant:35].active = YES;
+            entry = [NSStackView stackViewWithViews:@[thumbnail,copy]];
+            if (!thumbnail.image) {
+                __weak NSImageView *weakThumbnail = thumbnail;
+                NSCache *cache = self.menuThumbnails;
+                NSURLSessionDataTask *task = [NSURLSession.sharedSession dataTaskWithURL:url completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+                    if (error || !data.length || data.length > 2*1024*1024) return;
+                    NSImage *image = [[NSImage alloc] initWithData:data];
+                    if (!image) return;
+                    [cache setObject:image forKey:url];
+                    dispatch_async(dispatch_get_main_queue(), ^{ weakThumbnail.image = image; });
+                }];
+                [self.thumbnailTasks addObject:task];
+                [task resume];
+            }
+        }
+        if ([row[@"progress"] respondsToSelector:@selector(doubleValue)] && [row[@"progress"] doubleValue] > 0) {
+            NSProgressIndicator *progress = [NSProgressIndicator new];
+            progress.indeterminate = NO;
+            progress.controlSize = NSControlSizeSmall;
+            progress.maxValue = 100;
+            progress.doubleValue = MIN([row[@"progress"] doubleValue],100);
+            [progress.widthAnchor constraintEqualToConstant:100].active = YES;
+            [copy addArrangedSubview:progress];
+        }
+        if (selected && [page hasPrefix:@"episodes:"]) current = entry;
+        [list addArrangedSubview:entry];
     }
-    list.frame = NSMakeRect(0,0,365,MAX(1,ceil(list.fittingSize.height)));
+    if ([page isEqual:@"audio"]) [list addArrangedSubview:[self menuVolumeRow]];
+    if ([page isEqual:@"subtitles"])
+        [list addArrangedSubview:[self menuButton:@"Caption style…" action:@"captionAppearance" selected:NO]];
+    list.frame = NSMakeRect(0,0,324,MAX(1,ceil(list.fittingSize.height)));
     self.panel.documentView = list;
-    [self addSubview:self.panel];
-    [self setNeedsLayout:YES];
+    [self.panelShell addSubview:self.panel];
+    [self addSubview:self.panelShell];
+    [self activeMenuButton].wantsLayer = YES;
+    [self activeMenuButton].layer.cornerRadius = 7;
+    [self activeMenuButton].layer.borderWidth = 1;
+    [self activeMenuButton].layer.borderColor = [NSColor colorWithWhite:1 alpha:.26].CGColor;
+    __weak typeof(self) weakSelf = self;
+    self.menuMouseMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown|NSEventMaskRightMouseDown
+        handler:^NSEvent *(NSEvent *event) {
+        SLPlaybackChrome *view = weakSelf;
+        if (!view.panel || event.window != view.window) return event;
+        NSPoint point = [view convertPoint:event.locationInWindow fromView:nil];
+        if (!NSPointInRect(point,view.panelShell.frame) && !NSPointInRect(point,view.tools.frame)) {
+            [view dismissPanel];
+            return nil;
+        }
+        return event;
+    }];
+    [self revealControls];
+    self.needsLayout = YES;
+    [self layoutSubtreeIfNeeded];
+    if (current) [current scrollRectToVisible:current.bounds];
+    else [list scrollPoint:NSMakePoint(0,MAX(0,NSHeight(list.bounds)-NSHeight(self.panel.contentView.bounds)))];
 }
-- (void)clearMenu { [self.panel removeFromSuperview]; self.panel = nil; self.appearanceMenu = NO; }
+
+- (void)clearMenu {
+    [self activeMenuButton].layer.borderWidth = 0;
+    if (self.menuMouseMonitor) [NSEvent removeMonitor:self.menuMouseMonitor];
+    self.menuMouseMonitor = nil;
+    for (NSURLSessionDataTask *task in self.thumbnailTasks) [task cancel];
+    self.thumbnailTasks = nil;
+    [self.panelShell removeFromSuperview];
+    self.panelShell = nil;
+    self.panel = nil;
+    self.menuAnchor = nil;
+    self.appearanceMenu = NO;
+    if (!self.updatingMenu) [self revealControls];
+}
+
 - (void)dismissPanel {
     BOOL nativePanel = self.appearanceMenu;
     [self clearMenu];
     if (!nativePanel && self.action) self.action(@"dismissMenu",nil);
-    [self revealControls];
+}
+
+- (void)showPlaybackSettings {
+    [self showMenu:@{@"title":@"Playback settings",@"page":@"mac-settings",@"rows":@[
+        @{@"title":@"Subtitle appearance",@"id":@"mac:captionAppearance"},
+        @{@"title":@"Playback engine",@"detail":self.engine.stringValue ?: @"Unavailable",@"kind":@"section"},
+        @{@"title":@"Sources",@"id":@"mac:sources"}
+    ]}];
+    self.appearanceMenu = YES;
 }
 - (void)showAppearance {
     NSArray *rows = @[
+        @{@"title":@"‹  Playback settings", @"id":@"mac:settingsBack"},
         @{@"title":@"Size", @"kind":@"section"},
         @{@"title":@"Small", @"id":@"size:18"}, @{@"title":@"Medium", @"id":@"size:22"},
         @{@"title":@"Large", @"id":@"size:27"}, @{@"title":@"Extra Large", @"id":@"size:34"},
@@ -432,7 +632,7 @@
         @{@"title":@"Raise", @"id":@"position:1"}, @{@"title":@"Lower", @"id":@"position:-1"},
         @{@"title":@"Toggle text shadow", @"id":@"shadow:toggle"}
     ];
-    [self showMenu:@{@"title":@"Subtitle appearance",@"rows":rows}];
+    [self showMenu:@{@"title":@"Subtitle appearance",@"page":@"mac-appearance",@"rows":rows}];
     self.appearanceMenu = YES;
 }
 - (void)changeAppearance:(NSString *)choice {
@@ -484,6 +684,8 @@
     self.caption.frame = NSMakeRect(10,4,textWidth,textHeight);
 }
 - (void)invalidate {
+    self.updatingMenu = YES;
+    [self clearMenu];
     if (self.keyboard) [NSEvent removeMonitor:self.keyboard];
     self.keyboard = nil;
     [self.artworkTask cancel];

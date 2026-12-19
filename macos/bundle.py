@@ -57,4 +57,28 @@ change("if(!mirror.children.length){if(nativeSaverEnabled)nativeSaverNotice(mirr
     if(nativeSourceRetry)node('button','Search again',mirror).onclick=nativeSourceRetry;
   }
 }""")
+# The desktop panel can be opened while episode metadata is still loading.
+change("  if(!ctx||!rec||ctx.item!==rec.item)return;\n  var list=ctx.videos,keys=[],history={};", """  if(!rec||rec.mediaType!=='series')return;
+  if(!ctx||ctx.item!==rec.item||!Array.isArray(ctx.videos)||!ctx.videos.some(validEpisode)){
+    var empty=[];
+    nativeUIKitRow(empty,ctx&&ctx.item===rec.item?'No episodes are available.':'Episode information is still loading.',null,null,null,'message');
+    nativeUIKitRow(empty,'Check again',function(){nativeUIKitEpisodes()});
+    nativeUIKitSendMenu({title:'Episodes',page:'episodes',rows:empty});
+    return;
+  }
+  function validEpisode(ep){return ep&&typeof ep.id==='string'&&ep.id.length>0}
+  var list=ctx.videos.filter(validEpisode),keys=[],history={};""")
+change("  if(season==null)season=current&&current.season!=null?String(current.season):keys[0];",
+       "  if(keys.indexOf(season)<0)season=current?String(current.season==null?'Other':current.season):keys[0];")
+change("percent?' · '+percent+'% watched':released?'':' · Upcoming'",
+       "percent>=100?' · Watched':percent?' · '+percent+'% watched':released?' · Unwatched':' · Upcoming'")
+
+change("  plus.onclick=function(){updateDelay(0.5)};", """  plus.onclick=function(){updateDelay(0.5)};
+  var resetDelay=node('button','Reset delay',delayRow);
+  resetDelay.id='macResetSubtitleDelay';
+  resetDelay.onclick=function(){updateDelay(-(Number(el('subDelay').value)||0))};""")
+change("    step('liteSubtitleDelayReadout','Subtitle delay');", """    step('liteSubtitleDelayReadout','Subtitle delay');
+    nativeUIKitRow(rows,'Reset delay',function(){el('macResetSubtitleDelay').click();draw()});""")
+change("    ['subtitleStatus','liteAutoSyncStatus'].forEach(function(id){",
+       "    ['liteAutoSyncStatus'].forEach(function(id){")
 path.write_text(source)

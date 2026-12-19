@@ -60,7 +60,7 @@ test "$(xcrun lipo -archs "$app/Contents/MacOS/StremioLite")" = arm64
 xcrun otool -L "$app/Contents/MacOS/StremioLite"
 plutil -lint "$app/Contents/Info.plist"
 ln -s /Applications "$work/staging/Applications"
-dmg=Stremio-Lite-0.5.2-Build-58.2-macOS-arm64.dmg
+dmg=Stremio-Lite-0.5.2-Build-58.3-macOS-arm64.dmg
 for attempt in 1 2 3; do
   if hdiutil create -volname 'Stremio Lite' -srcfolder "$work/staging" -fs HFS+ -format UDZO "$dmg"; then break; fi
   test "$attempt" -lt 3

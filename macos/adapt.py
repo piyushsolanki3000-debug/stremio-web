@@ -170,6 +170,14 @@ for name in ('SLPlayer.h', 'SLPlayer.m', 'main.m'):
         start=source.index('    return YES;',source.index('- (void)applicationDidFinishLaunching:'))
         source=source[:start]+'''    [NSApplication.sharedApplication activateIgnoringOtherApps:YES];
 }
+static NSButton *SLFixtureButton(NSView *view, NSString *identifier) {
+    if ([view isKindOfClass:NSButton.class] && [view.identifier isEqual:identifier]) return (NSButton *)view;
+    for (NSView *child in view.subviews) {
+        NSButton *button = SLFixtureButton(child,identifier);
+        if (button) return button;
+    }
+    return nil;
+}
 - (void)runPlaybackSmoke:(NSString *)path format:(NSString *)format {
     __weak App *weakSelf = self;
     __block BOOL ready = NO;
@@ -207,22 +215,75 @@ for name in ('SLPlayer.h', 'SLPlayer.m', 'main.m'):
                     dispatch_async(dispatch_get_main_queue(), ^{ [app.player seekTo:10 sequence:2]; });
                     return;
                 }
+                NSDictionary *episodes = @{@"title":@"Season 3",@"page":@"episodes:3",@"seasonPicker":@YES,@"rows":@[
+                    @{@"title":@"The Library",@"detail":@"E5 · Now playing",@"id":@"1",@"selected":@YES,
+                      @"progress":@45,@"artwork":@[@"https://example.invalid/episode.jpg"]},
+                    @{@"title":@"The Return",@"detail":@"E6 · Unwatched",@"id":@"2",@"artwork":@[]},
+                    @{@"title":@"Optional metadata",@"id":@"3",@"artwork":NSNull.null}
+                ]};
+                NSDictionary *seasons = @{@"title":@"Choose season",@"page":@"seasons",@"back":@YES,@"rows":@[
+                    @{@"title":@"Season 1",@"id":@"1"},@{@"title":@"Season 3",@"id":@"2",@"selected":@YES},
+                    @{@"title":@"Specials",@"id":@"3"}
+                ]};
+                NSDictionary *loading = @{@"title":@"Episodes",@"page":@"episodes",@"rows":@[
+                    @{@"title":@"Episode information is still loading.",@"kind":@"message"},
+                    @{@"title":@"Check again",@"id":@"1"}
+                ]};
+                for (NSUInteger repeat=0;repeat<8;repeat++) {
+                    for (NSDictionary *menu in @[loading,episodes,seasons]) {
+                        [app.player updateInterface:@{@"menu":menu}];
+                        [app.player.view layoutSubtreeIfNeeded];
+                        [app.player updateInterface:@{@"dismissMenu":@YES}];
+                    }
+                }
+                fprintf(stderr,"Native episode artwork-array, null metadata and repeat-open fixture passed (%s)\\n",format.UTF8String);
                 if ([format isEqual:@"mp4"]) {
                     puts("MP4 playback, saved resume and repeated seeks passed");
                     exit(0);
                 }
                 SLMacSnapshot(app.player.view,@"player-900x560-retina.png");
-                [app.player updateInterface:@{@"menu":@{@"title":@"Audio tracks",@"rows":@[
-                    @{@"title":@"English · AAC",@"id":@"fixture1",@"selected":@YES},
-                    @{@"title":@"Commentary · AC3",@"id":@"fixture2"}]}}];
-                SLMacSnapshot(app.player.view,@"player-audio-menu-retina.png");
-                [app.player updateInterface:@{@"dismissMenu":@YES}];
+                NSArray *panels = @[episodes,seasons,
+                    @{@"title":@"Audio tracks",@"page":@"audio",@"rows":@[
+                        @{@"title":@"English",@"detail":@"AAC",@"id":@"1",@"selected":@YES},
+                        @{@"title":@"Commentary",@"detail":@"AC3",@"id":@"2"}]},
+                    @{@"title":@"Subtitles",@"page":@"subtitles",@"rows":@[
+                        @{@"title":@"Tracks",@"kind":@"section"},
+                        @{@"title":@"External track",@"detail":@"Off",@"id":@"1"},
+                        @{@"title":@"Embedded track",@"detail":@"English",@"id":@"2"},
+                        @{@"title":@"Timing",@"kind":@"section"},
+                        @{@"title":@"Delay",@"detail":@"+0.5 s",@"kind":@"step",@"decrease":@"3",@"increase":@"4"},
+                        @{@"title":@"Reset delay",@"id":@"5"},
+                        @{@"title":@"Auto Sync",@"id":@"6"},
+                        @{@"title":@"Appearance",@"kind":@"section"},
+                        @{@"title":@"Font size",@"detail":@"Medium",@"id":@"7"}]},
+                    @{@"title":@"Sources",@"page":@"sources",@"rows":@[
+                        @{@"title":@"1080p MKV",@"detail":@"Fixture provider",@"id":@"1",@"selected":@YES}]}];
+                NSArray *names = @[@"episodes",@"seasons",@"audio",@"subtitles",@"sources"];
+                for (NSUInteger i=0;i<panels.count;i++) {
+                    [app.player updateInterface:@{@"menu":panels[i]}];
+                    SLMacSnapshot(app.player.view,[NSString stringWithFormat:@"player-%@-retina.png",names[i]]);
+                    [app.player updateInterface:@{@"dismissMenu":@YES}];
+                }
+                NSButton *settings = SLFixtureButton(app.player.view,@"appearance");
+                if (!settings) exit(8);
+                [settings performClick:nil];
+                SLMacSnapshot(app.player.view,@"player-settings-retina.png");
+                NSButton *appearance = SLFixtureButton(app.player.view,@"captionAppearance");
+                if (!appearance) exit(8);
+                [appearance performClick:nil];
+                SLMacSnapshot(app.player.view,@"player-caption-appearance-retina.png");
+                [settings performClick:nil];
+                if (SLFixtureButton(app.player.view,@"settingsBack")) exit(8);
                 puts("MKV VLC frame delivery, track discovery, switch requests, resume and repeated seeks passed");
                 if (!NSProcessInfo.processInfo.environment[@"STREMIO_MAC_SCREENSHOTS"]) exit(0);
                 [app.window toggleFullScreen:nil];
                 dispatch_after(dispatch_time(DISPATCH_TIME_NOW,2*NSEC_PER_SEC),dispatch_get_main_queue(), ^{
-                    if (app.window.styleMask & NSWindowStyleMaskFullScreen)
-                        SLMacSnapshot(app.player.view,@"player-fullscreen-retina.png");
+                    if (app.window.styleMask & NSWindowStyleMaskFullScreen) {
+                        [app.player updateInterface:@{@"menu":episodes}];
+                        SLMacSnapshot(app.player.view,@"player-episodes-fullscreen-retina.png");
+                        [app.player updateInterface:@{@"dismissMenu":@YES}];
+                        puts("Fullscreen episode panel fixture passed");
+                    }
                     exit(0);
                 });
             }
