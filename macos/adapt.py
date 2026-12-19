@@ -38,6 +38,13 @@ for name in ('SLPlayer.h', 'SLPlayer.m', 'main.m'):
         change('NSView *video = [[NSView alloc] initWithFrame:self.surface.bounds];',
                'VLCVideoView *video = [[VLCVideoView alloc] initWithFrame:self.surface.bounds];')
         change('    self.vlc.drawable = video;', '    [self.vlc setVideoView:video];')
+        change('    self.vlc.media = [VLCMedia mediaWithURL:self.url];', '''    self.vlc.media = [VLCMedia mediaWithURL:self.url];
+    if ([NSProcessInfo.processInfo.arguments containsObject:@"--playback-smoke"]) {
+        [self.vlc.media addOption:@":vout=dummy"];
+        [self.vlc.media addOption:@":aout=dummy"];
+        [self.vlc.media addOption:@":avcodec-hw=none"];
+    }''')
+
         change('    self.vlc = [[VLCMediaPlayer alloc] initWithOptions:@[@"--quiet", @"--no-video-title-show", @"--no-osd", @"--avcodec-hw=any"]];', '''    NSMutableArray *options = [@[@"--quiet", @"--no-video-title-show", @"--no-osd", @"--avcodec-hw=any", @"--stats"] mutableCopy];
     // Hosted virtual Macs can lack a CGL context or audio device.
     if ([NSProcessInfo.processInfo.arguments containsObject:@"--playback-smoke"])
