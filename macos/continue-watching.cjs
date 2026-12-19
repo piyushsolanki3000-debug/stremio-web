@@ -42,6 +42,15 @@ window.seedContinue = function () {
   window.seedSeasonTransition = function () {
     nextVideos[playingRecord.video]={id:'tt1234567',type:'series',name:'Saved episode',resumeVideo:'tt1234567:1:1',quickResume:true};
   };
+  window.checkTrailerRouting = function () {
+      const previous = messages.length;
+      const cinemeta=liteTitleTrailer({trailers:[{source:'https://youtu.be/YoHD9XEInc0'}]});
+      const trailerStream=liteTitleTrailer({trailerStreams:[{ytId:'b9EkMc79ZSU'}]});
+      for(const source of [cinemeta,trailerStream,'https://www.youtube.com/watch?v=OMOVFvcNfvE',
+        'https://www.youtube.com.evil.test/watch?v=OMOVFvcNfvE','https://youtu.be/short'])
+        liteDiscoverTrailer(source,'Trailer fixture');
+      return messages.slice(previous).filter(message=>message.action==='macTrailer').map(message=>message.video);
+  };
   window.clearNext = function () { delete nextVideos[playingRecord.video]; };
   window.episodeMetadata = function (mode) {
     if (mode==='restore') liteEpisodeContext=window.savedEpisodeMetadata;
@@ -169,6 +178,10 @@ function ipadCompatibility(st) {`);
       }
     }
     console.log('Watch Next, countdown dispatch, cancel, Auto Next off, season transition, final episode, errors and duplicate events passed.');
+    const trailers = await page.evaluate(() => checkTrailerRouting());
+    assert.deepEqual(trailers,['YoHD9XEInc0','b9EkMc79ZSU','OMOVFvcNfvE']);
+    console.log('Cinemeta, TMDB video-ID routing and invalid YouTube IDs passed.');
+
 
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

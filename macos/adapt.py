@@ -329,7 +329,7 @@ static NSButton *SLFixtureButton(NSView *view, NSString *identifier) {
                 confirmedSeeks++;
                 if (confirmedSeeks <= 2) {
                     NSUInteger sequence = confirmedSeeks+1;
-                    dispatch_async(dispatch_get_main_queue(), ^{ [app.player seekTo:sequence==2 ? 5 : 10 sequence:sequence]; });
+                    SLChromeAfter(.30, ^{ [app.player seekTo:sequence==2 ? 5 : 10 sequence:sequence]; });
                     return;
                 }
                 if (confirmedSeeks == 4) return;
