@@ -164,3 +164,19 @@ if source.count(old) != 1:
     raise ValueError('iPad download storage changed')
 (out / 'SLDownloads.m').write_text(source.replace(old,
     '[support URLByAppendingPathComponent:@"Stremio Lite/Downloads" isDirectory:YES]'))
+
+icons = Path('native/SLPlaybackIcons.inc').read_text()
+for old, new in {
+    'UIImage': 'NSImage',
+    'UIColor': 'NSColor',
+    'UIFont': 'NSFont',
+    'UIBezierPath': 'NSBezierPath',
+    ' cornerRadius:2': ' xRadius:2 yRadius:2',
+    'UIGraphicsBeginImageContextWithOptions(CGSizeMake(size,size), NO, 0);': 'NSImage *image = [[NSImage alloc] initWithSize:NSMakeSize(size,size)];\n    [image lockFocusFlipped:YES];',
+    'UIGraphicsGetCurrentContext()': 'NSGraphicsContext.currentContext.CGContext',
+    'NSImage *image = [UIGraphicsGetImageFromCurrentImageContext() imageWithRenderingMode:NSImageRenderingModeAlwaysTemplate];\n    UIGraphicsEndImageContext();': '[image unlockFocus];\n    image.template = YES;',
+}.items():
+    if old not in icons:
+        raise ValueError(f'iPad icon source changed: {old}')
+    icons = icons.replace(old, new)
+(out / 'SLMacPlaybackIcons.inc').write_text(icons)

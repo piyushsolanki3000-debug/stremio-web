@@ -1,5 +1,6 @@
 #import "SLPlaybackChrome.h"
 #import <QuartzCore/QuartzCore.h>
+#include "SLMacPlaybackIcons.inc"
 
 @interface SLActionButton : NSButton
 @property(nonatomic,copy) NSString *rowIdentifier;
@@ -32,6 +33,15 @@
     button.identifier = action;
     button.toolTip = title;
     button.bezelStyle = NSBezelStyleRounded;
+    NSString *icon = @{@"batterySaver":@"battery", @"togglePlayback":@"play", @"close":@"close",
+        @"subtitles":@"subtitles", @"audio":@"audio", @"episodes":@"episodes", @"sources":@"sources",
+        @"previous":@"previous", @"rewind":@"rewind", @"forward":@"forward", @"next":@"next"}[action];
+    if (icon) {
+        button.image = SLPlayerIcon(icon,22);
+        button.imagePosition = NSImageOnly;
+        button.bordered = NO;
+        [button setAccessibilityLabel:title];
+    }
     return button;
 }
 - (NSTextField *)label:(double)size {
@@ -97,15 +107,16 @@
     [super layout];
     CGFloat width = self.bounds.size.width, height = self.bounds.size.height;
     self.artwork.frame = self.bounds;
-    self.tools.frame = NSMakeRect(MAX(8,width-580),12,MIN(570,width-16),32);
-    self.titleLabel.frame = NSMakeRect(14,49,width-28,22);
-    self.engine.frame = NSMakeRect(14,71,width-28,17);
+    self.tools.frame = NSMakeRect(MAX(8,width-390),10,MIN(380,width-16),34);
+    self.titleLabel.frame = NSMakeRect(14,12,MAX(90,width-405),22);
+    self.engine.frame = NSMakeRect(14,36,MAX(90,width-405),17);
     self.transport.frame = NSMakeRect(MAX(8,(width-350)/2),height-57,350,30);
     self.position.frame = NSMakeRect(14,height-30,175,22);
     self.slider.frame = NSMakeRect(190,height-31,MAX(1,width-207),22);
     self.volume.frame = NSMakeRect(MAX(8,width-128),height-57,110,22);
     self.skipButton.frame = NSMakeRect(width-150,height-114,135,25);
-    self.caption.frame = NSMakeRect(width*.15,height-178,width*.70,65);
+    CGFloat captionPosition = [self.captionModel[@"position"] doubleValue];
+    self.caption.frame = NSMakeRect(width*.15,height-178-captionPosition*18,width*.70,65);
     self.panel.frame = NSMakeRect(MAX(10,width-395),65,MIN(380,width-20),MAX(1,height-140));
 }
 - (void)configure:(NSDictionary *)metadata {
@@ -136,7 +147,8 @@
     }];
     [self.artworkTask resume];
 }
-- (void)updateBatterySaver:(BOOL)enabled announce:(BOOL)announce { self.saver.title = enabled ? @"Saver On" : @"Saver Off"; }
+- (void)updateBatterySaver:(BOOL)enabled announce:(BOOL)announce { self.saver.image = SLPlayerIcon(enabled ? @"batteryOn" : @"battery",22);
+    [self.saver setAccessibilityValue:enabled ? @"On" : @"Off"]; }
 - (void)setEngineIndicator:(NSString *)engine { self.engine.stringValue = engine ?: @""; }
 - (void)setLoading:(BOOL)loading {
     _loading = loading;
@@ -145,7 +157,8 @@
     if (!loading) [self.artworkTask cancel];
 }
 - (void)showPlaybackFailure { [self setLoading:NO]; self.engine.stringValue = @"Playback failed"; }
-- (void)setPlaying:(BOOL)playing { self.playButton.title = playing ? @"Pause" : @"Play"; }
+- (void)setPlaying:(BOOL)playing { self.playButton.image = SLPlayerIcon(playing ? @"pause" : @"play",22);
+    [self.playButton setAccessibilityLabel:playing ? @"Pause" : @"Play"]; }
 - (void)requestSeek:(double)time {
     if (self.duration > 0 && self.action) self.action(@"seek",@(MAX(0,MIN(self.duration,time))));
 }
@@ -197,7 +210,23 @@
         SLActionButton *button = (SLActionButton *)[self button:label action:@"select"];
         button.rowIdentifier = row[@"id"];
         button.enabled = [row[@"id"] length] != 0;
-        [list addArrangedSubview:button];
+        NSString *art = row[@"artwork"];
+        NSURL *url = art.length ? [NSURL URLWithString:art] : nil;
+        if ([url.scheme.lowercaseString isEqual:@"https"] && !url.user && !url.password) {
+            NSImageView *thumbnail = [[NSImageView alloc] initWithFrame:NSMakeRect(0,0,94,53)];
+            thumbnail.imageScaling = NSImageScaleProportionallyUpOrDown;
+            [thumbnail.widthAnchor constraintEqualToConstant:94].active = YES;
+            [thumbnail.heightAnchor constraintEqualToConstant:53].active = YES;
+            NSStackView *entry = [NSStackView stackViewWithViews:@[thumbnail,button]];
+            entry.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+            [list addArrangedSubview:entry];
+            __weak NSImageView *weakThumbnail = thumbnail;
+            [[[NSURLSession sharedSession] dataTaskWithURL:url completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+                if (error || data.length > 2*1024*1024) return;
+                NSImage *image = [[NSImage alloc] initWithData:data];
+                dispatch_async(dispatch_get_main_queue(), ^{ weakThumbnail.image = image; });
+            }] resume];
+        } else [list addArrangedSubview:button];
     }
     list.frame = NSMakeRect(0,0,365,MAX(120,list.fittingSize.height));
     self.panel.documentView = list;

@@ -31,6 +31,18 @@ done < <(find "$framework" -type f -print0)
 codesign --force --sign - --timestamp=none "$framework"
 python3 macos/adapt.py "$work/src"
 python3 native/bundle-lite.py "$resources/Lite/index.html"
+python3 - "$resources/Lite/index.html" <<'PYMAC'
+from pathlib import Path
+import sys
+path = Path(sys.argv[1])
+source = path.read_text()
+for line in ("  if (source.height > 1080) return 'Above 1080p';", "  if (source.unsupported) return 'Unsupported video codec or profile';"):
+    if source.count(line) != 1:
+        raise SystemExit("iPad source policy marker changed")
+    source = source.replace(line, "")
+path.write_text(source)
+PYMAC
+
 cp native/account-bridge.js native/StremIOS-LICENSE.txt Resources/ThirdPartyNotices.txt LICENSE.md "$resources/"
 cp "$vendor/COPYING.txt" "$resources/VLCKit-COPYING.txt"
 cp macos/Info.plist "$app/Contents/"
