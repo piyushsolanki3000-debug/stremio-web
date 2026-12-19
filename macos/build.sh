@@ -61,7 +61,12 @@ xcrun otool -L "$app/Contents/MacOS/StremioLite"
 plutil -lint "$app/Contents/Info.plist"
 ln -s /Applications "$work/staging/Applications"
 dmg=Stremio-Lite-0.5.2-macOS-arm64.dmg
-hdiutil create -volname 'Stremio Lite' -srcfolder "$work/staging" -format UDZO "$dmg"
+for attempt in 1 2 3; do
+  if hdiutil create -volname 'Stremio Lite' -srcfolder "$work/staging" -fs HFS+ -format UDZO "$dmg"; then break; fi
+  test "$attempt" -lt 3
+  rm -f "$dmg"
+  sleep 3
+done
 hdiutil verify "$dmg"
 hdiutil attach "$dmg" -nobrowse -readonly -mountpoint "$mount"
 test -d "$mount/Stremio Lite.app"
