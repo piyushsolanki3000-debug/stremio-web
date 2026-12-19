@@ -52,7 +52,6 @@ for name in ('SLPlayer.h', 'SLPlayer.m', 'main.m'):
     self.vlc = self.fallbackView ? [self.fallbackView playerWithOptions:options] :
         [[VLCMediaPlayer alloc] initWithOptions:options];
     if (!self.vlc) { [self finish:@"failed"]; return; }''')
-        change('    self.vlc.libraryInstance.loggers = nil;', '')
         change('    BOOL expired = !self.ready && -self.started.timeIntervalSinceNow > 18;', '''
     if (self.vlc && !self.ready && !self.fallbackView && !self.useFallbackOutput &&
         !self.vlc.hasVideoOut && time > 1.5 && -self.started.timeIntervalSinceNow > 2) {
