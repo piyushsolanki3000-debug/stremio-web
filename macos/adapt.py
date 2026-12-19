@@ -186,7 +186,7 @@ for name in ('SLPlayer.h', 'SLPlayer.m', 'main.m'):
                     @"captions":@{@"cues":@[@[@0,@20,@"This subtitle has a compact background."]], @"size":@22, @"opacity":@.62}}];
                 if ([format isEqual:@"mkv"]) {
                     [app.window setContentSize:NSMakeSize(1440,900)];
-                    SLMacSnapshot(app.player.view,@"player-1440x900-retina.png");
+                    SLMacSnapshot(app.player.view,@"player-large-retina.png");
                 }
                 [app.window setContentSize:NSMakeSize(900,560)];
                 [app.player loadAudioTracks:^(NSArray<NSDictionary *> *tracks) {

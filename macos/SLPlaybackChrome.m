@@ -130,7 +130,11 @@
     _caption = [NSTextField wrappingLabelWithString:@""];
     _caption.textColor = NSColor.whiteColor;
     _caption.alignment = NSTextAlignmentCenter;
-    _caption.maximumNumberOfLines = 4;
+    _caption.maximumNumberOfLines = 0;
+    _caption.lineBreakMode = NSLineBreakByWordWrapping;
+    _caption.cell.usesSingleLineMode = NO;
+    _caption.cell.wraps = YES;
+    _caption.cell.scrollable = NO;
     _caption.drawsBackground = NO;
     _captionPlate = [NSView new];
     _captionPlate.wantsLayer = YES;
@@ -213,7 +217,10 @@
     self.volume.frame = NSMakeRect(width-margin-100,height-47,100,24);
     self.skipButton.frame = NSMakeRect(width-margin-140,height-145,140,27);
     [self layoutCaption];
-    self.panel.frame = NSMakeRect(MAX(10,width-395),60,MIN(380,width-20),MAX(1,height-160));
+    if (self.panel) {
+        CGFloat panelHeight = MIN(NSHeight(self.panel.documentView.frame), MAX(1,height-160));
+        self.panel.frame = NSMakeRect(MAX(10,width-395),60,MIN(380,width-20),panelHeight);
+    }
 }
 - (void)configure:(NSDictionary *)metadata {
     self.metadata = metadata;
@@ -401,7 +408,7 @@
             }] resume];
         } else [list addArrangedSubview:button];
     }
-    list.frame = NSMakeRect(0,0,365,MAX(120,list.fittingSize.height));
+    list.frame = NSMakeRect(0,0,365,MAX(1,ceil(list.fittingSize.height)));
     self.panel.documentView = list;
     [self addSubview:self.panel];
     [self setNeedsLayout:YES];
@@ -463,11 +470,13 @@
         shadow.shadowOffset = NSMakeSize(0,-1);
         self.caption.shadow = shadow;
     } else self.caption.shadow = nil;
-    CGFloat available = MAX(30,width*.80-20);
+    CGFloat available = MAX(30,width*.80-36);
     NSRect measured = [text boundingRectWithSize:NSMakeSize(available,CGFLOAT_MAX)
         options:NSStringDrawingUsesLineFragmentOrigin|NSStringDrawingUsesFontLeading
         attributes:@{NSFontAttributeName:self.caption.font}];
-    CGFloat textWidth = MIN(available,ceil(NSWidth(measured))+4), textHeight = ceil(NSHeight(measured))+3;
+    CGFloat textWidth = MIN(available,ceil(NSWidth(measured))) + 16;
+    CGFloat textHeight = MAX(ceil(NSHeight(measured))+8,
+        ceil([self.caption.cell cellSizeForBounds:NSMakeRect(0,0,textWidth,CGFLOAT_MAX)].height));
     CGFloat position = [defaults doubleForKey:@"macCaptionPosition"]+[self.captionModel[@"position"] doubleValue];
     CGFloat bottom = (self.controlsHidden ? 45 : 127) + position*16;
     CGFloat y = MAX(52,MIN(height-110-textHeight,height-bottom-textHeight-10));
