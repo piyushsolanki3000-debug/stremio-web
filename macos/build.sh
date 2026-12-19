@@ -82,7 +82,7 @@ if [[ "$(uname -m)" == arm64 ]] && launchctl print "gui/$(id -u)" >/dev/null 2>&
   echo "ARM64 AppKit process survived launch smoke test."
   command -v ffmpeg >/dev/null || brew install ffmpeg
   ffmpeg -v error -f lavfi -i testsrc2=size=640x360:rate=24 -f lavfi -i sine=frequency=440 -t 12 \
-    -c:v libx264 -threads:v 2 -c:a aac "$work/sample.mp4"
+    -c:v libx264 -threads:v 2 -g 24 -keyint_min 24 -sc_threshold 0 -c:a aac "$work/sample.mp4"
   printf '1\n00:00:00,100 --> 00:00:10,000\nPlayback fixture\n' > "$work/sample.srt"
   ffmpeg -v error -i "$work/sample.mp4" -i "$work/sample.srt" -map 0:v -map 0:a -map 0:a -map 1:s \
     -c:v copy -c:a ac3 -c:s srt "$work/sample.mkv"

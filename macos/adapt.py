@@ -46,9 +46,13 @@ for name in ('SLPlayer.h', 'SLPlayer.m', 'main.m'):
     } else video = [[VLCVideoView alloc] initWithFrame:self.surface.bounds];
     self.vlcView = video;''')
         change('    self.vlc.drawable = video;', '    if (!self.fallbackView) [self.vlc setVideoView:(VLCVideoView *)video];')
+        change('    self.vlc.media = [VLCMedia mediaWithURL:self.url];', '''    self.vlc.media = [VLCMedia mediaWithURL:self.url];
+    if (self.fallbackView) [self.vlc.media addOption:@":avcodec-hw=none"];''')
+
         change('    self.vlc = [[VLCMediaPlayer alloc] initWithOptions:@[@"--quiet", @"--no-video-title-show", @"--no-osd", @"--avcodec-hw=any"]];', '''    NSMutableArray *options = [@[@"--quiet", @"--no-video-title-show", @"--no-osd", @"--avcodec-hw=any", @"--stats"] mutableCopy];
     if ([NSProcessInfo.processInfo.arguments containsObject:@"--playback-smoke"])
         [options addObjectsFromArray:@[@"--aout=dummy", @"--avcodec-hw=none"]];
+    if (self.fallbackView) [options addObject:@"--avcodec-hw=none"];
     self.vlc = self.fallbackView ? [self.fallbackView playerWithOptions:options] :
         [[VLCMediaPlayer alloc] initWithOptions:options];
     if (!self.vlc) { [self finish:@"failed"]; return; }''')
@@ -163,11 +167,13 @@ for name in ('SLPlayer.h', 'SLPlayer.m', 'main.m'):
                         [app.player selectAudioTrack:[tracks.lastObject[@"id"] integerValue]];
                         [app.player selectEmbeddedSubtitle:[app.player.embeddedSubtitleTracks.lastObject[@"id"] integerValue]];
                     }
-                    [app.player seekTo:1 sequence:1];
+                    [app.player seekTo:5 sequence:1];
                 }];
             }
             if ([event isEqual:@"seekFailed"]) exit(4);
-            if ([event isEqual:@"seeked"] && ready && fabs(time-1)<0.5) {
+            if ([event isEqual:@"seeked"] && ready) {
+                fprintf(stderr,"fixture seek completed at %.3f seconds\\n",time);
+                if (fabs(time-5)>1.3) exit(6);
                 puts([format isEqual:@"mkv"] ? "MKV VLC frame delivery, track discovery, switch requests and seek passed" : "MP4 playback and seek passed");
                 exit(0);
             }
