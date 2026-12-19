@@ -95,12 +95,14 @@ static NSArray<NSURL *> *SLMenuArtworkURLs(id artwork) {
 @property id menuMouseMonitor;
 @property BOOL updatingMenu;
 @property NSURLSessionDataTask *artworkTask;
-@property id keyboard;
+@property id keyboard, pointerMonitor;
 @property double time, duration;
 @property(nonatomic) BOOL loading, introSkipped, playing, seeking, controlsHidden, appearanceMenu;
 @end
 
 @implementation SLPlaybackChrome
+// AppKit owns the actual cursor visibility and restores it on pointer motion.
+static __weak SLPlaybackChrome *SLCursorOwner;
 - (BOOL)isFlipped { return YES; }
 - (NSButton *)button:(NSString *)title action:(NSString *)action {
     SLActionButton *button = [SLActionButton new];
@@ -246,6 +248,20 @@ static NSArray<NSURL *> *SLMenuArtworkURLs(id artwork) {
         }
         return event;
     }];
+    _pointerMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:
+        NSEventMaskMouseMoved|NSEventMaskLeftMouseDragged|NSEventMaskRightMouseDragged|
+        NSEventMaskOtherMouseDragged|NSEventMaskLeftMouseDown|NSEventMaskLeftMouseUp|NSEventMaskScrollWheel
+        handler:^NSEvent *(NSEvent *event) {
+        SLPlaybackChrome *view = weakSelf;
+        if (view.window && event.window == view.window &&
+            NSPointInRect([view convertPoint:event.locationInWindow fromView:nil],view.bounds))
+            [view revealControls];
+        return event;
+    }];
+    NSNotificationCenter *notifications = NSNotificationCenter.defaultCenter;
+    for (NSNotificationName name in @[NSWindowDidResignKeyNotification,NSWindowDidBecomeKeyNotification,
+        NSApplicationDidResignActiveNotification,NSApplicationDidBecomeActiveNotification])
+        [notifications addObserver:self selector:@selector(playerFocusChanged:) name:name object:nil];
     [self setLoading:YES];
     return self;
 }
@@ -324,29 +340,80 @@ static NSArray<NSURL *> *SLMenuArtworkURLs(id artwork) {
 - (void)mouseMoved:(NSEvent *)event { [self revealControls]; }
 - (void)mouseEntered:(NSEvent *)event { [self revealControls]; }
 - (void)mouseExited:(NSEvent *)event { [self revealControls]; }
+
+- (void)restorePlayerCursor {
+    if (SLCursorOwner != self) return;
+    [NSCursor setHiddenUntilMouseMoves:NO];
+    SLCursorOwner = nil;
+}
+
+- (void)viewWillMoveToWindow:(NSWindow *)newWindow {
+    if (newWindow != self.window) {
+        [self restorePlayerCursor];
+        [self.hideTimer invalidate];
+        self.hideTimer = nil;
+    }
+    [super viewWillMoveToWindow:newWindow];
+}
+
+- (void)playerFocusChanged:(NSNotification *)notification {
+    if (notification.object != self.window && notification.object != NSApp) return;
+    [self revealControls];
+}
+
+- (NSArray<NSView *> *)regularControls {
+    return @[self.tools,self.titleLabel,self.engine,self.topFade,self.slider,self.transport,
+             self.position,self.endPosition,self.volume,self.bottomFade];
+}
+
 - (void)setControlsHidden:(BOOL)hidden {
     _controlsHidden = hidden;
-    for (NSView *view in @[self.tools,self.titleLabel,self.engine,self.topFade]) view.hidden = hidden;
-    for (NSView *view in @[self.slider,self.transport,self.position,self.endPosition,self.volume,self.bottomFade])
-        view.hidden = hidden || self.loading;
-    if (hidden) self.preview.hidden = YES;
+    NSArray<NSView *> *controls = [self regularControls];
+    if (!hidden) {
+        NSUInteger index = 0;
+        for (NSView *view in controls) {
+            [view.animator setAlphaValue:1];
+            view.alphaValue = 1;
+            view.hidden = self.loading && index >= 4;
+            index++;
+        }
+    } else {
+        self.preview.hidden = YES;
+        [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
+            context.duration = .17;
+            for (NSView *view in controls) [view.animator setAlphaValue:0];
+        } completionHandler:^{
+            if (self.controlsHidden) for (NSView *view in controls) view.hidden = YES;
+        }];
+    }
     self.needsLayout = YES;
 }
+
+- (BOOL)canHideControls {
+    return self.playing && !self.loading && (!self.panel || self.watchVisible) && !self.seeking &&
+        !self.slider.dragging && self.window.isKeyWindow && NSApp.isActive;
+}
+
 - (void)revealControls {
+    [self restorePlayerCursor];
     if (self.controlsHidden) self.controlsHidden = NO;
     [self.hideTimer invalidate];
     self.hideTimer = nil;
-    if (!self.playing || self.loading || self.panel || self.seeking || self.slider.dragging) return;
+    if (![self canHideControls]) return;
     __weak typeof(self) weakSelf = self;
-    self.hideTimer = [NSTimer scheduledTimerWithTimeInterval:3 repeats:NO block:^(NSTimer *timer) {
+    self.hideTimer = [NSTimer timerWithTimeInterval:3 repeats:NO block:^(NSTimer *timer) {
         SLPlaybackChrome *view = weakSelf;
-        if (!view || !view.playing || view.panel || view.seeking || view.slider.dragging) return;
+        if (!view || ![view canHideControls]) return;
+        if (NSEvent.pressedMouseButtons) { [view revealControls]; return; }
         NSPoint pointer = [view convertPoint:view.window.mouseLocationOutsideOfEventStream fromView:nil];
-        if (NSPointInRect(pointer,view.topFade.frame) || NSPointInRect(pointer,view.bottomFade.frame) ||
-            (!view.skipButton.hidden && NSPointInRect(pointer,view.skipButton.frame))) return;
+        if (NSPointInRect(pointer,view.bounds)) {
+            SLCursorOwner = view;
+            [NSCursor setHiddenUntilMouseMoves:YES];
+        }
         view.controlsHidden = YES;
     }];
-    self.hideTimer.tolerance = .2;
+    self.hideTimer.tolerance = .05;
+    [NSRunLoop.mainRunLoop addTimer:self.hideTimer forMode:NSRunLoopCommonModes];
 }
 - (void)setLoading:(BOOL)loading {
     _loading = loading;
@@ -669,7 +736,7 @@ static NSArray<NSURL *> *SLMenuArtworkURLs(id artwork) {
         }
         return event;
     }];
-    [self revealControls];
+    if (!self.watchVisible || !self.controlsHidden) [self revealControls];
     self.needsLayout = YES;
     [self layoutSubtreeIfNeeded];
     if (current) [current scrollRectToVisible:current.bounds];
@@ -791,6 +858,10 @@ static NSArray<NSURL *> *SLMenuArtworkURLs(id artwork) {
 - (void)invalidate {
     self.updatingMenu = YES;
     [self clearMenu];
+    [self restorePlayerCursor];
+    [NSNotificationCenter.defaultCenter removeObserver:self];
+    if (self.pointerMonitor) [NSEvent removeMonitor:self.pointerMonitor];
+    self.pointerMonitor = nil;
     if (self.keyboard) [NSEvent removeMonitor:self.keyboard];
     self.keyboard = nil;
     [self.artworkTask cancel];

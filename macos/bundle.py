@@ -122,4 +122,27 @@ change("  }else if(action==='episodes'){", """  }else if(action==='toggleAutoNex
     el('autoNext').click();
     nativeUIKitConfigure();
   }else if(action==='episodes'){""")
+change("var liteOpenTrailerPopup=null;", Path("macos/trailer-routing.js").read_text())
+start = source.index("function liteDiscoverTrailer(key,title,trigger){")
+end = source.index("function discoverWeekStart(date){", start)
+source = source[:start] + """function liteDiscoverTrailer(key,title){
+  var id=macYouTubeID(key);
+  if(id)nativeSend('macTrailer',{video:id,title:title||'Video'});
+}
+
+""" + source[end:]
+start = source.index("function liteTitleTrailer(meta){")
+end = source.index("function renderExtras(", start)
+source = source[:start] + """function liteTitleTrailer(meta){
+  var trailers=(Array.isArray(meta.trailers)?meta.trailers:[]).concat(Array.isArray(meta.trailerStreams)?meta.trailerStreams:[]);
+  for(var i=0;i<trailers.length;i++){
+    var id=macYouTubeID(trailers[i]);
+    if(id)return id;
+  }
+  return '';
+}
+""" + source[end:]
+start = source.index("      card.onclick=function(){\n        if(v.titleTrailer){liteDiscoverTrailer")
+end = source.index("    });", start)
+source = source[:start] + "      card.onclick=function(){liteDiscoverTrailer(v.key,v.name||meta.name||m.name,card)};\n" + source[end:]
 path.write_text(source)

@@ -181,7 +181,15 @@ for name in ('SLPlayer.h', 'SLPlayer.m', 'main.m'):
 ''')
         change('    root.view.backgroundColor = UIColor.blackColor;', '    root.view.wantsLayer = YES;\n    root.view.layer.backgroundColor = NSColor.blackColor.CGColor;')
         change('    config.allowsInlineMediaPlayback = YES;','')
+        change('#import "SLMacPlatform.h"', '#import "SLMacPlatform.h"\n#import "SLMacTrailer.h"')
+        change('@property(nonatomic,strong) NSWindow *window;', '@property(nonatomic,strong) NSWindow *window;\n@property(nonatomic,strong) SLMacTrailer *trailer;')
         change('    NSString *action = String(body[@"action"]);', '''    NSString *action = String(body[@"action"]);
+    if ([action isEqual:@"macTrailer"]) {
+        if (message.webView != self.web || !message.frameInfo.isMainFrame) return;
+        if (!self.trailer) self.trailer = [SLMacTrailer new];
+        [self.trailer showVideo:String(body[@"video"]) title:String(body[@"title"]) inWindow:self.window];
+        return;
+    }
     if ([action isEqual:@"macCredential"]) {
         SLMacStoreCredential(String(body[@"key"]),body[@"value"]);
         return;
@@ -202,6 +210,11 @@ for name in ('SLPlayer.h', 'SLPlayer.m', 'main.m'):
 ''')
         start=source.index('    return YES;',source.index('- (void)applicationDidFinishLaunching:'))
         source=source[:start]+'''    [NSApplication.sharedApplication activateIgnoringOtherApps:YES];
+    if (arguments.count == 3 && [arguments[1] isEqual:@"--trailer-smoke"]) {
+        self.trailer = [SLMacTrailer new];
+        [self.trailer showVideo:arguments[2] title:@"YouTube playback fixture" inWindow:self.window];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,32*NSEC_PER_SEC),dispatch_get_main_queue(),^{ exit(14); });
+    }
 }
 static NSButton *SLFixtureButton(NSView *view, NSString *identifier) {
     if ([view isKindOfClass:NSButton.class] && [view.identifier isEqual:identifier]) return (NSButton *)view;
