@@ -53,3 +53,56 @@ void SLMacInstallMenu(void) {
     [bar addItem:view];
     NSApp.mainMenu = bar;
 }
+
+#import <Security/Security.h>
+
+static NSArray<NSString *> *SLMacCredentialKeys(void) {
+    return @[@"liteAuth", @"liteTrakt75"];
+}
+
+static NSDictionary *SLMacCredentialQuery(NSString *key) {
+    return @{(__bridge id)kSecClass:(__bridge id)kSecClassGenericPassword,
+             (__bridge id)kSecAttrService:@"com.stremiolite.macos.playback",
+             (__bridge id)kSecAttrAccount:key};
+}
+
+void SLMacStoreCredential(NSString *key, id value) {
+    if (![SLMacCredentialKeys() containsObject:key]) return;
+    NSDictionary *query = SLMacCredentialQuery(key);
+    if (value == NSNull.null) {
+        SecItemDelete((__bridge CFDictionaryRef)query);
+        return;
+    }
+    if (![value isKindOfClass:NSString.class] || [value length] > 32768) return;
+    NSDictionary *attributes = @{(__bridge id)kSecValueData:[value dataUsingEncoding:NSUTF8StringEncoding]};
+    OSStatus status = SecItemUpdate((__bridge CFDictionaryRef)query, (__bridge CFDictionaryRef)attributes);
+    if (status == errSecItemNotFound) {
+        NSMutableDictionary *entry = [query mutableCopy];
+        [entry addEntriesFromDictionary:attributes];
+        SecItemAdd((__bridge CFDictionaryRef)entry, NULL);
+    }
+}
+
+NSString *SLMacCredentialScript(void) {
+    NSMutableDictionary *values = [NSMutableDictionary dictionary];
+    for (NSString *key in SLMacCredentialKeys()) {
+        NSMutableDictionary *query = [SLMacCredentialQuery(key) mutableCopy];
+        query[(__bridge id)kSecReturnData] = @YES;
+        CFTypeRef item = NULL;
+        if (SecItemCopyMatching((__bridge CFDictionaryRef)query,&item) == errSecSuccess) {
+            NSData *data = CFBridgingRelease(item);
+            values[key] = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+        }
+    }
+    NSData *data = [NSJSONSerialization dataWithJSONObject:values options:0 error:NULL];
+    NSString *json = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] ?: @"{}";
+    return [NSString stringWithFormat:
+        @"(function(initial){var keys=['liteAuth','liteTrakt75'], p=Storage.prototype, get=p.getItem,set=p.setItem,remove=p.removeItem;"
+         "function privateKey(store,key){return store===localStorage && keys.indexOf(key)!==-1;}"
+         "function store(key,value){webkit.messageHandlers.stremioMedia.postMessage({action:'macCredential',key:key,value:value});}"
+         "p.getItem=function(key){return privateKey(this,key)?(initial[key]||null):get.call(this,key)};"
+         "p.setItem=function(key,value){if(!privateKey(this,key))return set.call(this,key,value);initial[key]=String(value);store(key,initial[key])};"
+         "p.removeItem=function(key){if(!privateKey(this,key))return remove.call(this,key);delete initial[key];store(key,null)};"
+         "keys.forEach(function(key){var old=get.call(localStorage,key);if(old&&!initial[key]){initial[key]=old;store(key,old)}remove.call(localStorage,key)});"
+         "})(%@);", json];
+}

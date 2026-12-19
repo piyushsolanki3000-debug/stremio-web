@@ -21,3 +21,5 @@ enum { UIDeviceBatteryStateUnplugged = 1 };
 @end
 void SLMacCopy(NSString *value);
 void SLMacInstallMenu(void);
+NSString *SLMacCredentialScript(void);
+void SLMacStoreCredential(NSString *key, id value);

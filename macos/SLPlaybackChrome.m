@@ -14,7 +14,7 @@
 @property NSTextField *titleLabel, *engine, *position, *caption;
 @property NSButton *playButton, *skipButton, *saver;
 @property NSStackView *tools, *transport;
-@property NSSlider *slider;
+@property NSSlider *slider, *volume;
 @property NSScrollView *panel;
 @property NSURLSessionDataTask *artworkTask;
 @property id keyboard;
@@ -72,6 +72,9 @@
     _slider = [NSSlider sliderWithValue:0 minValue:0 maxValue:1 target:self action:@selector(slid:)];
     _slider.continuous = NO;
     [self addSubview:_slider];
+    _volume = [NSSlider sliderWithValue:1 minValue:0 maxValue:1 target:self action:@selector(volumeChanged:)];
+    _volume.toolTip = @"Playback volume";
+    [self addSubview:_volume];
     _skipButton = [self button:@"Skip intro" action:@"skip"];
     [self addSubview:_skipButton];
     _skipButton.hidden = YES;
@@ -100,6 +103,7 @@
     self.transport.frame = NSMakeRect(MAX(8,(width-350)/2),height-57,350,30);
     self.position.frame = NSMakeRect(14,height-30,175,22);
     self.slider.frame = NSMakeRect(190,height-31,MAX(1,width-207),22);
+    self.volume.frame = NSMakeRect(MAX(8,width-128),height-57,110,22);
     self.skipButton.frame = NSMakeRect(width-150,height-114,135,25);
     self.caption.frame = NSMakeRect(width*.15,height-178,width*.70,65);
     self.panel.frame = NSMakeRect(MAX(10,width-395),65,MIN(380,width-20),MAX(1,height-140));
@@ -137,7 +141,7 @@
 - (void)setLoading:(BOOL)loading {
     _loading = loading;
     self.artwork.hidden = !loading;
-    self.slider.hidden = self.transport.hidden = self.position.hidden = loading;
+    self.slider.hidden = self.transport.hidden = self.position.hidden = self.volume.hidden = loading;
     if (!loading) [self.artworkTask cancel];
 }
 - (void)showPlaybackFailure { [self setLoading:NO]; self.engine.stringValue = @"Playback failed"; }
@@ -145,6 +149,7 @@
 - (void)requestSeek:(double)time {
     if (self.duration > 0 && self.action) self.action(@"seek",@(MAX(0,MIN(self.duration,time))));
 }
+- (void)volumeChanged:(NSSlider *)sender { if (self.action) self.action(@"volume",@(sender.doubleValue)); }
 - (void)slid:(NSSlider *)slider { [self requestSeek:slider.doubleValue * self.duration]; }
 - (void)mouseDown:(NSEvent *)event {
     if (event.clickCount == 2) {
@@ -178,8 +183,8 @@
     list.alignment = NSLayoutAttributeLeading;
     list.edgeInsets = NSEdgeInsetsMake(8,8,8,8);
     [list addArrangedSubview:[self button:@"Close menu" action:@"dismissMenu"]];
-    if ([menu[@"back"] boolValue]) [list addArrangedSubview:[self button:@"Back" action:@"panelBack"]];
-    if ([menu[@"seasonPicker"] boolValue]) [list addArrangedSubview:[self button:menu[@"title"] ?: @"Season" action:@"seasonPicker"]];
+    if ([menu[@"back"] boolValue]) [list addArrangedSubview:[self button:@"Back" action:@"menuBack"]];
+    if ([menu[@"seasonPicker"] boolValue]) [list addArrangedSubview:[self button:menu[@"title"] ?: @"Season" action:@"seasons"]];
     else {
         NSTextField *title = [self label:16];
         title.stringValue = menu[@"title"] ?: @"";

@@ -31,6 +31,14 @@ for name in ('SLPlayer.h', 'SLPlayer.m', 'main.m'):
         end = source.index('    [CATransaction begin];',start)
         source = source[:start]+'    self.surface.frame = self.view.bounds;\n'+source[end:]
         change('    self.vlc.libraryInstance.loggers = nil;', '')
+        change('        if ([name isEqual:@"seek"] && !player.closed) {', '''        if ([name isEqual:@"volume"]) {
+            float volume = [value floatValue];
+            player.apple.volume = volume;
+            player.vlc.audio.volume = (int)roundf(volume * 100);
+            return;
+        }
+        if ([name isEqual:@"seek"] && !player.closed) {''')
+
 
         start = source.index('    AVAudioSession *audio')
         end = source.index('    self.startupStarted',start)
@@ -77,12 +85,62 @@ for name in ('SLPlayer.h', 'SLPlayer.m', 'main.m'):
 ''')
         change('    root.view.backgroundColor = UIColor.blackColor;', '    root.view.wantsLayer = YES;\n    root.view.layer.backgroundColor = NSColor.blackColor.CGColor;')
         change('    config.allowsInlineMediaPlayback = YES;','')
+        change('    NSString *action = String(body[@"action"]);', '''    NSString *action = String(body[@"action"]);
+    if ([action isEqual:@"macCredential"]) {
+        SLMacStoreCredential(String(body[@"key"]),body[@"value"]);
+        return;
+    }''')
+        change('    NSURL *bridge = [bundle URLForResource:@"account-bridge" withExtension:@"js"];', '''    [config.userContentController addUserScript:[[WKUserScript alloc] initWithSource:SLMacCredentialScript()
+        injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
+    NSURL *bridge = [bundle URLForResource:@"account-bridge" withExtension:@"js"];''')
+
         for line in ['    self.web.backgroundColor = UIColor.clearColor;', '    self.web.scrollView.backgroundColor = UIColor.clearColor;', '    self.web.opaque = NO;']:
             change(line,'')
         change('    UILayoutGuide *safe = root.view.safeAreaLayoutGuide;', '    NSView *safe = root.view;')
         change('    [self.window makeKeyAndVisible];','    [self.window makeKeyAndOrderFront:nil];')
+        change('    [self.web loadFileURL:self.shellURL allowingReadAccessToURL:[self.shellURL URLByDeletingLastPathComponent]];', '''
+    [self.web loadFileURL:self.shellURL allowingReadAccessToURL:[self.shellURL URLByDeletingLastPathComponent]];
+    NSArray<NSString *> *arguments = NSProcessInfo.processInfo.arguments;
+    if (arguments.count == 4 && [arguments[1] isEqual:@"--playback-smoke"])
+        [self runPlaybackSmoke:arguments[2] format:arguments[3]];
+''')
         start=source.index('    return YES;',source.index('- (void)applicationDidFinishLaunching:'))
         source=source[:start]+'''    [NSApplication.sharedApplication activateIgnoringOtherApps:YES];
+}
+- (void)runPlaybackSmoke:(NSString *)path format:(NSString *)format {
+    __weak App *weakSelf = self;
+    __block BOOL ready = NO;
+    self.player = [[SLPlayer alloc] initWithURL:[NSURL fileURLWithPath:path] format:format title:@"Playback fixture" offset:0
+        report:^(NSString *event, double time, double duration) {
+            App *app = weakSelf;
+            if ([event isEqual:@"failed"]) exit(2);
+            if ([event isEqual:@"ready"] && !ready) {
+                ready = YES;
+                [app.window setContentSize:NSMakeSize(900,560)];
+                [app.player loadAudioTracks:^(NSArray<NSDictionary *> *tracks) {
+                    if ([format isEqual:@"mkv"]) {
+                        if (tracks.count < 2 || app.player.embeddedSubtitleTracks.count == 0) exit(3);
+                        [app.player selectAudioTrack:[tracks.lastObject[@"id"] integerValue]];
+                        [app.player selectEmbeddedSubtitle:[app.player.embeddedSubtitleTracks.lastObject[@"id"] integerValue]];
+                    }
+                    [app.player seekTo:1 sequence:1];
+                }];
+            }
+            if ([event isEqual:@"seekFailed"]) exit(4);
+            if ([event isEqual:@"seeked"] && ready && fabs(time-1)<0.5) {
+                puts([format isEqual:@"mkv"] ? "MKV playback, track discovery, switch requests and seek passed" : "MP4 playback and seek passed");
+                exit(0);
+            }
+        }];
+    self.player.localPlayback = YES;
+    NSViewController *root = self.window.contentViewController;
+    [root addChildViewController:self.player];
+    self.player.view.frame = root.view.bounds;
+    self.player.view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    [root.view addSubview:self.player.view];
+    self.web.hidden = YES;
+    [self.player start];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,25*NSEC_PER_SEC),dispatch_get_main_queue(),^{ exit(5); });
 }
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)sender { return YES; }
 @end
@@ -99,3 +157,10 @@ int main(int argc, char **argv) {
 }
 '''
     (out / name).write_text(source)
+
+source = Path('native/SLDownloads.m').read_text()
+old = '[support URLByAppendingPathComponent:@"Downloads" isDirectory:YES]'
+if source.count(old) != 1:
+    raise ValueError('iPad download storage changed')
+(out / 'SLDownloads.m').write_text(source.replace(old,
+    '[support URLByAppendingPathComponent:@"Stremio Lite/Downloads" isDirectory:YES]'))

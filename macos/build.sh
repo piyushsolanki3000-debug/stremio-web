@@ -41,7 +41,7 @@ for pixels in 16 32 128 256 512; do
   sips -z "$scaled" "$scaled" native/AppIcon.png --out "$work/AppIcon.iconset/icon_${pixels}x${pixels}@2x.png" >/dev/null
 done
 iconutil -c icns "$work/AppIcon.iconset" -o "$resources/AppIcon.icns"
-xcrun --sdk macosx clang -arch arm64 -mmacosx-version-min=13.0 -O2 -fobjc-arc -g   -I macos -I "$work/src" -I native -F "$app/Contents/Frameworks"   -framework AppKit -framework WebKit -framework AVFoundation -framework AVKit -framework CoreMedia   -framework MediaToolbox -framework VideoToolbox -framework QuartzCore -framework IOKit -framework VLCKit   -Wl,-rpath,@executable_path/../Frameworks   "$work/src/main.m" "$work/src/SLPlayer.m" macos/SLMacPlatform.m macos/SLPlaybackChrome.m   native/SLDownloads.m native/SLAudioSampler.m native/MSPlaybackPolicy.c native/SLContainerProbe.c native/SLBatteryPolicy.c   -o "$app/Contents/MacOS/StremioLite"
+xcrun --sdk macosx clang -arch arm64 -mmacosx-version-min=13.0 -O2 -fobjc-arc -g   -I macos -I "$work/src" -I native -F "$app/Contents/Frameworks"   -framework AppKit -framework WebKit -framework AVFoundation -framework AVKit -framework CoreMedia   -framework Security -framework MediaToolbox -framework VideoToolbox -framework QuartzCore -framework IOKit -framework VLCKit   -Wl,-rpath,@executable_path/../Frameworks   "$work/src/main.m" "$work/src/SLPlayer.m" macos/SLMacPlatform.m macos/SLPlaybackChrome.m   "$work/src/SLDownloads.m" native/SLAudioSampler.m native/MSPlaybackPolicy.c native/SLContainerProbe.c native/SLBatteryPolicy.c   -o "$app/Contents/MacOS/StremioLite"
 codesign --force --sign - --timestamp=none "$app"
 codesign --verify --deep --strict "$app"
 test "$(xcrun lipo -archs "$app/Contents/MacOS/StremioLite")" = arm64
@@ -63,6 +63,15 @@ if [[ "$(uname -m)" == arm64 ]] && launchctl print "gui/$(id -u)" >/dev/null 2>&
   kill "$pid"
   wait "$pid" || true
   echo "ARM64 AppKit process survived launch smoke test."
+  command -v ffmpeg >/dev/null || brew install ffmpeg
+  ffmpeg -v error -f lavfi -i testsrc2=size=640x360:rate=24 -f lavfi -i sine=frequency=440 -t 12 \
+    -c:v libx264 -threads:v 2 -c:a aac "$work/sample.mp4"
+  printf '1\n00:00:00,100 --> 00:00:10,000\nPlayback fixture\n' > "$work/sample.srt"
+  ffmpeg -v error -i "$work/sample.mp4" -i "$work/sample.srt" -map 0:v -map 0:a -map 0:a -map 1:s \
+    -c:v copy -c:a ac3 -c:s srt "$work/sample.mkv"
+  "$mount/Stremio Lite.app/Contents/MacOS/StremioLite" --playback-smoke "$work/sample.mp4" mp4
+  "$mount/Stremio Lite.app/Contents/MacOS/StremioLite" --playback-smoke "$work/sample.mkv" mkv
+
 else
   echo "GUI launch check requires an ARM64 desktop session."
 fi
