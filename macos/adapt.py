@@ -21,7 +21,7 @@ for name in ('SLPlayer.h', 'SLPlayer.m', 'main.m'):
     source = source.replace('NSViewAutoresizingFlexibleWidth','NSViewWidthSizable').replace('NSViewAutoresizingFlexibleHeight','NSViewHeightSizable')
     if name == 'SLPlayer.m':
         change('#import <MobileVLCKit/MobileVLCKit.h>', '#import <VLCKit/VLCKit.h>\n#import "SLMacVLCVideo.h"')
-        change('@property(nonatomic,strong) VLCMediaPlayer *vlc;', '@property(nonatomic,strong) VLCMediaPlayer *vlc;\n@property(nonatomic,strong) NSView *vlcView;\n@property(nonatomic,strong) SLMacVLCVideo *fallbackView;\n@property BOOL useFallbackOutput;')
+        change('@property(nonatomic,strong) VLCMediaPlayer *vlc;', '@property(nonatomic,strong) VLCMediaPlayer *vlc;\n@property(nonatomic,strong) NSView *vlcView;\n@property(nonatomic,strong) SLMacVLCVideo *fallbackView;\n@property BOOL useFallbackOutput;\n@property(nonatomic,strong) id vlcStateObserver;')
 
         change('        self.modalPresentationStyle = UIModalPresentationFullScreen;','')
         change('- (void)viewDidLoad {','- (void)loadView { self.view = [[NSView alloc] initWithFrame:NSMakeRect(0,0,1100,700)]; }\n\n- (void)viewDidLoad {')
@@ -68,13 +68,27 @@ for name in ('SLPlayer.h', 'SLPlayer.m', 'main.m'):
         change('    self.vlc.media = [VLCMedia mediaWithURL:self.url];', '''    self.vlc.media = [VLCMedia mediaWithURL:self.url];
     if (self.fallbackView) [self.vlc.media addOption:@":avcodec-hw=none"];''')
 
-        change('    self.vlc = [[VLCMediaPlayer alloc] initWithOptions:@[@"--quiet", @"--no-video-title-show", @"--no-osd", @"--avcodec-hw=any"]];', '''    NSMutableArray *options = [@[@"--quiet", @"--no-video-title-show", @"--no-osd", @"--avcodec-hw=any", @"--stats", @"--freetype-background-opacity=0"] mutableCopy];
+        change('    self.vlc = [[VLCMediaPlayer alloc] initWithOptions:@[@"--quiet", @"--no-video-title-show", @"--no-osd", @"--avcodec-hw=any"]];', '''    NSMutableArray *options = [@[@"--quiet", @"--no-video-title-show", @"--no-osd", @"--avcodec-hw=any", @"--stats", @"--freetype-background-opacity=0", @"--no-play-and-pause"] mutableCopy];
     if ([NSProcessInfo.processInfo.arguments containsObject:@"--playback-smoke"])
         [options addObjectsFromArray:@[@"--aout=dummy", @"--avcodec-hw=none"]];
     if (self.fallbackView) [options addObject:@"--avcodec-hw=none"];
     self.vlc = self.fallbackView ? [self.fallbackView playerWithOptions:options] :
         [[VLCMediaPlayer alloc] initWithOptions:options];
     if (!self.vlc) { [self finish:@"failed"]; return; }''')
+        change('    [self.vlc play];\n\n}', '''    if (self.vlcStateObserver) [NSNotificationCenter.defaultCenter removeObserver:self.vlcStateObserver];
+    __weak SLPlayer *weakPlayer = self;
+    self.vlcStateObserver = [NSNotificationCenter.defaultCenter addObserverForName:VLCMediaPlayerStateChanged
+        object:self.vlc queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *event) {
+        SLPlayer *player = weakPlayer;
+        if (player.vlc == event.object && player.vlc.state == VLCMediaPlayerStateEnded) [player finishAtMediaEnd];
+    }];
+    [self.vlc play];
+
+}''')
+        change('    self.closed = YES;\n    [self.probe cancel];', '''    self.closed = YES;
+    if (self.vlcStateObserver) [NSNotificationCenter.defaultCenter removeObserver:self.vlcStateObserver];
+    self.vlcStateObserver = nil;
+    [self.probe cancel];''')
         change('            [player tick];\n            [player finish:@"ended"];',
                '            if (!player || note.object != player.apple.currentItem) return;\n            [player finishAtMediaEnd];')
         change('    if (self.vlc && vlcState == VLCMediaPlayerStateEnded) {\n        [self finish:@"ended"];\n        return;\n    }','')
@@ -204,12 +218,14 @@ static NSButton *SLFixtureButton(NSView *view, NSString *identifier) {
     __block BOOL creditsReached = NO;
     __block BOOL creditsClicked = NO;
     __block BOOL countdownFired = NO;
+    __block BOOL sawEnd = NO;
     self.player = [[SLPlayer alloc] initWithURL:[NSURL fileURLWithPath:path] format:format title:@"Playback fixture" offset:7
         report:^(NSString *event, double time, double duration) {
             App *app = weakSelf;
             if ([event isEqual:@"failed"]) exit(2);
             if ([event isEqual:@"ended"]) {
-                if (!creditsReached || !creditsClicked || !countdownFired || time < 23 || duration < 23) exit(11);
+                if (sawEnd || !creditsReached || !creditsClicked || !countdownFired || time < 23 || duration < 23) exit(11);
+                sawEnd = YES;
                 fprintf(stderr,"Natural end after intro seek, credits, and Watch Next countdown passed (%s)\\n",format.UTF8String);
                 dispatch_after(dispatch_time(DISPATCH_TIME_NOW,200*NSEC_PER_MSEC),dispatch_get_main_queue(), ^{ exit(0); });
                 return;
@@ -336,10 +352,15 @@ static NSButton *SLFixtureButton(NSView *view, NSString *identifier) {
         } else if ([action isEqual:@"skip-credits"]) {
             creditsClicked = YES;
             [app.player updateInterface:@{@"menu":@{@"title":@"Watch Next",@"page":@"mac-watch-next",
+                @"countdown":@1,@"countdownAction":@"cancelled-fixture",@"rows":@[]}}];
+            [app.player updateInterface:@{@"dismissMenu":@YES}];
+            [app.player updateInterface:@{@"menu":@{@"title":@"Watch Next",@"page":@"mac-watch-next",
                 @"countdown":@1,@"countdownAction":@"next-fixture",@"rows":@[
                 @{@"title":@"Episode 6",@"detail":@"S3 · E6",@"id":@"next-fixture"},
                 @{@"title":@"Cancel",@"id":@"cancel-fixture"}]}}];
             SLMacSnapshot(app.player.view,@"player-watch-next-retina.png");
+        } else if ([action isEqual:@"select"] && [value isEqual:@"cancelled-fixture"]) {
+            exit(12);
         } else if ([action isEqual:@"select"] && [value isEqual:@"next-fixture"]) {
             countdownFired = YES;
             [app.player updateInterface:@{@"dismissMenu":@YES}];

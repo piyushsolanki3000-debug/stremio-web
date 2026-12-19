@@ -116,4 +116,10 @@ change("function saveLocal(){if(!playingRecord||!playingRecord.item||playingReco
 change("if(!pending&&(!auth||!playingRecord||!playingRecord.item||playingRecord.completionQueued",
        "if(!pending&&(!auth||!playingRecord||!playingRecord.item||playingRecord.macComplete||playingRecord.completionQueued")
 change("||rec.awaitResume||time<1||duration<=0)return;", "||rec.awaitResume||rec.macComplete||time<1||duration<=0)return;")
+change("series:rec.mediaType==='series'&&!rec.offline, offline:!!rec.offline, hasNext:!!next,",
+       "series:rec.mediaType==='series'&&!rec.offline, offline:!!rec.offline, hasNext:!!next, autoNext:el('autoNext').checked,")
+change("  }else if(action==='episodes'){", """  }else if(action==='toggleAutoNext'){
+    el('autoNext').click();
+    nativeUIKitConfigure();
+  }else if(action==='episodes'){""")
 path.write_text(source)

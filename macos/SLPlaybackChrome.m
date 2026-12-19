@@ -37,18 +37,20 @@ static NSString *SLMenuText(id value) {
     return [value isKindOfClass:NSString.class] ? value : nil;
 }
 
-static NSURL *SLMenuArtworkURL(id artwork) {
+static NSArray<NSURL *> *SLMenuArtworkURLs(id artwork) {
     NSArray *values = [artwork isKindOfClass:NSArray.class] ? artwork : artwork ? @[artwork] : @[];
+    NSMutableArray<NSURL *> *urls = [NSMutableArray array];
     for (id value in values) {
         NSString *text = SLMenuText(value);
         NSURL *url = text.length ? [NSURL URLWithString:text] : nil;
-        if ([url.scheme.lowercaseString isEqual:@"https"] && url.host.length && !url.user && !url.password) return url;
+        if ([url.scheme.lowercaseString isEqual:@"https"] && url.host.length && !url.user && !url.password) [urls addObject:url];
     }
-    return nil;
+    return urls;
 }
 
 @interface SLActionButton : NSButton
 @property(nonatomic,copy) NSString *rowIdentifier;
+@property(nonatomic,strong) NSColor *restingBackground;
 @end
 @implementation SLActionButton {
     NSTrackingArea *_hover;
@@ -67,7 +69,7 @@ static NSURL *SLMenuArtworkURL(id artwork) {
         self.layer.backgroundColor = [NSColor colorWithWhite:1 alpha:.14].CGColor;
     }
 }
-- (void)mouseExited:(NSEvent *)event { self.layer.backgroundColor = nil; }
+- (void)mouseExited:(NSEvent *)event { self.layer.backgroundColor = self.restingBackground.CGColor; }
 @end
 
 @interface SLPlaybackChrome ()
@@ -82,14 +84,14 @@ static NSURL *SLMenuArtworkURL(id artwork) {
 @property SLMacTimeline *slider;
 @property NSSlider *volume;
 @property NSTimer *hideTimer, *watchCountdown;
-@property BOOL creditsRequested;
+@property BOOL creditsRequested, watchVisible;
 @property NSTrackingArea *movement;
 @property double previousVolume;
 @property NSScrollView *panel;
 @property NSView *panelShell;
 @property NSMutableArray<NSURLSessionDataTask *> *thumbnailTasks;
 @property NSCache<NSURL *, NSImage *> *menuThumbnails;
-@property NSString *menuAnchor;
+@property NSString *menuAnchor, *menuPage;
 @property id menuMouseMonitor;
 @property BOOL updatingMenu;
 @property NSURLSessionDataTask *artworkTask;
@@ -213,7 +215,8 @@ static NSURL *SLMenuArtworkURL(id artwork) {
     _skipButton.bordered = NO;
     _skipButton.wantsLayer = YES;
     _skipButton.layer.cornerRadius = 8;
-    _skipButton.layer.backgroundColor = [NSColor colorWithWhite:.08 alpha:.92].CGColor;
+    ((SLActionButton *)_skipButton).restingBackground = [NSColor colorWithWhite:.08 alpha:.92];
+    _skipButton.layer.backgroundColor = ((SLActionButton *)_skipButton).restingBackground.CGColor;
     _skipButton.contentTintColor = NSColor.whiteColor;
     [self addSubview:_skipButton];
     _skipButton.hidden = YES;
@@ -278,6 +281,7 @@ static NSURL *SLMenuArtworkURL(id artwork) {
 }
 - (void)configure:(NSDictionary *)metadata {
     self.metadata = metadata;
+    if ([self.menuPage isEqual:@"mac-settings"]) [self showPlaybackSettings];
     self.titleLabel.stringValue = metadata[@"title"] ?: @"";
     [self updateBatterySaver:[metadata[@"batterySaver"] boolValue] announce:NO];
     for (NSView *button in self.tools.arrangedSubviews) {
@@ -356,6 +360,7 @@ static NSURL *SLMenuArtworkURL(id artwork) {
     _playing = playing;
     self.playButton.image = SLPlayerIcon(playing ? @"pause" : @"play",28);
     [self.playButton setAccessibilityLabel:playing ? @"Pause" : @"Play"];
+    if (!playing) self.skipButton.hidden = YES;
     [self revealControls];
 }
 - (void)requestSeek:(double)time {
@@ -470,6 +475,31 @@ static NSURL *SLMenuArtworkURL(id artwork) {
     return [NSStackView stackViewWithViews:@[mute,level]];
 }
 
+- (void)loadMenuThumbnail:(NSImageView *)thumbnail urls:(NSArray<NSURL *> *)urls index:(NSUInteger)index {
+    if (index >= urls.count || !thumbnail || !self.panel) return;
+    NSURL *url = urls[index];
+    NSImage *cached = [self.menuThumbnails objectForKey:url];
+    if (cached) { thumbnail.image = cached; return; }
+    __weak typeof(self) weakSelf = self;
+    __weak NSImageView *weakThumbnail = thumbnail;
+    __weak NSView *shell = self.panelShell;
+    NSURLSessionDataTask *task = [NSURLSession.sharedSession dataTaskWithURL:url
+        completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        if (error.code == NSURLErrorCancelled) return;
+        NSImage *image = !error && data.length && data.length <= 2*1024*1024 ? [[NSImage alloc] initWithData:data] : nil;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            SLPlaybackChrome *view = weakSelf;
+            if (!shell || view.panelShell != shell || !weakThumbnail) return;
+            if (image) {
+                [view.menuThumbnails setObject:image forKey:url];
+                weakThumbnail.image = image;
+            } else [view loadMenuThumbnail:weakThumbnail urls:urls index:index+1];
+        });
+    }];
+    [self.thumbnailTasks addObject:task];
+    [task resume];
+}
+
 - (void)showMenu:(NSDictionary *)menu {
     if (!NSThread.isMainThread) {
         dispatch_async(dispatch_get_main_queue(), ^{ [self showMenu:menu]; });
@@ -485,6 +515,7 @@ static NSURL *SLMenuArtworkURL(id artwork) {
     self.updatingMenu = YES;
     [self clearMenu];
     self.menuAnchor = anchor;
+    self.menuPage = page;
     self.updatingMenu = NO;
     self.thumbnailTasks = [NSMutableArray array];
     self.panelShell = [SLPanelSurface new];
@@ -561,31 +592,18 @@ static NSURL *SLMenuArtworkURL(id artwork) {
             secondary.stringValue = detail;
             [copy addArrangedSubview:secondary];
         }
-        NSURL *url = SLMenuArtworkURL(row[@"artwork"]);
+        NSArray<NSURL *> *urls = SLMenuArtworkURLs(row[@"artwork"]);
         NSView *entry = copy;
         CGFloat rowWidth = MIN(270,MAX(120,NSWidth(self.bounds)-57));
-        [button.widthAnchor constraintLessThanOrEqualToConstant:url ? rowWidth-64 : rowWidth].active = YES;
-        if (url) {
+        [button.widthAnchor constraintLessThanOrEqualToConstant:urls.count ? rowWidth-64 : rowWidth].active = YES;
+        if (urls.count) {
             NSImageView *thumbnail = [NSImageView new];
             thumbnail.imageScaling = NSImageScaleProportionallyUpOrDown;
-            NSImage *cached = [self.menuThumbnails objectForKey:url];
-            thumbnail.image = cached ?: [NSImage imageWithSystemSymbolName:@"film" accessibilityDescription:nil];
+            thumbnail.image = [NSImage imageWithSystemSymbolName:@"film" accessibilityDescription:nil];
             [thumbnail.widthAnchor constraintEqualToConstant:60].active = YES;
             [thumbnail.heightAnchor constraintEqualToConstant:35].active = YES;
             entry = [NSStackView stackViewWithViews:@[thumbnail,copy]];
-            if (!cached) {
-                __weak NSImageView *weakThumbnail = thumbnail;
-                NSCache *cache = self.menuThumbnails;
-                NSURLSessionDataTask *task = [NSURLSession.sharedSession dataTaskWithURL:url completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
-                    if (error || !data.length || data.length > 2*1024*1024) return;
-                    NSImage *image = [[NSImage alloc] initWithData:data];
-                    if (!image) return;
-                    [cache setObject:image forKey:url];
-                    dispatch_async(dispatch_get_main_queue(), ^{ weakThumbnail.image = image; });
-                }];
-                [self.thumbnailTasks addObject:task];
-                [task resume];
-            }
+            [self loadMenuThumbnail:thumbnail urls:urls index:0];
         }
         if ([row[@"progress"] respondsToSelector:@selector(doubleValue)] && [row[@"progress"] doubleValue] > 0) {
             NSProgressIndicator *progress = [NSProgressIndicator new];
@@ -611,6 +629,7 @@ static NSURL *SLMenuArtworkURL(id artwork) {
     if ([page isEqual:@"subtitles"])
         [list addArrangedSubview:[self menuButton:@"Caption style…" action:@"captionAppearance" selected:NO]];
     if ([page isEqual:@"mac-watch-next"]) {
+        self.watchVisible = YES;
         NSString *choice = SLMenuText(menu[@"countdownAction"]);
         NSInteger seconds = [menu[@"countdown"] respondsToSelector:@selector(integerValue)] ? [menu[@"countdown"] integerValue] : 0;
         if (choice.length && seconds > 0) {
@@ -660,6 +679,7 @@ static NSURL *SLMenuArtworkURL(id artwork) {
 - (void)clearMenu {
     [self.watchCountdown invalidate];
     self.watchCountdown = nil;
+    self.watchVisible = NO;
     [self activeMenuButton].layer.borderWidth = 0;
     if (self.menuMouseMonitor) [NSEvent removeMonitor:self.menuMouseMonitor];
     self.menuMouseMonitor = nil;
@@ -669,6 +689,7 @@ static NSURL *SLMenuArtworkURL(id artwork) {
     self.panelShell = nil;
     self.panel = nil;
     self.menuAnchor = nil;
+    self.menuPage = nil;
     self.appearanceMenu = NO;
     if (!self.updatingMenu) [self revealControls];
 }
@@ -681,6 +702,7 @@ static NSURL *SLMenuArtworkURL(id artwork) {
 
 - (void)showPlaybackSettings {
     [self showMenu:@{@"title":@"Playback settings",@"page":@"mac-settings",@"rows":@[
+        @{@"title":@"Auto Next",@"id":@"mac:toggleAutoNext",@"selected":@([self.metadata[@"autoNext"] boolValue])},
         @{@"title":@"Subtitle appearance",@"id":@"mac:captionAppearance"},
         @{@"title":@"Playback engine",@"detail":self.engine.stringValue ?: @"Unavailable",@"kind":@"section"},
         @{@"title":@"Sources",@"id":@"mac:sources"}
@@ -811,7 +833,7 @@ static NSURL *SLMenuArtworkURL(id artwork) {
 }
 
 - (void)refreshSkip {
-    if (self.loading || self.panel != nil || self.duration <= 0) {
+    if (!self.playing || self.loading || (self.panel && !self.watchVisible) || self.duration <= 0) {
         self.skipButton.hidden = YES;
         return;
     }

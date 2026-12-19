@@ -38,6 +38,11 @@ window.seedContinue = function () {
   show('homePanel');
   renderContinue();
   window.currentVideo = function () { return playingRecord.video; };
+  window.enableAutoNext = function (enabled) { el('autoNext').checked=enabled; };
+  window.seedSeasonTransition = function () {
+    nextVideos[playingRecord.video]={id:'tt1234567',type:'series',name:'Saved episode',resumeVideo:'tt1234567:1:1',quickResume:true};
+  };
+  window.clearNext = function () { delete nextVideos[playingRecord.video]; };
   window.episodeMetadata = function (mode) {
     if (mode==='restore') liteEpisodeContext=window.savedEpisodeMetadata;
     else { window.savedEpisodeMetadata=liteEpisodeContext; liteEpisodeContext=null; }
@@ -113,5 +118,57 @@ function ipadCompatibility(st) {`);
     await page.waitForFunction(() => requested.some(url => decodeURIComponent(url).includes('tt1234567:3:6')));
     assert.equal(await page.evaluate(() => currentOffset('tt1234567:3:5')),54000);
     console.log('Continue Watching, season order, artwork arrays, missing metadata, movie guard, and episode switching with prior progress passed.');
+    for (const mode of ['countdown','cancel','manual','season','final','error','credits']) {
+      await page.goto('https://mac.test/',{waitUntil:'domcontentloaded'});
+      await page.evaluate(() => seedContinue());
+      await page.getByRole('button',{name:'Continue playing Saved episode'}).click();
+      await page.waitForFunction(() => messages.some(message => message.action==='play'));
+      const result=await page.evaluate(testMode=>{
+        const {token}=messages.find(message=>message.action==='play');
+        const action=(name,value)=>liteNativeInterfaceAction(token,name,value,115,0);
+        enableAutoNext(testMode!=='manual');
+        if(testMode==='final')clearNext();
+        if(testMode==='season')seedSeasonTransition();
+        liteNativePlayback(token,'ready',42,120,0);
+        const count=()=>messages.filter(message=>message.menu?.page==='mac-watch-next').length;
+        if(testMode==='error')liteNativePlayback(token,'failed',87,120,0);
+        else if(testMode==='credits')action('skip-credits');
+        else {
+          const ended=testMode==='season'||testMode==='final'||testMode==='manual';
+          if(ended)liteNativePlayback(token,'ended',120,120,0);
+          else action('credits');
+          const latest=messages.filter(message=>message.menu?.page==='mac-watch-next').at(-1)?.menu;
+          const before=count();
+          if(testMode==='cancel'){
+            action('select',latest.rows.find(row=>row.title==='Cancel').id);
+            action('select',latest.countdownAction);
+          }else if(testMode==='countdown'||testMode==='season'){
+            action('select',latest.countdownAction);
+            action('select',latest.countdownAction);
+          }else if(testMode==='manual')action('select',latest.rows.find(row=>row.title==='Play Next').id);
+          if(ended)liteNativePlayback(token,'ended',120,120,0);
+          return {latest,before,after:count()};
+        }
+        return {after:count()};
+      },mode);
+      if(mode==='error')assert.equal(result.after,0);
+      if(mode==='final'){
+        assert.equal(result.latest.title,'Series complete');
+        assert.equal(result.latest.countdown,0);
+        assert.equal(result.after,result.before);
+      }
+      if(mode==='cancel'){
+        assert.equal(result.latest.countdown,8);
+        assert.equal(await page.evaluate(()=>requested.length),1);
+      }
+      if(mode==='manual')assert.equal(result.latest.countdown,0);
+      if(['countdown','manual','season','credits'].includes(mode)){
+        const target = mode==='season'?'tt1234567:1:1':'tt1234567:3:6';
+        await page.waitForFunction(id=>requested.some(url=>decodeURIComponent(url).includes(id)),target);
+        assert.equal(await page.evaluate(id=>requested.filter(url=>decodeURIComponent(url).includes(id)).length,target),1);
+      }
+    }
+    console.log('Watch Next, countdown dispatch, cancel, Auto Next off, season transition, final episode, errors and duplicate events passed.');
+
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });
