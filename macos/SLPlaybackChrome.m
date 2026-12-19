@@ -9,7 +9,7 @@
 @end
 
 @interface SLPlaybackChrome ()
-@property NSDictionary *metadata, *captionModel;
+@property(nonatomic,copy) NSDictionary *metadata, *captionModel;
 @property NSArray *cues, *cueEnds;
 @property NSImageView *artwork;
 @property NSTextField *titleLabel, *engine, *position, *caption;
@@ -20,7 +20,7 @@
 @property NSURLSessionDataTask *artworkTask;
 @property id keyboard;
 @property double time, duration;
-@property BOOL loading, introSkipped;
+@property(nonatomic) BOOL loading, introSkipped;
 @end
 
 @implementation SLPlaybackChrome

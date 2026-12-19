@@ -31,6 +31,19 @@ for name in ('SLPlayer.h', 'SLPlayer.m', 'main.m'):
         end = source.index('    [CATransaction begin];',start)
         source = source[:start]+'    self.surface.frame = self.view.bounds;\n'+source[end:]
         change('    self.vlc.libraryInstance.loggers = nil;', '')
+        change('NSView *video = [[NSView alloc] initWithFrame:self.surface.bounds];',
+               'VLCVideoView *video = [[VLCVideoView alloc] initWithFrame:self.surface.bounds];')
+        change('    self.vlc.drawable = video;', '    [self.vlc setVideoView:video];')
+        change('@[@"--quiet", @"--no-video-title-show", @"--no-osd", @"--avcodec-hw=any"]',
+               '@[@"--no-video-title-show", @"--no-osd", @"--avcodec-hw=any", @"--stats"]')
+        change('self.vlc.media.statistics.displayedPictures > 0 :',
+               '(self.vlc.media.statistics.displayedPictures > 0 || self.vlc.videoSize.width > 0) :')
+        change('    if (failed || (!self.ready && expired)) {', '''    if (failed || (!self.ready && expired)) {
+        if (self.vlc) NSLog(@"Desktop VLC readiness failed (state=%ld, vout=%d, time=%.2f, dimensions=%.0fx%.0f, pictures=%ld)",
+            (long)vlcState, self.vlc.hasVideoOut, time, self.vlc.videoSize.width, self.vlc.videoSize.height,
+            (long)self.vlc.media.statistics.displayedPictures);
+''')
+
         change('        if ([name isEqual:@"seek"] && !player.closed) {', '''        if ([name isEqual:@"volume"]) {
             float volume = [value floatValue];
             player.apple.volume = volume;
