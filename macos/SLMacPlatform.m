@@ -116,7 +116,7 @@ void SLMacSnapshot(NSView *view, NSString *name) {
     CGFloat scale = MAX(2, view.window.backingScaleFactor);
     NSBitmapImageRep *bitmap = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
         pixelsWide:(NSInteger)ceil(rect.size.width*scale) pixelsHigh:(NSInteger)ceil(rect.size.height*scale)
-        bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES colorSpaceName:NSCalibratedRGBColorSpace
+        bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSCalibratedRGBColorSpace
         bytesPerRow:0 bitsPerPixel:0];
     if (!bitmap) return;
     bitmap.size = rect.size;
