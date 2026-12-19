@@ -24,10 +24,10 @@ jobs:
         run: bash macos/build.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: Stremio-Lite-0.5.2-macOS-arm64
+          name: Stremio-Lite-0.5.2-Build-58.2-macOS-arm64
           path: |
-            Stremio-Lite-0.5.2-macOS-arm64.dmg
-            Stremio-Lite-0.5.2-macOS-arm64.dmg.sha256
+            Stremio-Lite-0.5.2-Build-58.2-macOS-arm64.dmg
+            Stremio-Lite-0.5.2-Build-58.2-macOS-arm64.dmg.sha256
           if-no-files-found: error
       - name: Package VideoLAN source and build recipes
         run: |

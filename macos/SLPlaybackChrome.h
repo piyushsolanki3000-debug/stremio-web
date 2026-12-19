@@ -6,6 +6,7 @@
 - (void)setEngineIndicator:(NSString *)engine;
 - (void)configure:(NSDictionary *)metadata;
 - (void)updateTime:(double)time duration:(double)duration confirmed:(BOOL)confirmed;
+- (void)setBufferedTime:(double)time;
 - (void)setPlaying:(BOOL)playing;
 - (void)setLoading:(BOOL)loading;
 - (void)showPlaybackFailure;

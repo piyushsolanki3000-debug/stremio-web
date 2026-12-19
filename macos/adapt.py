@@ -27,6 +27,27 @@ for name in ('SLPlayer.h', 'SLPlayer.m', 'main.m'):
         change('- (void)viewDidLoad {','- (void)loadView { self.view = [[NSView alloc] initWithFrame:NSMakeRect(0,0,1100,700)]; }\n\n- (void)viewDidLoad {')
         change('    self.view.backgroundColor = UIColor.blackColor;', '    self.view.wantsLayer = YES;\n    self.view.layer.backgroundColor = NSColor.blackColor.CGColor;')
         change('    self.surface.userInteractionEnabled = NO;', '    self.surface.wantsLayer = YES;')
+        change('    [self.view addSubview:self.surface];','    [self.view addSubview:self.surface];\n    self.surface.hidden = YES;')
+        change('        [self.chrome setLoading:NO];','        self.surface.hidden = NO;\n        [self.chrome setLoading:NO];')
+        change('    self.vlc.audio.muted = self.offset > 0;', '    self.vlc.audio.muted = self.offset > 0;')
+        change('    [self.chrome updateTime:time duration:duration confirmed:NO];', '''    if (self.apple) {
+        double buffered = 0;
+        for (NSValue *value in self.apple.currentItem.loadedTimeRanges) {
+            CMTimeRange range = value.CMTimeRangeValue;
+            double from = CMTimeGetSeconds(range.start), to = CMTimeGetSeconds(CMTimeRangeGetEnd(range));
+            if (isfinite(from) && isfinite(to) && from <= time && time <= to) buffered = MAX(buffered,to);
+        }
+        [self.chrome setBufferedTime:buffered];
+    }
+    [self.chrome updateTime:time duration:duration confirmed:NO];''')
+        change('self.offset >= 5 && (!duration || (self.vlc && !self.vlc.isSeekable))',
+               'self.offset >= 1 && (!duration || (self.vlc && !self.vlc.isSeekable))')
+        change('double target = MSResumePosition(self.offset, duration);',
+               'double target = self.offset > 0 && duration > self.offset ? self.offset : 0;')
+        change('if (fabs(time - target) > 2) {','if (!self.resumeRequested || fabs(time - target) > 1.25) {')
+        change('                            player.offset = 0;\n                            [player.apple play];',
+               '                            player.offset = 0;\n                            [player.apple play];\n                        } else {\n                            [player finish:@"failed"];'.replace('} else {','} else {'))
+
         change('- (void)viewDidLayoutSubviews', '- (void)viewDidLayout')
         change('[super viewDidLayoutSubviews]', '[super viewDidLayout]')
         start = source.index('    CGSize size = self.view.bounds.size;')
@@ -154,12 +175,14 @@ for name in ('SLPlayer.h', 'SLPlayer.m', 'main.m'):
 - (void)runPlaybackSmoke:(NSString *)path format:(NSString *)format {
     __weak App *weakSelf = self;
     __block BOOL ready = NO;
-    self.player = [[SLPlayer alloc] initWithURL:[NSURL fileURLWithPath:path] format:format title:@"Playback fixture" offset:0
+    self.player = [[SLPlayer alloc] initWithURL:[NSURL fileURLWithPath:path] format:format title:@"Playback fixture" offset:7
         report:^(NSString *event, double time, double duration) {
             App *app = weakSelf;
             if ([event isEqual:@"failed"]) exit(2);
             if ([event isEqual:@"ready"] && !ready) {
                 ready = YES;
+                fprintf(stderr,"fixture resumed at %.3f seconds\\n",time);
+                if (fabs(time-7)>1.5) exit(7);
                 [app.window setContentSize:NSMakeSize(900,560)];
                 [app.player loadAudioTracks:^(NSArray<NSDictionary *> *tracks) {
                     if ([format isEqual:@"mkv"]) {

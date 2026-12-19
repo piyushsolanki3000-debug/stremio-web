@@ -31,17 +31,7 @@ done < <(find "$framework" -type f -print0)
 codesign --force --sign - --timestamp=none "$framework"
 python3 macos/adapt.py "$work/src"
 python3 native/bundle-lite.py "$resources/Lite/index.html"
-python3 - "$resources/Lite/index.html" <<'PYMAC'
-from pathlib import Path
-import sys
-path = Path(sys.argv[1])
-source = path.read_text()
-for line in ("  if (source.height > 1080) return 'Above 1080p';", "  if (source.unsupported) return 'Unsupported video codec or profile';"):
-    if source.count(line) != 1:
-        raise SystemExit("iPad source policy marker changed")
-    source = source.replace(line, "")
-path.write_text(source)
-PYMAC
+python3 macos/bundle.py "$resources/Lite/index.html"
 
 cp native/account-bridge.js native/StremIOS-LICENSE.txt Resources/ThirdPartyNotices.txt LICENSE.md "$resources/"
 cp "$vendor/COPYING.txt" "$resources/VLCKit-COPYING.txt"
@@ -53,14 +43,14 @@ for pixels in 16 32 128 256 512; do
   sips -z "$scaled" "$scaled" native/AppIcon.png --out "$work/AppIcon.iconset/icon_${pixels}x${pixels}@2x.png" >/dev/null
 done
 iconutil -c icns "$work/AppIcon.iconset" -o "$resources/AppIcon.icns"
-xcrun --sdk macosx clang -arch arm64 -mmacosx-version-min=13.0 -O2 -fobjc-arc -g   -I macos -I "$work/src" -I native -I "$framework/Headers" -F "$app/Contents/Frameworks"   -framework AppKit -framework WebKit -framework AVFoundation -framework AVKit -framework CoreMedia   -framework Security -framework MediaToolbox -framework VideoToolbox -framework QuartzCore -framework IOKit -framework VLCKit   -Wl,-rpath,@executable_path/../Frameworks   "$work/src/main.m" "$work/src/SLPlayer.m" macos/SLMacPlatform.m macos/SLPlaybackChrome.m macos/SLMacVLCVideo.m   "$work/src/SLDownloads.m" native/SLAudioSampler.m native/MSPlaybackPolicy.c native/SLContainerProbe.c native/SLBatteryPolicy.c   -o "$app/Contents/MacOS/StremioLite"
+xcrun --sdk macosx clang -arch arm64 -mmacosx-version-min=13.0 -O2 -fobjc-arc -g   -I macos -I "$work/src" -I native -I "$framework/Headers" -F "$app/Contents/Frameworks"   -framework AppKit -framework WebKit -framework AVFoundation -framework AVKit -framework CoreMedia   -framework Security -framework MediaToolbox -framework VideoToolbox -framework QuartzCore -framework IOKit -framework VLCKit   -Wl,-rpath,@executable_path/../Frameworks   "$work/src/main.m" "$work/src/SLPlayer.m" macos/SLMacPlatform.m macos/SLPlaybackChrome.m macos/SLMacTimeline.m macos/SLMacVLCVideo.m   "$work/src/SLDownloads.m" native/SLAudioSampler.m native/MSPlaybackPolicy.c native/SLContainerProbe.c native/SLBatteryPolicy.c   -o "$app/Contents/MacOS/StremioLite"
 codesign --force --sign - --timestamp=none "$app"
 codesign --verify --deep --strict "$app"
 test "$(xcrun lipo -archs "$app/Contents/MacOS/StremioLite")" = arm64
 xcrun otool -L "$app/Contents/MacOS/StremioLite"
 plutil -lint "$app/Contents/Info.plist"
 ln -s /Applications "$work/staging/Applications"
-dmg=Stremio-Lite-0.5.2-macOS-arm64.dmg
+dmg=Stremio-Lite-0.5.2-Build-58.2-macOS-arm64.dmg
 for attempt in 1 2 3; do
   if hdiutil create -volname 'Stremio Lite' -srcfolder "$work/staging" -fs HFS+ -format UDZO "$dmg"; then break; fi
   test "$attempt" -lt 3
@@ -81,7 +71,7 @@ if [[ "$(uname -m)" == arm64 ]] && launchctl print "gui/$(id -u)" >/dev/null 2>&
   wait "$pid" || true
   echo "ARM64 AppKit process survived launch smoke test."
   command -v ffmpeg >/dev/null || brew install ffmpeg
-  ffmpeg -v error -f lavfi -i testsrc2=size=640x360:rate=24 -f lavfi -i sine=frequency=440 -t 12 \
+  ffmpeg -v error -f lavfi -i testsrc2=size=640x360:rate=24 -f lavfi -i sine=frequency=440 -t 24 \
     -c:v libx264 -threads:v 2 -g 24 -keyint_min 24 -sc_threshold 0 -c:a aac "$work/sample.mp4"
   printf '1\n00:00:00,100 --> 00:00:10,000\nPlayback fixture\n' > "$work/sample.srt"
   ffmpeg -v error -i "$work/sample.mp4" -i "$work/sample.srt" -map 0:v -map 0:a -map 0:a -map 1:s \

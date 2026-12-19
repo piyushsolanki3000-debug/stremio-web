@@ -1,26 +1,63 @@
 #import "SLPlaybackChrome.h"
+#import "SLMacTimeline.h"
 #import <QuartzCore/QuartzCore.h>
 #include "SLMacPlaybackIcons.inc"
+
+@interface SLControlFade : NSView
+@property(nonatomic) BOOL top;
+@end
+@implementation SLControlFade
+- (BOOL)isFlipped { return YES; }
+- (NSView *)hitTest:(NSPoint)point { return nil; }
+- (void)drawRect:(NSRect)dirtyRect {
+    NSGradient *gradient = [[NSGradient alloc] initWithStartingColor:[NSColor colorWithWhite:0 alpha:.76]
+        endingColor:NSColor.clearColor];
+    [gradient drawInRect:self.bounds angle:self.top ? 90 : -90];
+}
+@end
 
 @interface SLActionButton : NSButton
 @property(nonatomic,copy) NSString *rowIdentifier;
 @end
-@implementation SLActionButton
+@implementation SLActionButton {
+    NSTrackingArea *_hover;
+}
+- (void)updateTrackingAreas {
+    [super updateTrackingAreas];
+    if (_hover) [self removeTrackingArea:_hover];
+    _hover = [[NSTrackingArea alloc] initWithRect:NSZeroRect options:NSTrackingInVisibleRect|
+        NSTrackingActiveInKeyWindow|NSTrackingMouseEnteredAndExited owner:self userInfo:nil];
+    [self addTrackingArea:_hover];
+}
+- (void)mouseEntered:(NSEvent *)event {
+    if (!self.bordered && self.enabled) {
+        self.wantsLayer = YES;
+        self.layer.cornerRadius = 7;
+        self.layer.backgroundColor = [NSColor colorWithWhite:1 alpha:.14].CGColor;
+    }
+}
+- (void)mouseExited:(NSEvent *)event { self.layer.backgroundColor = nil; }
 @end
 
 @interface SLPlaybackChrome ()
 @property(nonatomic,copy) NSDictionary *metadata, *captionModel;
 @property NSArray *cues, *cueEnds;
 @property NSImageView *artwork;
-@property NSTextField *titleLabel, *engine, *position, *caption;
+@property NSTextField *titleLabel, *engine, *position, *endPosition, *preview, *caption;
+@property NSView *captionPlate;
+@property SLControlFade *topFade, *bottomFade;
 @property NSButton *playButton, *skipButton, *saver;
 @property NSStackView *tools, *transport;
-@property NSSlider *slider, *volume;
+@property SLMacTimeline *slider;
+@property NSSlider *volume;
+@property NSTimer *hideTimer;
+@property NSTrackingArea *movement;
+@property double previousVolume;
 @property NSScrollView *panel;
 @property NSURLSessionDataTask *artworkTask;
 @property id keyboard;
 @property double time, duration;
-@property(nonatomic) BOOL loading, introSkipped;
+@property(nonatomic) BOOL loading, introSkipped, playing, seeking, controlsHidden, appearanceMenu;
 @end
 
 @implementation SLPlaybackChrome
@@ -35,9 +72,18 @@
     button.bezelStyle = NSBezelStyleRounded;
     NSString *icon = @{@"batterySaver":@"battery", @"togglePlayback":@"play", @"close":@"close",
         @"subtitles":@"subtitles", @"audio":@"audio", @"episodes":@"episodes", @"sources":@"sources",
-        @"previous":@"previous", @"rewind":@"rewind", @"forward":@"forward", @"next":@"next"}[action];
+        @"previous":@"previous", @"rewind":@"rewind", @"forward":@"forward", @"next":@"next",
+        @"fullscreen":@"arrow.up.left.and.arrow.down.right", @"appearance":@"gearshape"}[action];
     if (icon) {
-        button.image = SLPlayerIcon(icon,22);
+        BOOL primary = [action isEqual:@"togglePlayback"];
+        if ([action isEqual:@"fullscreen"] || [action isEqual:@"appearance"]) {
+            NSImage *symbol = [NSImage imageWithSystemSymbolName:icon accessibilityDescription:title];
+            button.image = [symbol imageWithSymbolConfiguration:[NSImageSymbolConfiguration
+                configurationWithPointSize:20 weight:NSFontWeightRegular]];
+        } else button.image = SLPlayerIcon(icon,primary ? 28 : 22);
+        button.translatesAutoresizingMaskIntoConstraints = NO;
+        [button.widthAnchor constraintEqualToConstant:42].active = YES;
+        [button.heightAnchor constraintEqualToConstant:42].active = YES;
         button.imagePosition = NSImageOnly;
         button.bordered = NO;
         [button setAccessibilityLabel:title];
@@ -62,26 +108,58 @@
     _artwork = [NSImageView new];
     _artwork.imageScaling = NSImageScaleProportionallyUpOrDown;
     [self addSubview:_artwork];
+    _topFade = [SLControlFade new];
+    _topFade.top = YES;
+    _bottomFade = [SLControlFade new];
+    [self addSubview:_topFade];
+    [self addSubview:_bottomFade];
     _titleLabel = [self label:16];
     _engine = [self label:11];
-    _position = [self label:12];
+    _position = [self label:13];
+    _endPosition = [self label:13];
+    _preview = [self label:13];
+    for (NSTextField *time in @[_position,_endPosition,_preview])
+        time.font = [NSFont monospacedDigitSystemFontOfSize:13 weight:NSFontWeightMedium];
+    _endPosition.alignment = NSTextAlignmentRight;
+    _preview.alignment = NSTextAlignmentCenter;
+    _preview.drawsBackground = YES;
+    _preview.backgroundColor = [NSColor colorWithWhite:0 alpha:.8];
+    _preview.hidden = YES;
     _caption = [NSTextField wrappingLabelWithString:@""];
     _caption.textColor = NSColor.whiteColor;
     _caption.alignment = NSTextAlignmentCenter;
     _caption.maximumNumberOfLines = 4;
-    _caption.drawsBackground = YES;
-    _caption.backgroundColor = [NSColor colorWithWhite:0 alpha:0.7];
-    for (NSView *element in @[_titleLabel,_engine,_position,_caption]) [self addSubview:element];
+    _caption.drawsBackground = NO;
+    _captionPlate = [NSView new];
+    _captionPlate.wantsLayer = YES;
+    _captionPlate.layer.cornerRadius = 5;
+    _captionPlate.hidden = YES;
+    [_captionPlate addSubview:_caption];
+    for (NSView *element in @[_titleLabel,_engine,_position,_endPosition,_captionPlate]) [self addSubview:element];
     _saver = [self button:@"Battery Saver" action:@"batterySaver"];
     _tools = [self row:@[_saver,[self button:@"Subtitles" action:@"subtitles"],[self button:@"Audio" action:@"audio"],
         [self button:@"Episodes" action:@"episodes"],[self button:@"Sources" action:@"sources"],
-        [self button:@"Full Screen" action:@"fullscreen"],[self button:@"Close" action:@"close"]]];
+        [self button:@"Subtitle appearance" action:@"appearance"],[self button:@"Full Screen" action:@"fullscreen"],[self button:@"Close" action:@"close"]]];
     _playButton = [self button:@"Play" action:@"togglePlayback"];
     _transport = [self row:@[[self button:@"Previous" action:@"previous"],[self button:@"−10 s" action:@"rewind"],
         _playButton,[self button:@"+10 s" action:@"forward"],[self button:@"Next" action:@"next"]]];
-    _slider = [NSSlider sliderWithValue:0 minValue:0 maxValue:1 target:self action:@selector(slid:)];
-    _slider.continuous = NO;
+    _slider = [SLMacTimeline new];
+    _slider.toolTip = @"Seek through playback";
     [self addSubview:_slider];
+    [self addSubview:_preview];
+    __weak typeof(self) weakTimeline = self;
+    _slider.preview = ^(double time, BOOL visible) {
+        SLPlaybackChrome *view = weakTimeline;
+        view.preview.hidden = !visible;
+        if (visible) {
+            view.preview.stringValue = SLPlaybackTimestamp(time);
+            NSRect track = view.slider.frame;
+            double x = NSMinX(track)+7+(NSWidth(track)-14)*time/MAX(1,view.duration);
+            view.preview.frame = NSMakeRect(MAX(8,MIN(NSWidth(view.bounds)-90,x-40)),NSMinY(track)-24,80,21);
+        }
+        [view revealControls];
+    };
+    _slider.commit = ^(double time) { [weakTimeline requestSeek:time]; };
     _volume = [NSSlider sliderWithValue:1 minValue:0 maxValue:1 target:self action:@selector(volumeChanged:)];
     _volume.toolTip = @"Playback volume";
     [self addSubview:_volume];
@@ -92,11 +170,22 @@
     _keyboard = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown handler:^NSEvent *(NSEvent *event) {
         SLPlaybackChrome *view = weakSelf;
         if (!view.window.isKeyWindow || event.modifierFlags & (NSEventModifierFlagCommand|NSEventModifierFlagControl|NSEventModifierFlagOption)) return event;
+        if ([view.window.firstResponder isKindOfClass:NSTextView.class]) return event;
+        if (view.panel && event.keyCode != 53) return event;
+        [view revealControls];
         switch (event.keyCode) {
             case 49: if (view.action) view.action(@"togglePlayback", nil); return nil;
             case 123: [view requestSeek:view.time-10]; return nil;
             case 124: [view requestSeek:view.time+10]; return nil;
-            case 53: if (view.panel) { [view clearMenu]; if (view.action) view.action(@"dismissMenu",nil); return nil; } break;
+            case 126: [view changeVolume:.05]; return nil;
+            case 125: [view changeVolume:-.05]; return nil;
+            case 3: [view.window toggleFullScreen:nil]; return nil;
+            case 46: [view toggleMute]; return nil;
+            case 53:
+                if (view.panel) [view dismissPanel];
+                else if (view.window.styleMask & NSWindowStyleMaskFullScreen) [view.window toggleFullScreen:nil];
+                else if (view.action) view.action(@"close",nil);
+                return nil;
         }
         return event;
     }];
@@ -107,24 +196,32 @@
     [super layout];
     CGFloat width = self.bounds.size.width, height = self.bounds.size.height;
     self.artwork.frame = self.bounds;
-    self.tools.frame = NSMakeRect(MAX(8,width-390),10,MIN(380,width-16),34);
-    self.titleLabel.frame = NSMakeRect(14,12,MAX(90,width-405),22);
-    self.engine.frame = NSMakeRect(14,36,MAX(90,width-405),17);
-    self.transport.frame = NSMakeRect(MAX(8,(width-350)/2),height-57,350,30);
-    self.position.frame = NSMakeRect(14,height-30,175,22);
-    self.slider.frame = NSMakeRect(190,height-31,MAX(1,width-207),22);
-    self.volume.frame = NSMakeRect(MAX(8,width-128),height-57,110,22);
-    self.skipButton.frame = NSMakeRect(width-150,height-114,135,25);
-    CGFloat captionPosition = [self.captionModel[@"position"] doubleValue];
-    self.caption.frame = NSMakeRect(width*.15,height-178-captionPosition*18,width*.70,65);
-    self.panel.frame = NSMakeRect(MAX(10,width-395),65,MIN(380,width-20),MAX(1,height-140));
+    const CGFloat margin = 24;
+    CGFloat toolsWidth = self.tools.fittingSize.width;
+    self.topFade.frame = NSMakeRect(0,0,width,108);
+    self.bottomFade.frame = NSMakeRect(0,height-144,width,144);
+    self.tools.frame = NSMakeRect(width-margin-toolsWidth,9,toolsWidth,42);
+    self.titleLabel.frame = NSMakeRect(margin,14,MAX(65,width-toolsWidth-3*margin),23);
+    self.engine.frame = NSMakeRect(margin,39,MAX(65,width-toolsWidth-3*margin),17);
+    CGFloat transportWidth = self.transport.fittingSize.width;
+    self.transport.frame = NSMakeRect((width-transportWidth)/2,height-54,transportWidth,42);
+    self.slider.frame = NSMakeRect(margin-7,height-116,width-2*margin+14,32);
+    self.position.frame = NSMakeRect(margin,height-86,120,19);
+    self.endPosition.frame = NSMakeRect(width-margin-120,height-86,120,19);
+    self.volume.frame = NSMakeRect(width-margin-100,height-47,100,24);
+    self.skipButton.frame = NSMakeRect(width-margin-140,height-145,140,27);
+    [self layoutCaption];
+    self.panel.frame = NSMakeRect(MAX(10,width-395),60,MIN(380,width-20),MAX(1,height-160));
 }
 - (void)configure:(NSDictionary *)metadata {
     self.metadata = metadata;
     self.titleLabel.stringValue = metadata[@"title"] ?: @"";
     [self updateBatterySaver:[metadata[@"batterySaver"] boolValue] announce:NO];
-    self.tools.arrangedSubviews[3].hidden = ![metadata[@"series"] boolValue];
-    self.tools.arrangedSubviews[4].hidden = [metadata[@"offline"] boolValue];
+    for (NSView *button in self.tools.arrangedSubviews) {
+        if ([button.identifier isEqual:@"episodes"]) button.hidden = ![metadata[@"series"] boolValue];
+        if ([button.identifier isEqual:@"sources"]) button.hidden = [metadata[@"offline"] boolValue];
+    }
+    self.needsLayout = YES;
     if (!self.loading) return;
     NSArray *images = metadata[@"artworkCandidates"];
     if (!images.count && [metadata[@"artwork"] length]) images = @[metadata[@"artwork"]];
@@ -150,28 +247,88 @@
 - (void)updateBatterySaver:(BOOL)enabled announce:(BOOL)announce { self.saver.image = SLPlayerIcon(enabled ? @"batteryOn" : @"battery",22);
     [self.saver setAccessibilityValue:enabled ? @"On" : @"Off"]; }
 - (void)setEngineIndicator:(NSString *)engine { self.engine.stringValue = engine ?: @""; }
+- (void)updateTrackingAreas {
+    [super updateTrackingAreas];
+    if (self.movement) [self removeTrackingArea:self.movement];
+    self.movement = [[NSTrackingArea alloc] initWithRect:NSZeroRect options:NSTrackingMouseMoved|
+        NSTrackingMouseEnteredAndExited|NSTrackingActiveInKeyWindow|NSTrackingInVisibleRect owner:self userInfo:nil];
+    [self addTrackingArea:self.movement];
+}
+- (void)mouseMoved:(NSEvent *)event { [self revealControls]; }
+- (void)mouseEntered:(NSEvent *)event { [self revealControls]; }
+- (void)mouseExited:(NSEvent *)event { [self revealControls]; }
+- (void)setControlsHidden:(BOOL)hidden {
+    _controlsHidden = hidden;
+    for (NSView *view in @[self.tools,self.titleLabel,self.engine,self.topFade]) view.hidden = hidden;
+    for (NSView *view in @[self.slider,self.transport,self.position,self.endPosition,self.volume,self.bottomFade])
+        view.hidden = hidden || self.loading;
+    if (hidden) self.preview.hidden = YES;
+    self.needsLayout = YES;
+}
+- (void)revealControls {
+    if (self.controlsHidden) self.controlsHidden = NO;
+    [self.hideTimer invalidate];
+    self.hideTimer = nil;
+    if (!self.playing || self.loading || self.panel || self.seeking || self.slider.dragging) return;
+    __weak typeof(self) weakSelf = self;
+    self.hideTimer = [NSTimer scheduledTimerWithTimeInterval:3 repeats:NO block:^(NSTimer *timer) {
+        SLPlaybackChrome *view = weakSelf;
+        if (!view || !view.playing || view.panel || view.seeking || view.slider.dragging) return;
+        NSPoint pointer = [view convertPoint:view.window.mouseLocationOutsideOfEventStream fromView:nil];
+        if (NSPointInRect(pointer,view.topFade.frame) || NSPointInRect(pointer,view.bottomFade.frame) ||
+            (!view.skipButton.hidden && NSPointInRect(pointer,view.skipButton.frame))) return;
+        view.controlsHidden = YES;
+    }];
+    self.hideTimer.tolerance = .2;
+}
 - (void)setLoading:(BOOL)loading {
     _loading = loading;
     self.artwork.hidden = !loading;
-    self.slider.hidden = self.transport.hidden = self.position.hidden = self.volume.hidden = loading;
+    self.controlsHidden = NO;
     if (!loading) [self.artworkTask cancel];
+    [self revealControls];
 }
-- (void)showPlaybackFailure { [self setLoading:NO]; self.engine.stringValue = @"Playback failed"; }
-- (void)setPlaying:(BOOL)playing { self.playButton.image = SLPlayerIcon(playing ? @"pause" : @"play",22);
-    [self.playButton setAccessibilityLabel:playing ? @"Pause" : @"Play"]; }
+- (void)showPlaybackFailure { [self setLoading:NO]; self.engine.stringValue = @"Playback failed · choose Sources to retry"; }
+- (void)setPlaying:(BOOL)playing {
+    self.playing = playing;
+    self.playButton.image = SLPlayerIcon(playing ? @"pause" : @"play",28);
+    [self.playButton setAccessibilityLabel:playing ? @"Pause" : @"Play"];
+    [self revealControls];
+}
 - (void)requestSeek:(double)time {
-    if (self.duration > 0 && self.action) self.action(@"seek",@(MAX(0,MIN(self.duration,time))));
+    if (self.duration <= 0 || !self.action) return;
+    double target = MAX(0,MIN(self.duration,time));
+    self.seeking = YES;
+    self.slider.fraction = target / self.duration;
+    self.position.stringValue = SLPlaybackTimestamp(target);
+    [self revealControls];
+    self.action(@"seek",@(target));
 }
 - (void)volumeChanged:(NSSlider *)sender { if (self.action) self.action(@"volume",@(sender.doubleValue)); }
-- (void)slid:(NSSlider *)slider { [self requestSeek:slider.doubleValue * self.duration]; }
+- (void)changeVolume:(double)delta {
+    self.volume.doubleValue = MAX(0,MIN(1,self.volume.doubleValue+delta));
+    [self volumeChanged:self.volume];
+}
+- (void)toggleMute {
+    if (self.volume.doubleValue > 0) {
+        self.previousVolume = self.volume.doubleValue;
+        self.volume.doubleValue = 0;
+    } else self.volume.doubleValue = self.previousVolume > 0 ? self.previousVolume : 1;
+    [self volumeChanged:self.volume];
+}
 - (void)mouseDown:(NSEvent *)event {
-    if (event.clickCount == 2) {
-        NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
-        [self requestSeek:self.time + (point.x < self.bounds.size.width / 2 ? -10 : 10)];
-    }
+    [self revealControls];
+    if (event.clickCount == 2) [self.window toggleFullScreen:nil];
+}
+- (void)setBufferedTime:(double)time {
+    self.slider.bufferedFraction = self.duration > 0 ? time/self.duration : 0;
 }
 - (void)pressed:(SLActionButton *)sender {
     NSString *action = sender.identifier;
+    [self revealControls];
+    if ([action isEqual:@"appearance"]) { [self showAppearance]; return; }
+    if ([action isEqual:@"dismissMenu"]) { [self dismissPanel]; return; }
+    if ([action isEqual:@"appearanceChoice"]) { [self changeAppearance:sender.rowIdentifier]; return; }
     if ([action isEqual:@"fullscreen"]) { [self.window toggleFullScreen:nil]; return; }
     if ([action isEqual:@"rewind"] || [action isEqual:@"forward"]) {
         [self requestSeek:self.time + ([action isEqual:@"rewind"] ? -10 : 10)]; return;
@@ -181,11 +338,11 @@
         [self requestSeek:[[self introMarker].lastObject doubleValue]]; return;
     }
     if ([action isEqual:@"select"]) { if (self.action) self.action(action,sender.rowIdentifier); return; }
-    if ([action isEqual:@"dismissMenu"]) [self clearMenu];
     if (self.action) self.action(action,[action isEqual:@"skip"] ? @(self.time) : nil);
 }
 - (void)showMenu:(NSDictionary *)menu {
     [self clearMenu];
+    [self revealControls];
     self.panel = [NSScrollView new];
     self.panel.hasVerticalScroller = YES;
     self.panel.drawsBackground = YES;
@@ -207,8 +364,22 @@
         NSString *label = row[@"label"] ?: row[@"title"] ?: @"";
         NSString *detail = row[@"detail"] ?: row[@"subtitle"];
         if (detail.length) label = [label stringByAppendingFormat:@" · %@",detail];
+        if ([row[@"kind"] isEqual:@"step"]) {
+            NSTextField *value = [self label:13];
+            value.stringValue = label;
+            SLActionButton *minus = (SLActionButton *)[self button:@"−" action:@"select"];
+            SLActionButton *plus = (SLActionButton *)[self button:@"+" action:@"select"];
+            minus.rowIdentifier = row[@"decrease"];
+            plus.rowIdentifier = row[@"increase"];
+            minus.enabled = minus.rowIdentifier.length > 0;
+            plus.enabled = plus.rowIdentifier.length > 0;
+            [list addArrangedSubview:[NSStackView stackViewWithViews:@[minus,value,plus]]];
+            continue;
+        }
+        if ([row[@"selected"] boolValue]) label = [@"✓  " stringByAppendingString:label];
         SLActionButton *button = (SLActionButton *)[self button:label action:@"select"];
         button.rowIdentifier = row[@"id"];
+        if ([row[@"id"] containsString:@":"] && [menu[@"title"] isEqual:@"Subtitle appearance"]) button.identifier = @"appearanceChoice";
         button.enabled = [row[@"id"] length] != 0;
         NSString *art = row[@"artwork"];
         NSURL *url = art.length ? [NSURL URLWithString:art] : nil;
@@ -233,11 +404,79 @@
     [self addSubview:self.panel];
     [self setNeedsLayout:YES];
 }
-- (void)clearMenu { [self.panel removeFromSuperview]; self.panel = nil; }
+- (void)clearMenu { [self.panel removeFromSuperview]; self.panel = nil; self.appearanceMenu = NO; }
+- (void)dismissPanel {
+    BOOL nativePanel = self.appearanceMenu;
+    [self clearMenu];
+    if (!nativePanel && self.action) self.action(@"dismissMenu",nil);
+    [self revealControls];
+}
+- (void)showAppearance {
+    NSArray *rows = @[
+        @{@"title":@"Size", @"kind":@"section"},
+        @{@"title":@"Small", @"id":@"size:18"}, @{@"title":@"Medium", @"id":@"size:22"},
+        @{@"title":@"Large", @"id":@"size:27"}, @{@"title":@"Extra Large", @"id":@"size:34"},
+        @{@"title":@"Background", @"kind":@"section"},
+        @{@"title":@"None", @"id":@"background:0"}, @{@"title":@"Subtle", @"id":@"background:0.62"},
+        @{@"title":@"Solid", @"id":@"background:0.94"},
+        @{@"title":@"Vertical position", @"kind":@"section"},
+        @{@"title":@"Raise", @"id":@"position:1"}, @{@"title":@"Lower", @"id":@"position:-1"},
+        @{@"title":@"Toggle text shadow", @"id":@"shadow:toggle"}
+    ];
+    [self showMenu:@{@"title":@"Subtitle appearance",@"rows":rows}];
+    self.appearanceMenu = YES;
+}
+- (void)changeAppearance:(NSString *)choice {
+    NSArray *parts = [choice componentsSeparatedByString:@":"];
+    if (parts.count != 2) return;
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    if ([parts[0] isEqual:@"size"]) [defaults setDouble:[parts[1] doubleValue] forKey:@"macCaptionSize"];
+    if ([parts[0] isEqual:@"background"]) [defaults setDouble:[parts[1] doubleValue] forKey:@"macCaptionBackground"];
+    if ([parts[0] isEqual:@"position"]) {
+        double current = [defaults doubleForKey:@"macCaptionPosition"];
+        [defaults setDouble:MAX(-2,MIN(6,current+[parts[1] doubleValue])) forKey:@"macCaptionPosition"];
+    }
+    if ([parts[0] isEqual:@"shadow"]) {
+        NSNumber *setting = [defaults objectForKey:@"macCaptionShadow"];
+        [defaults setBool:setting && !setting.boolValue forKey:@"macCaptionShadow"];
+    }
+    [self layoutCaption];
+}
+- (void)layoutCaption {
+    NSString *text = self.caption.stringValue;
+    self.captionPlate.hidden = !text.length || self.loading;
+    if (self.captionPlate.hidden) return;
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    CGFloat size = [defaults doubleForKey:@"macCaptionSize"];
+    CGFloat width = NSWidth(self.bounds), height = NSHeight(self.bounds);
+    CGFloat configured = size > 0 ? size : ([self.captionModel[@"size"] doubleValue] ?: 22);
+    self.caption.font = [NSFont systemFontOfSize:MAX(16,configured*MAX(.8,MIN(1.35,height/720))) weight:NSFontWeightMedium];
+    NSNumber *background = [defaults objectForKey:@"macCaptionBackground"] ?: self.captionModel[@"opacity"] ?: @.62;
+    self.captionPlate.layer.backgroundColor = [NSColor colorWithWhite:0 alpha:background.doubleValue].CGColor;
+    NSNumber *shadowEnabled = [defaults objectForKey:@"macCaptionShadow"];
+    if (!shadowEnabled || shadowEnabled.boolValue) {
+        NSShadow *shadow = [NSShadow new];
+        shadow.shadowColor = NSColor.blackColor;
+        shadow.shadowBlurRadius = 3;
+        shadow.shadowOffset = NSMakeSize(0,-1);
+        self.caption.shadow = shadow;
+    } else self.caption.shadow = nil;
+    CGFloat available = MAX(30,width*.80-20);
+    NSRect measured = [text boundingRectWithSize:NSMakeSize(available,CGFLOAT_MAX)
+        options:NSStringDrawingUsesLineFragmentOrigin|NSStringDrawingUsesFontLeading
+        attributes:@{NSFontAttributeName:self.caption.font}];
+    CGFloat textWidth = MIN(available,ceil(NSWidth(measured))+4), textHeight = ceil(NSHeight(measured))+3;
+    CGFloat position = [defaults doubleForKey:@"macCaptionPosition"]+[self.captionModel[@"position"] doubleValue];
+    CGFloat bottom = (self.controlsHidden ? 45 : 127) + position*16;
+    CGFloat y = MAX(52,MIN(height-110-textHeight,height-bottom-textHeight-10));
+    self.captionPlate.frame = NSMakeRect((width-textWidth-20)/2,y,textWidth+20,textHeight+10);
+    self.caption.frame = NSMakeRect(10,4,textWidth,textHeight);
+}
 - (void)invalidate {
     if (self.keyboard) [NSEvent removeMonitor:self.keyboard];
     self.keyboard = nil;
     [self.artworkTask cancel];
+    [self.hideTimer invalidate];
 }
 - (void)dealloc { [self invalidate]; }
 
@@ -298,10 +537,13 @@
 }
 
 - (void)updateTime:(double)time duration:(double)duration confirmed:(BOOL)confirmed {
-    self.time = time; self.duration = duration;
-    self.slider.doubleValue = duration > 0 ? time / duration : 0;
-    self.position.stringValue = [NSString stringWithFormat:@"%ld:%02ld / %ld:%02ld",
-        (long)time/60,(long)time%60,(long)duration/60,(long)duration%60];
+    if (confirmed && self.seeking) { self.seeking = NO; [self revealControls]; }
+    self.duration = self.slider.duration = duration;
+    self.endPosition.stringValue = SLPlaybackTimestamp(duration);
+    if (self.seeking || self.slider.dragging) return;
+    self.time = time;
+    self.slider.fraction = duration > 0 ? time / duration : 0;
+    self.position.stringValue = SLPlaybackTimestamp(time);
     [self refreshSkip];
     [self updateCaption];
 }
