@@ -25,3 +25,11 @@ Stable iOS playback and production web retain their original branches and artifa
 ## Playback dependency
 
 The desktop framework comes from the VideoLAN VLCKit 3.7.3 binary archive. The build verifies its SHA-256 and stages ARM64 slices. The application includes the vendor LGPL license. The source artifact identifies VLCKit commit `319ed2c0724e3d4c4d34889a62fef1ae269491bc` and the upstream VLC base `79128878ddb2c280bbb6c89c76a46b31a80ade1c`, including the VLCKit build recipes and patch set. A reproducible rebuild of the upstream binary was outside the validation performed. [VideoLAN binary archive](https://download.videolan.org/pub/cocoapods/prod/VLCKit-3.7.3-319ed2c0-79128878.tar.xz)
+
+## Build 58.2
+
+Continue Watching on macOS now routes movies by their catalog ID and series by their saved episode ID. The explicit Resume action uses Build 58's ranked source search even if Smart Auto Play is disabled for ordinary title navigation. The native retry menu appears when there are no available rows. The macOS AVPlayer and VLCKit resume paths keep the video covered until playback is ready. AVPlayer reports an initial seek failure to the source retry path. VLCKit requests the saved position before unmuting. Existing account progress synchronization and completion code remains shared with Build 58.
+
+The AppKit player has vector Retina icons, separate seek, timestamp and transport rows, buffered progress for AVPlayer and a preview displayed during a seek or hover. Subtitle appearances are stored under the existing macOS bundle identity. AppKit fits its external-caption background to the text. VLCKit's embedded renderer keeps authored subtitle styling, with its plain-text background disabled. Authored ASS backgrounds and embedded image subtitles retain their original presentation.
+
+The automated visual fixture asks AppKit to capture a large and small player and a track menu. It attempts a native fullscreen transition where WindowServer permits it. The 2× files are AppKit raster captures of the mounted app. The ARM64 CI runner exercises AVPlayer and the VLCKit frame callback surface with fixture media; it does not qualify the hardware renderer or live account synchronization on the user's MacBook Air.

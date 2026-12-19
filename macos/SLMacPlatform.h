@@ -23,3 +23,4 @@ void SLMacCopy(NSString *value);
 void SLMacInstallMenu(void);
 NSString *SLMacCredentialScript(void);
 void SLMacStoreCredential(NSString *key, id value);
+void SLMacSnapshot(NSView *view, NSString *name);

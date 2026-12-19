@@ -106,6 +106,8 @@
     if (!(self = [super initWithFrame:frame])) return nil;
     self.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
     _artwork = [NSImageView new];
+    _artwork.wantsLayer = YES;
+    _artwork.layer.backgroundColor = NSColor.blackColor.CGColor;
     _artwork.imageScaling = NSImageScaleProportionallyUpOrDown;
     [self addSubview:_artwork];
     _topFade = [SLControlFade new];

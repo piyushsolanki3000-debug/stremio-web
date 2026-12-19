@@ -78,7 +78,8 @@ if [[ "$(uname -m)" == arm64 ]] && launchctl print "gui/$(id -u)" >/dev/null 2>&
     -c:v copy -c:a ac3 -c:s srt "$work/sample.mkv"
   rm "$work/sample.srt"
   "$mount/Stremio Lite.app/Contents/MacOS/StremioLite" --playback-smoke "$work/sample.mp4" mp4
-  "$mount/Stremio Lite.app/Contents/MacOS/StremioLite" --playback-smoke "$work/sample.mkv" mkv
+  mkdir -p screenshots
+  STREMIO_MAC_SCREENSHOTS="$PWD/screenshots" "$mount/Stremio Lite.app/Contents/MacOS/StremioLite" --playback-smoke "$work/sample.mkv" mkv
 
 else
   echo "GUI launch check requires an ARM64 desktop session."

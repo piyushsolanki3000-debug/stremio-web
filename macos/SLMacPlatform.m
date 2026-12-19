@@ -106,3 +106,23 @@ NSString *SLMacCredentialScript(void) {
          "keys.forEach(function(key){var old=get.call(localStorage,key);if(old&&!initial[key]){initial[key]=old;store(key,old)}remove.call(localStorage,key)});"
          "})(%@);", json];
 }
+
+void SLMacSnapshot(NSView *view, NSString *name) {
+    NSString *directory = NSProcessInfo.processInfo.environment[@"STREMIO_MAC_SCREENSHOTS"];
+    if (!directory.length || !view.window) return;
+    [view layoutSubtreeIfNeeded];
+    [view displayIfNeeded];
+    NSRect rect = view.bounds;
+    CGFloat scale = MAX(2, view.window.backingScaleFactor);
+    NSBitmapImageRep *bitmap = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
+        pixelsWide:(NSInteger)ceil(rect.size.width*scale) pixelsHigh:(NSInteger)ceil(rect.size.height*scale)
+        bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES colorSpaceName:NSCalibratedRGBColorSpace
+        bytesPerRow:0 bitsPerPixel:0];
+    if (!bitmap) return;
+    bitmap.size = rect.size;
+    [view cacheDisplayInRect:rect toBitmapImageRep:bitmap];
+    NSData *png = [bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+    NSString *target = [directory stringByAppendingPathComponent:name];
+    if ([png writeToFile:target atomically:YES])
+        NSLog(@"Captured AppKit %@ (%.0f × %.0f logical, %.0f× raster)",name,rect.size.width,rect.size.height,scale);
+}

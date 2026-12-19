@@ -40,3 +40,8 @@ jobs:
           name: Stremio-Lite-macOS-VideoLAN-source
           path: vlc-source
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Stremio-Lite-58.2-macOS-player-screenshots
+          path: screenshots
+          if-no-files-found: warn

@@ -27,8 +27,6 @@ for name in ('SLPlayer.h', 'SLPlayer.m', 'main.m'):
         change('- (void)viewDidLoad {','- (void)loadView { self.view = [[NSView alloc] initWithFrame:NSMakeRect(0,0,1100,700)]; }\n\n- (void)viewDidLoad {')
         change('    self.view.backgroundColor = UIColor.blackColor;', '    self.view.wantsLayer = YES;\n    self.view.layer.backgroundColor = NSColor.blackColor.CGColor;')
         change('    self.surface.userInteractionEnabled = NO;', '    self.surface.wantsLayer = YES;')
-        change('    [self.view addSubview:self.surface];','    [self.view addSubview:self.surface];\n    self.surface.hidden = YES;')
-        change('        [self.chrome setLoading:NO];','        self.surface.hidden = NO;\n        [self.chrome setLoading:NO];')
         change('    self.vlc.audio.muted = self.offset > 0;', '    self.vlc.audio.muted = self.offset > 0;')
         change('    [self.chrome updateTime:time duration:duration confirmed:NO];', '''    if (self.apple) {
         double buffered = 0;
@@ -70,7 +68,7 @@ for name in ('SLPlayer.h', 'SLPlayer.m', 'main.m'):
         change('    self.vlc.media = [VLCMedia mediaWithURL:self.url];', '''    self.vlc.media = [VLCMedia mediaWithURL:self.url];
     if (self.fallbackView) [self.vlc.media addOption:@":avcodec-hw=none"];''')
 
-        change('    self.vlc = [[VLCMediaPlayer alloc] initWithOptions:@[@"--quiet", @"--no-video-title-show", @"--no-osd", @"--avcodec-hw=any"]];', '''    NSMutableArray *options = [@[@"--quiet", @"--no-video-title-show", @"--no-osd", @"--avcodec-hw=any", @"--stats"] mutableCopy];
+        change('    self.vlc = [[VLCMediaPlayer alloc] initWithOptions:@[@"--quiet", @"--no-video-title-show", @"--no-osd", @"--avcodec-hw=any"]];', '''    NSMutableArray *options = [@[@"--quiet", @"--no-video-title-show", @"--no-osd", @"--avcodec-hw=any", @"--stats", @"--freetype-background-opacity=0"] mutableCopy];
     if ([NSProcessInfo.processInfo.arguments containsObject:@"--playback-smoke"])
         [options addObjectsFromArray:@[@"--aout=dummy", @"--avcodec-hw=none"]];
     if (self.fallbackView) [options addObject:@"--avcodec-hw=none"];
@@ -175,6 +173,7 @@ for name in ('SLPlayer.h', 'SLPlayer.m', 'main.m'):
 - (void)runPlaybackSmoke:(NSString *)path format:(NSString *)format {
     __weak App *weakSelf = self;
     __block BOOL ready = NO;
+    __block NSUInteger confirmedSeeks = 0;
     self.player = [[SLPlayer alloc] initWithURL:[NSURL fileURLWithPath:path] format:format title:@"Playback fixture" offset:7
         report:^(NSString *event, double time, double duration) {
             App *app = weakSelf;
@@ -183,6 +182,12 @@ for name in ('SLPlayer.h', 'SLPlayer.m', 'main.m'):
                 ready = YES;
                 fprintf(stderr,"fixture resumed at %.3f seconds\\n",time);
                 if (fabs(time-7)>1.5) exit(7);
+                [app.player updateInterface:@{@"configuration":@{@"title":@"The Library · S3 E5", @"series":@YES, @"hasNext":@YES},
+                    @"captions":@{@"cues":@[@[@0,@20,@"This subtitle has a compact background."]], @"size":@22, @"opacity":@.62}}];
+                if ([format isEqual:@"mkv"]) {
+                    [app.window setContentSize:NSMakeSize(1440,900)];
+                    SLMacSnapshot(app.player.view,@"player-1440x900-retina.png");
+                }
                 [app.window setContentSize:NSMakeSize(900,560)];
                 [app.player loadAudioTracks:^(NSArray<NSDictionary *> *tracks) {
                     if ([format isEqual:@"mkv"]) {
@@ -196,9 +201,30 @@ for name in ('SLPlayer.h', 'SLPlayer.m', 'main.m'):
             if ([event isEqual:@"seekFailed"]) exit(4);
             if ([event isEqual:@"seeked"] && ready) {
                 fprintf(stderr,"fixture seek completed at %.3f seconds\\n",time);
-                if (fabs(time-5)>1.3) exit(6);
-                puts([format isEqual:@"mkv"] ? "MKV VLC frame delivery, track discovery, switch requests and seek passed" : "MP4 playback and seek passed");
-                exit(0);
+                double expected = confirmedSeeks ? 10 : 5;
+                if (fabs(time-expected)>1.3) exit(6);
+                if (++confirmedSeeks == 1) {
+                    dispatch_async(dispatch_get_main_queue(), ^{ [app.player seekTo:10 sequence:2]; });
+                    return;
+                }
+                if ([format isEqual:@"mp4"]) {
+                    puts("MP4 playback, saved resume and repeated seeks passed");
+                    exit(0);
+                }
+                SLMacSnapshot(app.player.view,@"player-900x560-retina.png");
+                [app.player updateInterface:@{@"menu":@{@"title":@"Audio tracks",@"rows":@[
+                    @{@"title":@"English · AAC",@"id":@"fixture1",@"selected":@YES},
+                    @{@"title":@"Commentary · AC3",@"id":@"fixture2"}]}}];
+                SLMacSnapshot(app.player.view,@"player-audio-menu-retina.png");
+                [app.player updateInterface:@{@"dismissMenu":@YES}];
+                puts("MKV VLC frame delivery, track discovery, switch requests, resume and repeated seeks passed");
+                if (!NSProcessInfo.processInfo.environment[@"STREMIO_MAC_SCREENSHOTS"]) exit(0);
+                [app.window toggleFullScreen:nil];
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW,2*NSEC_PER_SEC),dispatch_get_main_queue(), ^{
+                    if (app.window.styleMask & NSWindowStyleMaskFullScreen)
+                        SLMacSnapshot(app.player.view,@"player-fullscreen-retina.png");
+                    exit(0);
+                });
             }
         }];
     self.player.localPlayback = YES;
