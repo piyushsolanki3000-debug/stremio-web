@@ -52,12 +52,18 @@ for name in ("main.m", "SLPlayer.m", "SLPlaybackChrome.m"):
     self.phoneTabs.standardAppearance = appearance;
     self.phoneTabs.scrollEdgeAppearance = appearance;
     self.phoneTabs.tintColor = UIColor.whiteColor;
+    self.phoneTabs.unselectedItemTintColor = [UIColor colorWithWhite:.56 alpha:1];
+    self.phoneTabs.itemPositioning = UITabBarItemPositioningFill;
     NSArray *labels = @[@"Home",@"Discover",@"Library",@"Search",@"Settings",@"Downloads"];
     NSArray *symbols = @[@"house",@"safari",@"books.vertical",@"magnifyingglass",@"gearshape",@"arrow.down.to.line"];
     NSMutableArray *items = [NSMutableArray array];
     for (NSUInteger index=0;index<labels.count;index++) {
-        [items addObject:[[UITabBarItem alloc] initWithTitle:labels[index]
-            image:[UIImage systemImageNamed:symbols[index]] tag:index]];
+        UIImageSymbolConfiguration *configuration = [UIImageSymbolConfiguration configurationWithPointSize:25 weight:UIImageSymbolWeightRegular];
+        UITabBarItem *item = [[UITabBarItem alloc] initWithTitle:nil
+            image:[UIImage systemImageNamed:symbols[index] withConfiguration:configuration] tag:index];
+        item.accessibilityLabel = labels[index];
+        item.imageInsets = UIEdgeInsetsMake(4,0,-4,0);
+        [items addObject:item];
     }
     self.phoneTabs.items = items;
     self.phoneTabs.hidden = YES;
@@ -69,7 +75,7 @@ for name in ("main.m", "SLPlayer.m", "SLPlaybackChrome.m"):
         [self.phoneTabs.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
         [self.phoneTabs.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
         [self.phoneTabs.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],
-        [self.phoneTabs.heightAnchor constraintEqualToConstant:54]
+        [self.phoneTabs.heightAnchor constraintEqualToConstant:50]
     ]];""")
         change("[self.web.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],","self.phoneWebBottom,")
         change("window.liteNativeUIKit = true;", "window.liteNativeUIKit = true; window.litePhoneNavigation = true;")
@@ -187,6 +193,19 @@ int main""")
     }
     if ([action isEqual:@"batteryReport"]) {''')
     elif name == "SLPlayer.m":
+        change('#import "SLPlaybackChrome.h"', '''#import "SLPlaybackChrome.h"
+@interface SLPlaybackChrome (SLPhoneGeometry)
+- (void)setPhoneVideoSize:(CGSize)size;
+@end''')
+        change("    self.appleLayer.frame = self.surface.bounds;\n    [CATransaction commit];",
+               "    self.appleLayer.frame = self.surface.bounds;\n    [CATransaction commit];\n    [self updatePhoneVideoGeometry];")
+        change("- (void)tick {", '''- (void)updatePhoneVideoGeometry {
+    CGSize size = self.vlc ? self.vlc.videoSize : self.apple.currentItem.presentationSize;
+    if (size.width > 0 && size.height > 0) [self.chrome setPhoneVideoSize:size];
+}
+
+- (void)tick {''')
+        change("        self.ready = YES;", "        self.ready = YES;\n        [self updatePhoneVideoGeometry];")
         change('@"--no-osd", @"--avcodec-hw=any"', '@"--no-osd", @"--avcodec-hw=any", @"--no-play-and-pause"')
         change("@property(nonatomic,strong) VLCMediaPlayer *vlc;",
                "@property(nonatomic,strong) VLCMediaPlayer *vlc;\n@property(nonatomic,strong) id phoneVLCObserver;")
@@ -228,16 +247,76 @@ int main""")
             ("CGRectMake(MAX(w-298,0),4,288,44)", "CGRectMake(MAX(w-288-right,0),top+4,288,44)"),
             ("CGRectMake(20,6,MAX(w-330,60),23)", "CGRectMake(left,top+6,MAX(w-left-right-310,60),23)"),
             ("CGRectMake(20,29,MAX(w-330,60),18)", "CGRectMake(left,top+29,MAX(w-left-right-310,60),18)"),
-            ("h-58,transportWidth", "h-bottom-58,transportWidth"),
-            ("CGRectMake(20,h-137,w-40,56)", "CGRectMake(left,h-bottom-137,w-left-right,56)"),
-            ("CGRectMake(20,h-91,100,23)", "CGRectMake(left,h-bottom-91,100,23)"),
-            ("CGRectMake(w-120,h-91,100,23)", "CGRectMake(w-right-100,h-bottom-91,100,23)"),
+            ("h-58,transportWidth", "h-bottom-44,transportWidth"),
+            ("CGRectMake(20,h-137,w-40,56)", "CGRectMake(left,h-bottom-97,w-left-right,44)"),
+            ("CGRectMake(20,h-91,100,23)", "CGRectMake(left,h-bottom-66,100,19)"),
+            ("CGRectMake(w-120,h-91,100,23)", "CGRectMake(w-right-100,h-bottom-66,100,19)"),
             ("CGRectMake(w-112,10,96,44)", "CGRectMake(w-right-96,top+10,96,44)"),
             ("CGRectMake(w-164,h*.67,144,44)", "CGRectMake(w-right-144,h*.67,144,44)"),
-            ("h-125-height-position*18", "h-bottom-125-height-position*18"),
         ]:
             change(old,new)
+        change("#import <math.h>", "#import <math.h>\n#import <AVFoundation/AVFoundation.h>\n#import <QuartzCore/QuartzCore.h>")
+        change("// The 56-point gesture surface is independent of the visible 7-point track.",
+               "// The 44-point gesture surface is independent of the visible 4-point track.")
+        change("floor((CGRectGetHeight(bounds)-7)/2), CGRectGetWidth(bounds), 7",
+               "floor((CGRectGetHeight(bounds)-4)/2), CGRectGetWidth(bounds), 4")
+        change("CGSizeMake(16,16)","CGSizeMake(10,10)")
+        change("CGRectMake(0,0,16,16)","CGRectMake(0,0,10,10)")
+        change("    self.caption = [self label:22];", "    self.caption = [self label:18];")
+        change("    self.caption.textAlignment = NSTextAlignmentCenter;", """    self.caption.textAlignment = NSTextAlignmentCenter;
+    self.caption.layer.cornerRadius = 5;
+    self.caption.clipsToBounds = YES;""")
+        change("    [self.canvas addSubview:self.controls];", """    [self.canvas addSubview:self.controls];
+    _phoneBottomGradient = [CAGradientLayer layer];
+    _phoneBottomGradient.colors = @[(id)UIColor.clearColor.CGColor,
+        (id)[UIColor colorWithWhite:0 alpha:.48].CGColor];
+    [self.controls.layer insertSublayer:_phoneBottomGradient atIndex:0];""")
+        change("h-58,transportWidth,50","h-58,transportWidth,44") if False else None
+        change("h-bottom-44,transportWidth,50","h-bottom-44,transportWidth,44")
+        for action in ("rewind", "forward"):
+            label = "Back 10 seconds" if action == "rewind" else "Forward 10 seconds"
+            change(f'label:@"{label}" size:28',f'label:@"{label}" size:24')
+        change('label:@"Play" size:28','label:@"Play" size:26')
+        change('SLPlayerIcon(playing ? @"pause" : @"play",28)','SLPlayerIcon(playing ? @"pause" : @"play",26)')
+        change("    CGFloat position = [self.captionModel", """    _phoneBottomGradient.frame = CGRectMake(0,h-bottom-110,w,110+bottom);
+    CGRect visible = CGSizeEqualToSize(_phoneVideoSize,CGSizeZero) ? self.canvas.bounds :
+        AVMakeRectWithAspectRatioInsideRect(_phoneVideoSize,self.canvas.bounds);
+    CGRect safeVideo = CGRectIntersection(visible,CGRectMake(left,top,w-left-right,h-top-bottom));
+    if (CGRectIsEmpty(safeVideo)) safeVideo = visible;
+    CGFloat position = [self.captionModel""")
+        change("""    CGFloat maxWidth = w*.84;
+    CGSize captionSize = [self.caption sizeThatFits:CGSizeMake(maxWidth,h*.4)];
+    CGFloat width = MIN(maxWidth,captionSize.width+20), height = captionSize.height+8;
+    self.caption.frame = CGRectMake((w-width)/2,h-125-height-position*18,width,height);""", """    CGFloat maxWidth = MAX(20,CGRectGetWidth(safeVideo)*.86);
+    CGSize captionSize = [self.caption sizeThatFits:CGSizeMake(MAX(10,maxWidth-12),CGFLOAT_MAX)];
+    CGFloat width = MIN(maxWidth,ceil(captionSize.width)+12), height = ceil(captionSize.height)+10;
+    CGFloat bottomEdge = CGRectGetMaxY(safeVideo) - CGRectGetHeight(visible)*.05;
+    if (!self.controls.hidden) bottomEdge = MIN(bottomEdge,CGRectGetMidY(seekTarget.frame)-10);
+    CGFloat limit = CGRectGetMaxY(safeVideo)-height-2;
+    CGFloat y = MAX(CGRectGetMinY(safeVideo)+2,MIN(limit,bottomEdge-height-position*14));
+    self.caption.frame = CGRectMake(CGRectGetMidX(safeVideo)-width/2,y,width,height);""")
+        change("- (void)reveal {", """- (void)setPhoneVideoSize:(CGSize)size {
+    if (CGSizeEqualToSize(_phoneVideoSize,size)) return;
+    _phoneVideoSize = size;
+    [self setNeedsLayout];
+}
+
+- (void)movePhoneCaption {
+    if (self.caption.hidden || UIAccessibilityIsReduceMotionEnabled()) { [self setNeedsLayout]; return; }
+    [self setNeedsLayout];
+    [UIView animateWithDuration:.17 delay:0 options:UIViewAnimationOptionBeginFromCurrentState
+        animations:^{ [self layoutIfNeeded]; } completion:nil];
+}
+
+- (void)reveal {""")
+        change("    self.controls.hidden = self.loading || !self.panel.hidden;",
+               "    self.controls.hidden = self.loading || !self.panel.hidden;\n    [self movePhoneCaption];")
+        change("        weakSelf.controls.hidden = YES;", "        weakSelf.controls.hidden = YES;\n        [weakSelf movePhoneCaption];")
+        change("else if (self.playing) { [self.hideTimer invalidate]; self.controls.hidden = YES; }",
+               "else if (self.playing) { [self.hideTimer invalidate]; self.controls.hidden = YES; [self movePhoneCaption]; }")
         change("@implementation SLPlaybackChrome", """@implementation SLPlaybackChrome {
+    CAGradientLayer *_phoneBottomGradient;
+    CGSize _phoneVideoSize;
     NSTimer *_phoneCountdown;
     NSUInteger _phoneCountdownRemaining;
     NSString *_phoneCountdownAction;

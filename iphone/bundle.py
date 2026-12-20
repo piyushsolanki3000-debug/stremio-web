@@ -172,9 +172,37 @@ change("document.body.classList.toggle('signInView',id==='signInPanel');",
 if(window.litePhoneNavigation){
   nativeSend('phoneTab',{page:id});
 }""")
+change("cb(null,d.result)}catch(e){cb(new Error('Invalid API response'))}", "cb(null,phoneLibraryRead(path,body,d.result))}catch(e){cb(new Error('Invalid API response'))}")
+change("function editExisting(id,mutate,done){",
+       Path("iphone/library.js").read_text()+"\nfunction editExisting(id,mutate,done){")
+change("libraryItems=list;renderContinue();liteBootDone();var out=el('libraryresults');",
+       "libraryItems=list;renderContinue();liteBootDone();phoneRenderLibrary(list)})};function phoneRenderLibrary(list){var out=el('libraryresults');")
+change("window.scrollTo(0,0)}})})};var homeSearchTimer",
+       "window.scrollTo(0,0)}})}var homeSearchTimer")
+change("membership.className='heroSecondary libraryIcon';", """membership.className='heroSecondary libraryIcon';
+membership.setAttribute('data-phone-library-id',m.id);
+membership.disabled=!!(phoneLibraryPending&&phoneLibraryPending.item._id===m.id);
+var libraryStatus=node('p','',actions.parentNode);
+libraryStatus.className='phoneLibraryStatus';
+libraryStatus.setAttribute('role','status');""")
+change("membership.onclick=function(){if(!existing||existing.removed||existing.temp)addCloudTitle(m,meta,function(){if(d.contains(membership))detail(m)});else if(confirm('Remove from Stremio library?'))editExisting(m.id,function(x){x.removed=true;x.temp=false},function(){if(d.contains(membership))detail(m)})};",
+       """membership.onclick=function(){
+  var current=libraryItems.find(function(row){return row._id===m.id});
+  if(current&&!current.removed&&!current.temp)phoneRemoveLibrary(membership,m.id);
+  else if(!phoneLibraryPending)addCloudTitle(m,meta,function(){if(d.contains(membership))detail(m)});
+};""")
+# Keep the Cinemeta trailer card even when the redundant hero button is hidden.
+change("if(trailer&&!containsTrailer)rows.unshift({key:trailer,type:'Trailer',name:'Trailer',titleTrailer:true});",
+       "if(trailer&&!containsTrailer)rows.unshift({key:trailer,type:'Trailer',name:'Trailer'});")
+change('<option value="18">18 px</option><option value="20">20 px</option><option value="22" selected>22 px</option>',
+       '<option value="18" selected>18 px</option><option value="20">20 px</option><option value="22">22 px</option>')
+change("pref('subtitleSize','22')", "pref('subtitleSize','18')")
+change("var size=Number(el('subSize').value)||22;", "var size=Number(el('subSize').value)||18;")
 change("</head>", """<style>
 .phone-native-navigation nav{display:none!important}
 .phone-native-navigation body{padding-bottom:0!important}
+.phone-native-navigation #detail .heroActions .heroTrailer{display:none!important}
+.phone-native-navigation .phoneLibraryStatus:empty{display:none}
 .phone-native-navigation body.detailView #detail .heroActions{
   display:flex!important;align-items:center!important;justify-content:flex-start!important;
   gap:8px!important;flex-wrap:wrap;
@@ -197,9 +225,9 @@ change("</head>", """<style>
 .phone-native-navigation body.detailView #detail .heroActions button.heroTrailer{order:3}
 .phone-native-navigation body.detailView #detail .heroActions button.libraryIcon svg{display:none!important}
 .phone-native-navigation body.detailView #detail .heroActions button.libraryIcon::before{
-  content:'✓';font-size:21px;line-height:1;opacity:.6;
+  content:'+';font-size:21px;line-height:1;
 }
-.phone-native-navigation body.detailView #detail .heroActions button.libraryIcon[aria-pressed="true"]::before{opacity:1}
+.phone-native-navigation body.detailView #detail .heroActions button.libraryIcon[aria-pressed="true"]::before{content:'✓';}
 </style></head>""")
 if "--simulator-fixture" in sys.argv:
     change("function ipadCompatibility(st) {",
