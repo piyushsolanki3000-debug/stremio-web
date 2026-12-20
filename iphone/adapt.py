@@ -146,6 +146,17 @@ int main""")
         if ([event isEqual:@"ready"]) {
             [app.player updateInterface:@{@"configuration":@{@"title":@"Fixture · S1 E1",@"series":@YES,@"hasNext":@YES,@"intro":@[@5,@12],@"outro":@17},
                 @"captions":@{@"cues":@[@[@0,@24,@"Compact subtitle fixture"]],@"opacity":@.65,@"size":@22}}];
+            if ([format isEqual:@"mkv"]) {
+                [app.player loadAudioTracks:^(NSArray<NSDictionary *> *tracks) {
+                    if (tracks.count < 2 || !app.player.embeddedSubtitleTracks.count) return;
+                    [app.player selectAudioTrack:[tracks.lastObject[@"id"] integerValue]];
+                    [app.player selectEmbeddedSubtitle:[app.player.embeddedSubtitleTracks.lastObject[@"id"] integerValue]];
+                    NSFileHandle *output = [NSFileHandle fileHandleForWritingAtPath:log];
+                    [output seekToEndOfFile];
+                    [output writeData:[@"tracks 2 1\\n" dataUsingEncoding:NSUTF8StringEncoding]];
+                    [output closeFile];
+                }];
+            }
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW,4*NSEC_PER_SEC),dispatch_get_main_queue(),^{
                 [app.player seekTo:16 sequence:1];
             });
@@ -177,6 +188,24 @@ int main""")
     if ([action isEqual:@"batteryReport"]) {''')
     elif name == "SLPlayer.m":
         change('@"--no-osd", @"--avcodec-hw=any"', '@"--no-osd", @"--avcodec-hw=any", @"--no-play-and-pause"')
+        change("@property(nonatomic,strong) VLCMediaPlayer *vlc;",
+               "@property(nonatomic,strong) VLCMediaPlayer *vlc;\n@property(nonatomic,strong) id phoneVLCObserver;")
+        change("    [self.vlc play];\n\n}", """    __weak SLPlayer *weakPlayer = self;
+    self.phoneVLCObserver = [NSNotificationCenter.defaultCenter addObserverForName:VLCMediaPlayerStateChanged
+        object:self.vlc queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *notification) {
+        SLPlayer *player = weakPlayer;
+        if (!player.ready || player.closed || notification.object != player.vlc ||
+            player.vlc.state != VLCMediaPlayerStateEnded) return;
+        if (player.savedDuration > 0) player.savedTime = player.savedDuration;
+        [player finish:@"ended"];
+    }];
+    [self.vlc play];
+
+}""")
+        change("    self.closed = YES;\n    [self.probe cancel];", """    self.closed = YES;
+    if (self.phoneVLCObserver) [NSNotificationCenter.defaultCenter removeObserver:self.phoneVLCObserver];
+    self.phoneVLCObserver = nil;
+    [self.probe cancel];""")
         change("    if (failed || (!self.ready && expired)) {", '''    if (!failed && self.ready && self.vlc && vlcState == VLCMediaPlayerStateEnded) {
         if (duration > 0 && isfinite(duration)) self.savedTime = self.savedDuration = duration;
         [self finish:@"ended"];
