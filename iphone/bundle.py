@@ -15,6 +15,7 @@ def change(old, new):
 
 # The iPad bundle pins desktop-style title sheets and top navigation. On the phone
 # restore the reference web mobile detail layout and let UIKit supply navigation.
+change('<!doctype html><html><head>', '<!doctype html><html class="phone-native-navigation"><head>')
 change('<body class="compactTitleActions nativeTopNavigation"><header>', '<body><header>')
 change('Version 0.5.2 · Native iPad edition', 'Version 0.5.2 · Native iPhone edition')
 change('Smart compatibility · up to 1080p', 'Prefer compatible sources')
@@ -169,7 +170,6 @@ source = source[:start] + "      card.onclick=function(){liteDiscoverTrailer(v.k
 change("document.body.classList.toggle('signInView',id==='signInPanel');",
        """document.body.classList.toggle('signInView',id==='signInPanel');
 if(window.litePhoneNavigation){
-  document.documentElement.classList.add('phone-native-navigation');
   nativeSend('phoneTab',{page:id});
 }""")
 change("</head>", """<style>
