@@ -53,7 +53,7 @@ printf '1\n00:00:00,000 --> 00:00:23,000\nFixture subtitle\n' > "$work/sub.srt"
 ffmpeg -v error -i "$app/sample.mp4" -i "$work/sub.srt" -map 0:v -map 0:a -map 0:a -map 1:s -c:v copy -c:a ac3 -c:s srt "$app/sample.mkv"
 codesign --force --sign - "$app"
 xcrun simctl bootstatus "$simulator" -b
-xcrun simctl status_bar "$simulator" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 --batteryState unplugged --batteryLevel 100
+xcrun simctl status_bar "$simulator" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 --batteryState discharging --batteryLevel 100
 xcrun simctl install "$simulator" "$app"
 bundle=com.stremiolite.iphone
 for page in homePanel discover libPanel homeSearchPanel detail settings nativeDownloads; do
