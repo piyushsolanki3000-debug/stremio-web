@@ -13,6 +13,12 @@ def change(old, new):
     source = source.replace(old, new)
 
 
+# The iPad bundle pins desktop-style title sheets and top navigation. On the phone
+# restore the reference web mobile detail layout and let UIKit supply navigation.
+change('<body class="compactTitleActions nativeTopNavigation"><header>', '<body><header>')
+change('Version 0.5.2 · Native iPad edition', 'Version 0.5.2 · Native iPhone edition')
+change('Smart compatibility · up to 1080p', 'Prefer compatible sources')
+change('No compatible sources up to 1080p.', 'No compatible sources found.')
 change("  if (source.height > 1080) return 'Above 1080p';",
        "  if (el('phoneLegacyFilter').checked && source.height > 1080) return 'Above 1080p';")
 change("  if (source.unsupported) return 'Unsupported video codec or profile';",
