@@ -19,3 +19,10 @@ The IPA is a device-only, unencrypted package with an ad hoc signature and no em
 Confirm portrait navigation and both landscape orientations using the physical display. Test MP4 and MKV resume, audio and subtitle selection, skipping, Watch Next, auto-advance and return to portrait. Test copy replacement, login and retained downloads after re-signing. Live account synchronization, HDR, hardware decode and YouTube playback require device validation. Simulator output uses test metadata and generated legal media. It does not establish device codec or signing behavior.
 
 MobileVLCKit 3.7.4 follows the pinned iPad dependency. License and source provenance are recorded in [Vendor/MobileVLCKit](../Vendor/MobileVLCKit/).
+
+
+## Build 5802
+
+The phone tab bar uses icon-only, equal-width controls with VoiceOver labels. The full-page title keeps trailers in Extras and shows a plus for titles outside the library or a tick for titles already added. Library removal posts the normal Stremio library tombstone and preserves existing progress and watched fields. A per-account cache protects recent membership changes from stale fetches, and API failure restores the previous membership. The landscape overlay uses a compact seek bar and anchors external subtitles inside the fitted video rectangle.
+
+The library regression fixture uses a mock Stremio account to exercise failure rollback, repeat taps, server writes, stale data, page reload, re-adding, and Extras for movies and series. It does not access a live account.

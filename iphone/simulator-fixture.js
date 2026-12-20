@@ -5,6 +5,17 @@ window.phoneFixture = function(page){
     state:{video_id:'tt1234567:1:1',timeOffset:42000,duration:120000}}];
   getMeta=function(m,done){done(null,{meta:{name:m.name,type:m.type,description:'A fixture title for verifying the iPhone layout.',
     videos:[{id:'tt1234567:1:1',season:1,episode:1,title:'Pilot'}]}});};
+  if(page.indexOf('library')===0){
+    var movie={_id:'tt1234569',name:'Fixture Movie',type:'movie',removed:page==='libraryBefore',temp:false,state:{}};
+    libraryItems=[movie];
+    api=function(path,body,done){
+      if(path==='datastorePut')movie=body.changes[0];
+      setTimeout(function(){done(null,path==='datastoreGet'?[movie]:{})},0);
+    };
+    detail({id:movie._id,name:movie.name,type:movie.type});
+    if(page==='libraryRemoved')setTimeout(function(){document.querySelector('.libraryIcon')?.click()},350);
+    return;
+  }
   if(page==='detail')detail({id:'tt1234567',name:'Fixture Series',type:'series'});
   else {show(page); if(page==='homePanel')renderContinue();}
 };

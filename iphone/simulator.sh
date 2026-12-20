@@ -56,7 +56,7 @@ xcrun simctl bootstatus "$simulator" -b
 xcrun simctl status_bar "$simulator" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 --batteryState discharging --batteryLevel 100
 xcrun simctl install "$simulator" "$app"
 bundle=com.stremiolite.iphone
-for page in homePanel discover libPanel homeSearchPanel detail settings nativeDownloads; do
+for page in homePanel discover libPanel homeSearchPanel detail settings nativeDownloads libraryBefore libraryAdded libraryRemoved; do
   xcrun simctl launch --terminate-running-process "$simulator" "$bundle" --phone-fixture "$page"
   sleep 3
   xcrun simctl io "$simulator" screenshot "screenshots/$page.png"
@@ -70,6 +70,8 @@ for format in mp4 mkv; do
     sleep 1
   done
   xcrun simctl io "$simulator" screenshot "screenshots/player-$format.png"
+  sleep 3
+  xcrun simctl io "$simulator" screenshot "screenshots/player-$format-hidden.png"
   for attempt in {1..20}; do
     if grep -q '^ended' "$data/Documents/fixture.log" 2>/dev/null; then break; fi
     sleep 1

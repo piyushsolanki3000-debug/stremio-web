@@ -198,10 +198,12 @@ change('<option value="18">18 px</option><option value="20">20 px</option><optio
        '<option value="18" selected>18 px</option><option value="20">20 px</option><option value="22">22 px</option>')
 change("pref('subtitleSize','22')", "pref('subtitleSize','18')")
 change("var size=Number(el('subSize').value)||22;", "var size=Number(el('subSize').value)||18;")
+start = source.index("var yt=liteTitleTrailer(meta);if(yt){")
+end = source.index("function actorMovies(",start)
+source = source[:start] + "}" + source[end:]
 change("</head>", """<style>
 .phone-native-navigation nav{display:none!important}
 .phone-native-navigation body{padding-bottom:0!important}
-.phone-native-navigation #detail .heroActions .heroTrailer{display:none!important}
 .phone-native-navigation .phoneLibraryStatus:empty{display:none}
 .phone-native-navigation body.detailView #detail .heroActions{
   display:flex!important;align-items:center!important;justify-content:flex-start!important;
@@ -222,7 +224,6 @@ change("</head>", """<style>
 }
 .phone-native-navigation body.detailView #detail .heroActions button.libraryIcon{order:1}
 .phone-native-navigation body.detailView #detail .heroActions button.heroDownload{order:2}
-.phone-native-navigation body.detailView #detail .heroActions button.heroTrailer{order:3}
 .phone-native-navigation body.detailView #detail .heroActions button.libraryIcon svg{display:none!important}
 .phone-native-navigation body.detailView #detail .heroActions button.libraryIcon::before{
   content:'+';font-size:21px;line-height:1;

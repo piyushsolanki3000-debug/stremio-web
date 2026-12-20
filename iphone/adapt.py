@@ -149,14 +149,18 @@ int main""")
         NSFileHandle *file = [NSFileHandle fileHandleForWritingAtPath:log];
         if (!file) [entry writeToFile:log atomically:YES encoding:NSUTF8StringEncoding error:NULL];
         else { [file seekToEndOfFile]; [file writeData:[entry dataUsingEncoding:NSUTF8StringEncoding]]; [file closeFile]; }
+        if ([event isEqual:@"seeked"] && [format isEqual:@"mkv"] && app.player.embeddedSubtitleTracks.count) {
+            [app.player updateInterface:@{@"captions":@{@"cues":@[]}}];
+            [app.player selectEmbeddedSubtitle:[app.player.embeddedSubtitleTracks.lastObject[@"id"] integerValue]];
+        }
         if ([event isEqual:@"ready"]) {
             [app.player updateInterface:@{@"configuration":@{@"title":@"Fixture · S1 E1",@"series":@YES,@"hasNext":@YES,@"intro":@[@5,@12],@"outro":@17},
-                @"captions":@{@"cues":@[@[@0,@24,@"Compact subtitle fixture"]],@"opacity":@.65,@"size":@22}}];
+                @"captions":@{@"cues":@[@[@0,@9,@"Compact subtitle fixture"],@[@9,@18,@"A second subtitle line\\nfits in landscape."]],@"opacity":@.65,@"size":@18}}];
             if ([format isEqual:@"mkv"]) {
                 [app.player loadAudioTracks:^(NSArray<NSDictionary *> *tracks) {
                     if (tracks.count < 2 || !app.player.embeddedSubtitleTracks.count) return;
                     [app.player selectAudioTrack:[tracks.lastObject[@"id"] integerValue]];
-                    [app.player selectEmbeddedSubtitle:[app.player.embeddedSubtitleTracks.lastObject[@"id"] integerValue]];
+
                     NSFileHandle *output = [NSFileHandle fileHandleForWritingAtPath:log];
                     [output seekToEndOfFile];
                     [output writeData:[@"tracks 2 1\\n" dataUsingEncoding:NSUTF8StringEncoding]];
