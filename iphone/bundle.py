@@ -175,6 +175,31 @@ if(window.litePhoneNavigation){
 change("</head>", """<style>
 .phone-native-navigation nav{display:none!important}
 .phone-native-navigation body{padding-bottom:0!important}
+.phone-native-navigation body.detailView #detail .heroActions{
+  display:flex!important;align-items:center!important;justify-content:flex-start!important;
+  gap:8px!important;flex-wrap:wrap;
+}
+.phone-native-navigation body.detailView #detail .heroActions button.heroResume{
+  display:inline-flex!important;align-items:center!important;justify-content:center!important;
+  flex:0 0 auto!important;min-width:0!important;width:auto!important;
+  height:46px!important;min-height:46px!important;padding:0 14px!important;margin:0!important;
+}
+.phone-native-navigation body.detailView #detail .heroActions button.libraryIcon,
+.phone-native-navigation body.detailView #detail .heroActions button.heroDownload{
+  display:inline-flex!important;align-items:center!important;justify-content:center!important;
+  flex:0 0 46px!important;width:46px!important;height:46px!important;
+  min-width:46px!important;min-height:46px!important;margin:0!important;padding:0!important;
+  border:1px solid rgba(255,255,255,.55)!important;border-radius:50%!important;
+  background:#202020!important;color:#fff!important;font-size:0!important;
+}
+.phone-native-navigation body.detailView #detail .heroActions button.libraryIcon{order:1}
+.phone-native-navigation body.detailView #detail .heroActions button.heroDownload{order:2}
+.phone-native-navigation body.detailView #detail .heroActions button.heroTrailer{order:3}
+.phone-native-navigation body.detailView #detail .heroActions button.libraryIcon svg{display:none!important}
+.phone-native-navigation body.detailView #detail .heroActions button.libraryIcon::before{
+  content:'✓';font-size:21px;line-height:1;opacity:.6;
+}
+.phone-native-navigation body.detailView #detail .heroActions button.libraryIcon[aria-pressed="true"]::before{opacity:1}
 </style></head>""")
 if "--simulator-fixture" in sys.argv:
     change("function ipadCompatibility(st) {",
