@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>YouTube video</title>
+<style>
+html,body{height:100%;margin:0;background:#111;color:#fff;font:14px system-ui}body{display:grid;place-items:center}
+#video{width:min(100vw,177.7778vh);aspect-ratio:16/9;position:relative;background:#000}
+iframe{display:block;width:100%;height:100%;border:0}#status{position:absolute;inset:0;display:grid;place-content:center;text-align:center;padding:1rem;background:#111}
+[hidden]{display:none!important}a,button{color:#fff}a{margin-top:12px}button{background:#292929;border:1px solid #666;border-radius:6px;padding:.5em;margin:10px auto}
+</style>
+</head>
+<body>
+<div id="video"><div id="status" role="status"><span id="message">Loading video…</span><button id="retry" hidden>Try again</button><a id="fallback" hidden>Open in YouTube</a></div></div>
+<script>
+'use strict';
+const id = '__VIDEO_ID__', origin = '__APP_ORIGIN__';
+const status = document.querySelector('#status'), message = document.querySelector('#message');
+const fallback = document.querySelector('#fallback'), retry = document.querySelector('#retry');
+fallback.href = 'https://www.youtube.com/watch?v=' + id;
+let frame, player, api, timer, playedFrom, generation = 0, closed = false;
+function report(event, code) {
+  window.webkit?.messageHandlers?.trailer?.postMessage({event, code});
+}
+function destroy() {
+  clearTimeout(timer);
+  player?.destroy(); player = null;
+  frame?.remove(); frame = null;
+}
+function fail(code) {
+  destroy();
+  const text = {100:'This video is private or has been removed.',101:'The owner disabled embedded playback.',150:'YouTube declined embedded playback.',153:'YouTube could not identify the embedded player.'};
+  message.textContent = text[code] || 'YouTube playback is unavailable in the app.';
+  fallback.hidden = false;
+  retry.hidden = false;
+  status.hidden = false;
+  report('error', code);
+}
+function openPlayer() {
+  destroy();
+  api?.remove();
+  const request = ++generation;
+  retry.hidden = fallback.hidden = true;
+  status.hidden = false;
+  message.textContent = 'Loading video…';
+  frame = document.createElement('iframe');
+  frame.id = 'youtube-player';
+  frame.title = 'YouTube video player';
+  frame.allow = 'autoplay; encrypted-media; fullscreen; picture-in-picture';
+  frame.allowFullscreen = true;
+  frame.referrerPolicy = 'strict-origin-when-cross-origin';
+  frame.src = 'https://www.youtube.com/embed/' + id + '?' + new URLSearchParams({enablejsapi:1,origin,autoplay:1,playsinline:1,fs:1,rel:0});
+  status.before(frame);
+  timer = setTimeout(() => fail('timeout'), 25000);
+  window.onYouTubeIframeAPIReady = () => {
+    if (closed || request !== generation || !frame) return;
+    player = new YT.Player(frame, {events:{
+      onReady() { clearTimeout(timer); status.hidden = true; },
+      onError(e) { if (request === generation) fail(e.data); },
+      onStateChange(e) {
+        if (e.data !== YT.PlayerState.PLAYING || request !== generation) return;
+        playedFrom = e.target.getCurrentTime();
+        setTimeout(() => {
+          if (request === generation && player && player.getCurrentTime() >= playedFrom + .5) report('playing', '');
+        }, 1400);
+      },
+      onAutoplayBlocked() { status.hidden = true; }
+    }});
+  };
+  if (window.YT?.Player) window.onYouTubeIframeAPIReady();
+  else {
+    api = document.createElement('script');
+    api.src = 'https://www.youtube.com/iframe_api';
+    api.onerror = () => fail('network');
+    document.head.append(api);
+  }
+}
+retry.onclick = openPlayer;
+window.stopTrailer = () => { closed = true; generation++; destroy(); api?.remove(); };
+openPlayer();
+</script>
+</body>
+</html>
