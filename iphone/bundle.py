@@ -160,4 +160,7 @@ source = source[:start] + """function liteTitleTrailer(meta){
 start = source.index("      card.onclick=function(){\n        if(v.titleTrailer){liteDiscoverTrailer")
 end = source.index("    });", start)
 source = source[:start] + "      card.onclick=function(){liteDiscoverTrailer(v.key,v.name||meta.name||m.name,card)};\n" + source[end:]
+if "--simulator-fixture" in sys.argv:
+    change("function ipadCompatibility(st) {",
+           Path("iphone/simulator-fixture.js").read_text()+"\nfunction ipadCompatibility(st) {")
 path.write_text(source)

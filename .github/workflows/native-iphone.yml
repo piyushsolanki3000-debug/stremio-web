@@ -51,3 +51,23 @@ jobs:
           cmp "$IPA" "downloaded-ipa/$IPA"
           unzip -tq "downloaded-ipa/$IPA"
           shasum -a 256 "downloaded-ipa/$IPA"
+  simulator:
+    runs-on: macos-15
+    timeout-minutes: 20
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: .cache/vlckit
+          key: mobilevlckit-3.7.4-arm64-PLACEHOLDER
+      - name: Prepare pinned VideoLAN archive
+        run: python3 Vendor/MobileVLCKit/fetch-vlckit.py
+      - name: Capture iPhone simulator and exercise playback
+        run: bash iphone/simulator.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Stremio-Lite-iPhone-simulator
+          path: screenshots
+          if-no-files-found: ignore

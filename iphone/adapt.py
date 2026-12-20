@@ -36,6 +36,77 @@ for name in ("main.m", "SLPlayer.m", "SLPlaybackChrome.m"):
         assert source.count("    [UIViewController attemptRotationToDeviceOrientation];") == 4
         source = source.replace("\n    [UIViewController attemptRotationToDeviceOrientation];",
                                 "\n    [self updatePhoneOrientation];")
+        change("- (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {",
+               "- (void)attachWindowScene:(UIWindowScene *)scene {")
+        change("self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];",
+               "self.window = [[UIWindow alloc] initWithWindowScene:scene];")
+        change("    return YES;\n}\n@end\n\nint main", """}
+@end
+
+@interface SLPhoneSceneDelegate : UIResponder <UIWindowSceneDelegate>
+@property(nonatomic,strong) UIWindow *window;
+@end
+@implementation SLPhoneSceneDelegate
+- (void)scene:(UIScene *)scene willConnectToSession:(UISceneSession *)session options:(UISceneConnectionOptions *)options {
+    if (![scene isKindOfClass:UIWindowScene.class]) return;
+    App *app = (App *)UIApplication.sharedApplication.delegate;
+    [app attachWindowScene:(UIWindowScene *)scene];
+    self.window = app.window;
+}
+@end
+
+int main""")
+        change("    [self.web loadFileURL:self.shellURL allowingReadAccessToURL:[self.shellURL URLByDeletingLastPathComponent]];", """    [self.web loadFileURL:self.shellURL allowingReadAccessToURL:[self.shellURL URLByDeletingLastPathComponent]];
+#if TARGET_OS_SIMULATOR
+    NSArray<NSString *> *arguments = NSProcessInfo.processInfo.arguments;
+    NSUInteger fixture = [arguments indexOfObject:@"--phone-fixture"];
+    if (fixture != NSNotFound && fixture+1 < arguments.count) {
+        NSString *page = arguments[fixture+1];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,2*NSEC_PER_SEC),dispatch_get_main_queue(), ^{
+            if ([page isEqual:@"mp4"] || [page isEqual:@"mkv"]) [self runPhonePlaybackFixture:page];
+            else if ([page rangeOfCharacterFromSet:NSCharacterSet.alphanumericCharacterSet.invertedSet].location == NSNotFound)
+                [self.web evaluateJavaScript:[NSString stringWithFormat:@"window.phoneFixture('%@');",page] completionHandler:nil];
+        });
+    }
+#endif""")
+        change("- (void)attachWindowScene:(UIWindowScene *)scene {", """#if TARGET_OS_SIMULATOR
+- (void)runPhonePlaybackFixture:(NSString *)format {
+    NSURL *url = [NSBundle.mainBundle URLForResource:@"sample" withExtension:format];
+    if (!url) return;
+    NSString *log = [NSHomeDirectory() stringByAppendingPathComponent:@"Documents/fixture.log"];
+    [NSFileManager.defaultManager createDirectoryAtPath:log.stringByDeletingLastPathComponent
+        withIntermediateDirectories:YES attributes:nil error:NULL];
+    __weak App *weakSelf = self;
+    self.player = [[SLPlayer alloc] initWithURL:url format:format title:@"Fixture · S1 E1" offset:7
+        report:^(NSString *event,double time,double duration) {
+        App *app = weakSelf;
+        NSString *entry = [NSString stringWithFormat:@"%@ %.3f %.3f\\n",event,time,duration];
+        NSFileHandle *file = [NSFileHandle fileHandleForWritingAtPath:log];
+        if (!file) [entry writeToFile:log atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+        else { [file seekToEndOfFile]; [file writeData:[entry dataUsingEncoding:NSUTF8StringEncoding]]; [file closeFile]; }
+        if ([event isEqual:@"ready"]) {
+            [app.player updateInterface:@{@"configuration":@{@"title":@"Fixture · S1 E1",@"series":@YES,@"hasNext":@YES,@"intro":@[@5,@12],@"outro":@17},
+                @"captions":@{@"cues":@[@[@0,@24,@"Compact subtitle fixture"]],@"opacity":@.65,@"size":@22}}];
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW,4*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+                [app.player seekTo:16 sequence:1];
+            });
+        }
+    }];
+    self.player.localPlayback = YES;
+    SLRootController *root = (SLRootController *)self.window.rootViewController;
+    [root addChildViewController:self.player];
+    self.player.view.frame = root.view.bounds;
+    self.player.view.autoresizingMask = UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
+    [root.view addSubview:self.player.view];
+    [self.player didMoveToParentViewController:root];
+    root.playback = self.player;
+    self.web.hidden = YES;
+    [self updatePhoneOrientation];
+    [self.player start];
+}
+#endif
+
+- (void)attachWindowScene:(UIWindowScene *)scene {""")
         change('    if ([action isEqual:@"batteryReport"]) {','''    if ([action isEqual:@"phoneTrailer"]) {
         SLPhoneShowTrailer(self.window.rootViewController,String(body[@"video"]),String(body[@"title"]));
         return;
@@ -55,6 +126,25 @@ for name in ("main.m", "SLPlayer.m", "SLPlaybackChrome.m"):
             if (end > 0 && isfinite(end)) player.savedTime = player.savedDuration = end;
             [player finish:@"ended"];''')
     else:
+        change("    CGFloat panelWidth = MIN(380, w*.49);", """    UIEdgeInsets insets = rotate ? UIEdgeInsetsZero : self.safeAreaInsets;
+    CGFloat left = MAX(16,insets.left+8), right = MAX(16,insets.right+8);
+    CGFloat top = insets.top, bottom = insets.bottom;
+    CGFloat panelWidth = MIN(360,w*.49);""")
+        for old, new in [
+            ("CGRectMake(w-panelWidth,0,panelWidth,h)", "CGRectMake(w-panelWidth-right+8,top,panelWidth,h-top-bottom)"),
+            ("CGRectMake(0,52,panelWidth,h-52)", "CGRectMake(0,52,panelWidth,h-top-bottom-52)"),
+            ("CGRectMake(MAX(w-298,0),4,288,44)", "CGRectMake(MAX(w-288-right,0),top+4,288,44)"),
+            ("CGRectMake(20,6,MAX(w-330,60),23)", "CGRectMake(left,top+6,MAX(w-left-right-310,60),23)"),
+            ("CGRectMake(20,29,MAX(w-330,60),18)", "CGRectMake(left,top+29,MAX(w-left-right-310,60),18)"),
+            ("h-58,transportWidth", "h-bottom-58,transportWidth"),
+            ("CGRectMake(20,h-137,w-40,56)", "CGRectMake(left,h-bottom-137,w-left-right,56)"),
+            ("CGRectMake(20,h-91,100,23)", "CGRectMake(left,h-bottom-91,100,23)"),
+            ("CGRectMake(w-120,h-91,100,23)", "CGRectMake(w-right-100,h-bottom-91,100,23)"),
+            ("CGRectMake(w-112,10,96,44)", "CGRectMake(w-right-96,top+10,96,44)"),
+            ("CGRectMake(w-164,h*.67,144,44)", "CGRectMake(w-right-144,h*.67,144,44)"),
+            ("h-125-height-position*18", "h-bottom-125-height-position*18"),
+        ]:
+            change(old,new)
         change("@implementation SLPlaybackChrome", """@implementation SLPlaybackChrome {
     NSTimer *_phoneCountdown;
     NSUInteger _phoneCountdownRemaining;
