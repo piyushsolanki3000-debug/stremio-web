@@ -160,6 +160,16 @@ source = source[:start] + """function liteTitleTrailer(meta){
 start = source.index("      card.onclick=function(){\n        if(v.titleTrailer){liteDiscoverTrailer")
 end = source.index("    });", start)
 source = source[:start] + "      card.onclick=function(){liteDiscoverTrailer(v.key,v.name||meta.name||m.name,card)};\n" + source[end:]
+change("document.body.classList.toggle('signInView',id==='signInPanel');",
+       """document.body.classList.toggle('signInView',id==='signInPanel');
+if(window.litePhoneNavigation){
+  document.documentElement.classList.add('phone-native-navigation');
+  nativeSend('phoneTab',{page:id});
+}""")
+change("</head>", """<style>
+.phone-native-navigation nav{display:none!important}
+.phone-native-navigation body{padding-bottom:0!important}
+</style></head>""")
 if "--simulator-fixture" in sys.argv:
     change("function ipadCompatibility(st) {",
            Path("iphone/simulator-fixture.js").read_text()+"\nfunction ipadCompatibility(st) {")

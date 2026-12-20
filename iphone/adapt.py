@@ -16,6 +16,11 @@ for name in ("main.m", "SLPlayer.m", "SLPlaybackChrome.m"):
 
     if name == "main.m":
         change("#import <UIKit/UIKit.h>", '#import <UIKit/UIKit.h>\n#import "SLPhoneTrailer.h"')
+        change("WKNavigationDelegate, NSURLSessionTaskDelegate>", "WKNavigationDelegate, NSURLSessionTaskDelegate, UITabBarDelegate>")
+        change("@property(nonatomic,strong) WKWebView *web;", """@property(nonatomic,strong) WKWebView *web;
+@property(nonatomic,strong) UITabBar *phoneTabs;
+@property(nonatomic,strong) NSLayoutConstraint *phoneWebBottom;
+@property(nonatomic,strong) NSLayoutConstraint *phoneWebAboveTabs;""")
         change("return self.playback ? UIInterfaceOrientationMaskLandscape : UIInterfaceOrientationMaskAll;",
                "return self.playback ? UIInterfaceOrientationMaskLandscape : UIInterfaceOrientationMaskPortrait;")
         change("@implementation App", """@implementation App
@@ -36,6 +41,60 @@ for name in ("main.m", "SLPlayer.m", "SLPlaybackChrome.m"):
         assert source.count("    [UIViewController attemptRotationToDeviceOrientation];") == 4
         source = source.replace("\n    [UIViewController attemptRotationToDeviceOrientation];",
                                 "\n    [self updatePhoneOrientation];")
+        change("    [root.view addSubview:self.web];", """    [root.view addSubview:self.web];
+    self.phoneTabs = [UITabBar new];
+    self.phoneTabs.delegate = self;
+    self.phoneTabs.translatesAutoresizingMaskIntoConstraints = NO;
+    self.phoneTabs.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    UITabBarAppearance *appearance = [UITabBarAppearance new];
+    [appearance configureWithOpaqueBackground];
+    appearance.backgroundColor = [UIColor colorWithWhite:.075 alpha:1];
+    self.phoneTabs.standardAppearance = appearance;
+    self.phoneTabs.scrollEdgeAppearance = appearance;
+    self.phoneTabs.tintColor = UIColor.whiteColor;
+    NSArray *labels = @[@"Home",@"Discover",@"Library",@"Search",@"Settings",@"Downloads"];
+    NSArray *symbols = @[@"house",@"safari",@"books.vertical",@"magnifyingglass",@"gearshape",@"arrow.down.to.line"];
+    NSMutableArray *items = [NSMutableArray array];
+    for (NSUInteger index=0;index<labels.count;index++) {
+        [items addObject:[[UITabBarItem alloc] initWithTitle:labels[index]
+            image:[UIImage systemImageNamed:symbols[index]] tag:index]];
+    }
+    self.phoneTabs.items = items;
+    self.phoneTabs.hidden = YES;
+    [root.view addSubview:self.phoneTabs];""")
+        change("    UILayoutGuide *safe = root.view.safeAreaLayoutGuide;", """    UILayoutGuide *safe = root.view.safeAreaLayoutGuide;
+    self.phoneWebBottom = [self.web.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor];
+    self.phoneWebAboveTabs = [self.web.bottomAnchor constraintEqualToAnchor:self.phoneTabs.topAnchor];
+    [NSLayoutConstraint activateConstraints:@[
+        [self.phoneTabs.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
+        [self.phoneTabs.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
+        [self.phoneTabs.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],
+        [self.phoneTabs.heightAnchor constraintEqualToConstant:54]
+    ]];""")
+        change("[self.web.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],","self.phoneWebBottom,")
+        change("window.liteNativeUIKit = true;", "window.liteNativeUIKit = true; window.litePhoneNavigation = true;")
+        change("- (void)updatePhoneOrientation {", """- (void)tabBar:(UITabBar *)tabBar didSelectItem:(UITabBarItem *)item {
+    NSArray *ids = @[@"homeNav",@"discoverNav",@"libNav",@"homeSearchToggle",@"settingsNav",@"nativeDownloadsNav"];
+    if (item.tag < 0 || (NSUInteger)item.tag >= ids.count) return;
+    [self.web evaluateJavaScript:[NSString stringWithFormat:@"document.getElementById('%@').click();",ids[item.tag]] completionHandler:nil];
+}
+
+- (void)updatePhoneTab:(NSString *)page {
+    BOOL hidden = !page.length || [page isEqual:@"signInPanel"] || [page isEqual:@"player"];
+    self.phoneTabs.hidden = hidden;
+    if (hidden) {
+        self.phoneWebAboveTabs.active = NO;
+        self.phoneWebBottom.active = YES;
+    } else {
+        self.phoneWebBottom.active = NO;
+        self.phoneWebAboveTabs.active = YES;
+    }
+    NSArray *pages = @[@"homePanel",@"discover",@"libPanel",@"homeSearchPanel",@"settings",@"nativeDownloads"];
+    NSUInteger index = [pages indexOfObject:page ?: @""];
+    if (index != NSNotFound) self.phoneTabs.selectedItem = self.phoneTabs.items[index];
+}
+
+- (void)updatePhoneOrientation {""")
         change("- (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {",
                "- (void)attachWindowScene:(UIWindowScene *)scene {")
         change("self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];",
@@ -107,7 +166,11 @@ int main""")
 #endif
 
 - (void)attachWindowScene:(UIWindowScene *)scene {""")
-        change('    if ([action isEqual:@"batteryReport"]) {','''    if ([action isEqual:@"phoneTrailer"]) {
+        change('    if ([action isEqual:@"batteryReport"]) {','''    if ([action isEqual:@"phoneTab"]) {
+        [self updatePhoneTab:String(body[@"page"])];
+        return;
+    }
+    if ([action isEqual:@"phoneTrailer"]) {
         SLPhoneShowTrailer(self.window.rootViewController,String(body[@"video"]),String(body[@"title"]));
         return;
     }

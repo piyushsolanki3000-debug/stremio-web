@@ -60,7 +60,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: .cache/vlckit
-          key: mobilevlckit-3.7.4-arm64-PLACEHOLDER
+          key: mobilevlckit-3.7.4-arm64-${{ hashFiles('Vendor/MobileVLCKit/provenance.json') }}
       - name: Prepare pinned VideoLAN archive
         run: python3 Vendor/MobileVLCKit/fetch-vlckit.py
       - name: Capture iPhone simulator and exercise playback
