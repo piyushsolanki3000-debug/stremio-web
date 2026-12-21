@@ -53,9 +53,9 @@ for name in ("main.m", "SLPlayer.m", "SLPlaybackChrome.m"):
         change("@property(nonatomic,strong) WKWebView *web;", """@property(nonatomic,strong) WKWebView *web;
 @property(nonatomic,strong) UIStackView *phoneTabs;
 @property(nonatomic,strong) UIVisualEffectView *phoneTabCapsule;
-@property(nonatomic,strong) SLPhoneCapsule *phoneTabShadow;
-@property(nonatomic,strong) SLPhoneStatusGlass *phoneStatusGlass;
-@property(nonatomic,strong) SLPhoneGradient *phoneHomeShade;
+@property(nonatomic,strong) UIView *phoneTabShadow;
+@property(nonatomic,strong) UIVisualEffectView *phoneStatusGlass;
+@property(nonatomic,strong) UIView *phoneHomeShade;
 @property(nonatomic,copy) NSString *phonePage;""")
         change("return self.playback ? UIInterfaceOrientationMaskLandscape : UIInterfaceOrientationMaskAll;",
                "return self.playback ? UIInterfaceOrientationMaskLandscape : UIInterfaceOrientationMaskPortrait;")
