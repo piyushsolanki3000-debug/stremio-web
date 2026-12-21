@@ -18,8 +18,7 @@ for name in ("main.m", "SLPlayer.m", "SLPlaybackChrome.m"):
         change("#import <UIKit/UIKit.h>", '#import <UIKit/UIKit.h>\n#import "SLPhoneTrailer.h"')
         change("@property(nonatomic,strong) WKWebView *web;", """@property(nonatomic,strong) WKWebView *web;
 @property(nonatomic,strong) UIStackView *phoneTabs;
-@property(nonatomic,strong) NSLayoutConstraint *phoneWebBottom;
-@property(nonatomic,strong) NSLayoutConstraint *phoneWebAboveTabs;""")
+@property(nonatomic,strong) UIVisualEffectView *phoneTabCapsule;""")
         change("return self.playback ? UIInterfaceOrientationMaskLandscape : UIInterfaceOrientationMaskAll;",
                "return self.playback ? UIInterfaceOrientationMaskLandscape : UIInterfaceOrientationMaskPortrait;")
         change("@implementation App", """@implementation App
@@ -41,11 +40,22 @@ for name in ("main.m", "SLPlayer.m", "SLPlaybackChrome.m"):
         source = source.replace("\n    [UIViewController attemptRotationToDeviceOrientation];",
                                 "\n    [self updatePhoneOrientation];")
         change("    [root.view addSubview:self.web];", """    [root.view addSubview:self.web];
+    const CGFloat capsuleHeight = 56;
+    self.phoneTabCapsule = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterialDark]];
+    self.phoneTabCapsule.translatesAutoresizingMaskIntoConstraints = NO;
+    self.phoneTabCapsule.clipsToBounds = YES;
+    self.phoneTabCapsule.layer.cornerRadius = capsuleHeight / 2;
+    self.phoneTabCapsule.layer.borderWidth = 1;
+    self.phoneTabCapsule.layer.borderColor = [UIColor colorWithWhite:1 alpha:.14].CGColor;
+    self.phoneTabCapsule.contentView.backgroundColor = [UIColor colorWithWhite:0 alpha:.15];
+    self.phoneTabCapsule.hidden = YES;
+    [root.view addSubview:self.phoneTabCapsule];
+
     self.phoneTabs = [UIStackView new];
     self.phoneTabs.translatesAutoresizingMaskIntoConstraints = NO;
     self.phoneTabs.axis = UILayoutConstraintAxisHorizontal;
     self.phoneTabs.distribution = UIStackViewDistributionFillEqually;
-    self.phoneTabs.backgroundColor = [UIColor colorWithWhite:.075 alpha:1];
+
     NSArray *labels = @[@"Home",@"Discover",@"Library",@"Search",@"Settings",@"Downloads"];
     NSArray *symbols = @[@"house",@"safari",@"books.vertical",@"magnifyingglass",@"gearshape",@"arrow.down.to.line"];
     UIImageSymbolConfiguration *configuration =
@@ -54,6 +64,7 @@ for name in ("main.m", "SLPlayer.m", "SLPlaybackChrome.m"):
         UIButton *item = [UIButton buttonWithType:UIButtonTypeCustom];
         UIImage *icon = [UIImage systemImageNamed:symbols[index] withConfiguration:configuration];
         [item setImage:[icon imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate] forState:UIControlStateNormal];
+        item.layer.cornerRadius = 22;
         item.tag = index;
         item.accessibilityLabel = labels[index];
         item.contentVerticalAlignment = UIControlContentVerticalAlignmentCenter;
@@ -62,22 +73,25 @@ for name in ("main.m", "SLPlayer.m", "SLPlaybackChrome.m"):
         [self.phoneTabs addArrangedSubview:item];
     }
     [self selectPhoneTab:0];
-    self.phoneTabs.hidden = YES;
-    [root.view addSubview:self.phoneTabs];""")
+    [self.phoneTabCapsule.contentView addSubview:self.phoneTabs];""")
         change("    UILayoutGuide *safe = root.view.safeAreaLayoutGuide;", """    UILayoutGuide *safe = root.view.safeAreaLayoutGuide;
-    self.phoneWebBottom = [self.web.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor];
-    self.phoneWebAboveTabs = [self.web.bottomAnchor constraintEqualToAnchor:self.phoneTabs.topAnchor];
+    UILayoutGuide *capsuleContent = self.phoneTabCapsule.contentView.layoutMarginsGuide;
+    self.phoneTabCapsule.contentView.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(0,6,0,6);
     [NSLayoutConstraint activateConstraints:@[
-        [self.phoneTabs.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
-        [self.phoneTabs.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
-        [self.phoneTabs.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],
-        [self.phoneTabs.heightAnchor constraintEqualToConstant:48]
+        [self.phoneTabCapsule.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:14],
+        [self.phoneTabCapsule.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-14],
+        [self.phoneTabCapsule.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-6],
+        [self.phoneTabCapsule.heightAnchor constraintEqualToConstant:capsuleHeight],
+        [self.phoneTabs.leadingAnchor constraintEqualToAnchor:capsuleContent.leadingAnchor],
+        [self.phoneTabs.trailingAnchor constraintEqualToAnchor:capsuleContent.trailingAnchor],
+        [self.phoneTabs.centerYAnchor constraintEqualToAnchor:self.phoneTabCapsule.contentView.centerYAnchor],
+        [self.phoneTabs.heightAnchor constraintEqualToConstant:44]
     ]];""")
-        change("[self.web.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],","self.phoneWebBottom,")
         change("window.liteNativeUIKit = true;", "window.liteNativeUIKit = true; window.litePhoneNavigation = true;")
         change("- (void)updatePhoneOrientation {", """- (void)selectPhoneTab:(NSUInteger)index {
     for (UIButton *button in self.phoneTabs.arrangedSubviews) {
         BOOL selected = (NSUInteger)button.tag == index;
+        button.backgroundColor = selected ? [UIColor colorWithWhite:1 alpha:.12] : UIColor.clearColor;
         button.tintColor = selected ? UIColor.whiteColor : [UIColor colorWithWhite:.56 alpha:1];
         button.accessibilityTraits = UIAccessibilityTraitButton | (selected ? UIAccessibilityTraitSelected : 0);
     }
@@ -91,17 +105,26 @@ for name in ("main.m", "SLPlayer.m", "SLPlaybackChrome.m"):
 
 - (void)updatePhoneTab:(NSString *)page {
     BOOL hidden = !page.length || [page isEqual:@"signInPanel"] || [page isEqual:@"player"];
-    self.phoneTabs.hidden = hidden;
-    if (hidden) {
-        self.phoneWebAboveTabs.active = NO;
-        self.phoneWebBottom.active = YES;
-    } else {
-        self.phoneWebBottom.active = NO;
-        self.phoneWebAboveTabs.active = YES;
-    }
+    self.phoneTabCapsule.hidden = hidden;
+    // Keep the web viewport behind the capsule and leave room to scroll past it.
+    CGFloat clearance = hidden ? 0 : 70;
+    UIScrollView *scrollView = self.web.scrollView;
+    UIEdgeInsets contentInset = scrollView.contentInset;
+    contentInset.bottom = clearance;
+    scrollView.contentInset = contentInset;
+    UIEdgeInsets indicatorInsets = scrollView.verticalScrollIndicatorInsets;
+    indicatorInsets.bottom = clearance;
+    scrollView.verticalScrollIndicatorInsets = indicatorInsets;
     NSArray *pages = @[@"homePanel",@"discover",@"libPanel",@"homeSearchPanel",@"settings",@"nativeDownloads"];
     NSUInteger index = [pages indexOfObject:page ?: @""];
-    if (index != NSNotFound) [self selectPhoneTab:index];
+    if (index != NSNotFound) {
+        if (UIAccessibilityIsReduceMotionEnabled()) {
+            [self selectPhoneTab:index];
+        } else {
+            [UIView animateWithDuration:.18 delay:0 options:UIViewAnimationOptionBeginFromCurrentState |
+                UIViewAnimationOptionAllowUserInteraction animations:^{ [self selectPhoneTab:index]; } completion:nil];
+        }
+    }
 }
 
 - (void)updatePhoneOrientation {""")
