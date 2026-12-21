@@ -25,22 +25,81 @@ window.phoneFixture = function(page){
       return;
     }
   }
+  function art(width,height,index,dark){
+    var palettes = [['#b12a57','#f59046'],['#395ab6','#30aeae'],['#542693','#d65e9e'],['#127b5e','#b2ab39']];
+    var colors = dark?['#141520','#313449']:palettes[index%palettes.length];
+    var svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+width+' '+height+'">'
+      +'<rect width="100%" height="100%" fill="'+colors[0]+'"/>'
+      +'<path d="M0 '+height+' L'+width+' 0 V'+height+' Z" fill="'+colors[1]+'"/>'
+      +'<circle cx="'+(width*.36)+'" cy="'+(height*.35)+'" r="'+(width*.18)+'" fill="#fff" opacity=".24"/></svg>';
+    var image=document.createElement('img');
+    image.alt='';
+    image.src='data:image/svg+xml,'+encodeURIComponent(svg);
+    return image;
+  }
+
+  if(/^detail(?:Movie|Series)(?:Scrolled|Episodes|Related|Bottom)?$/.test(page)){
+    var series=page.includes('Series');
+    var title={id:series?'tt1234567':'tt1234569',type:series?'series':'movie',
+      name:series?'Fixture Series':'Fixture Movie'};
+    getMeta=function(m,done){
+      done(null,{meta:{name:m.name,type:m.type,releaseInfo:'2024',imdbRating:'8.2',runtime:'105 min',
+        description:'A fixture title for comparing the iPhone detail layout.',
+        tagline:'A new perspective.', genres:['Adventure','Drama'],
+        videos:m.type==='series'?Array.from({length:6},function(_,i){
+          return {id:m.id+':1:'+(i+1),season:1,episode:i+1,title:'Episode '+(i+1)};
+        }):[]}});
+    };
+    function openFixture(m){
+      detail(m);
+      var container=el('detail');
+      var hero=container.querySelector('.frontBackdropImage');
+      var backdrop=art(480,270,m.type==='series'?1:0,false);
+      if(hero){hero.src=backdrop.src;hero.hidden=false;}
+      var sections=[['Cast & Crew','castSection','castList','castCard',96,96],
+        ['Extras','extrasSection','extrasList','extraCard',180,101],
+        ['More Like This','relatedSection','relatedList','relatedCard',112,168]];
+      sections.forEach(function(spec,index){
+        var section=container.querySelector('.'+spec[1])||node('section','',container);
+        section.className=spec[1];
+        section.textContent='';
+        node('h3',spec[0],section);
+        var rail=node('div','',section);
+        rail.className=spec[2];
+        Array.from({length:7},function(_,i){
+          var card=node('button','',rail);
+          card.className=spec[3];
+          card.appendChild(art(spec[4],spec[5],i+index,false));
+          node('strong','Fixture '+(i+1),card);
+          if(index===2)card.onclick=function(){
+            openFixture({id:'tt1234571',type:'movie',name:'Related Fixture'});
+          };
+        });
+      });
+    }
+    openFixture(title);
+    setTimeout(function(){
+      var container=el('detail');
+      if(page.endsWith('Related')){
+        container.querySelector('.relatedCard').click();
+      }else if(page.endsWith('Bottom')){
+        window.scrollTo(0,document.documentElement.scrollHeight);
+      }else if(page.endsWith('Episodes')){
+        var episodes=container.querySelector('.episodeList');
+        episodes.scrollLeft=75;
+        episodes.scrollIntoView({block:'center'});
+      }else if(page.endsWith('Scrolled')){
+        container.querySelector('.castList').scrollLeft=76;
+        container.querySelector('.extrasList').scrollLeft=75;
+        container.querySelector('.relatedList').scrollLeft=85;
+        window.scrollTo(0,148);
+      }
+    },500);
+    return;
+  }
   if(['homePanel','homeVertical','homeContinueRail','homeMovieRail','homeGlassColor','homeGlassDark'].includes(page)){
     show('homePanel');
     renderContinue();
-
-    function art(width,height,index,dark){
-      var palettes = [['#b12a57','#f59046'],['#395ab6','#30aeae'],['#542693','#d65e9e'],['#127b5e','#b2ab39']];
-      var colors = dark?['#141520','#313449']:palettes[index%palettes.length];
-      var svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+width+' '+height+'">'
-        +'<rect width="100%" height="100%" fill="'+colors[0]+'"/>'
-        +'<path d="M0 '+height+' L'+width+' 0 V'+height+' Z" fill="'+colors[1]+'"/>'
-        +'<circle cx="'+(width*.36)+'" cy="'+(height*.35)+'" r="'+(width*.18)+'" fill="#fff" opacity=".24"/></svg>';
-      var image=document.createElement('img');
-      image.alt='';
-      image.src='data:image/svg+xml,'+encodeURIComponent(svg);
-      return image;
-    }
 
     var resumeRail=el('continueList'), template=resumeRail.querySelector('.resumeTile');
     if(template){
