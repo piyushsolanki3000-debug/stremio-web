@@ -51,9 +51,9 @@ for name in ("main.m", "SLPlayer.m", "SLPlaybackChrome.m"):
     UIImageSymbolConfiguration *configuration =
         [UIImageSymbolConfiguration configurationWithPointSize:25 weight:UIImageSymbolWeightRegular];
     for (NSUInteger index=0;index<labels.count;index++) {
-        UIButton *item = [UIButton buttonWithType:UIButtonTypeSystem];
-        [item setImage:[UIImage systemImageNamed:symbols[index] withConfiguration:configuration]
-              forState:UIControlStateNormal];
+        UIButton *item = [UIButton buttonWithType:UIButtonTypeCustom];
+        UIImage *icon = [UIImage systemImageNamed:symbols[index] withConfiguration:configuration];
+        [item setImage:[icon imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate] forState:UIControlStateNormal];
         item.tag = index;
         item.accessibilityLabel = labels[index];
         item.contentVerticalAlignment = UIControlContentVerticalAlignmentCenter;
@@ -78,7 +78,6 @@ for name in ("main.m", "SLPlayer.m", "SLPlaybackChrome.m"):
         change("- (void)updatePhoneOrientation {", """- (void)selectPhoneTab:(NSUInteger)index {
     for (UIButton *button in self.phoneTabs.arrangedSubviews) {
         BOOL selected = (NSUInteger)button.tag == index;
-        button.selected = selected;
         button.tintColor = selected ? UIColor.whiteColor : [UIColor colorWithWhite:.56 alpha:1];
         button.accessibilityTraits = UIAccessibilityTraitButton | (selected ? UIAccessibilityTraitSelected : 0);
     }

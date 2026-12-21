@@ -56,9 +56,9 @@ xcrun simctl bootstatus "$simulator" -b
 xcrun simctl status_bar "$simulator" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 --batteryState discharging --batteryLevel 100
 xcrun simctl install "$simulator" "$app"
 bundle=com.stremiolite.iphone
-for page in homePanel discover libPanel homeSearchPanel detail settings nativeDownloads libraryBefore libraryAdded libraryRemoved; do
+for page in libPanel homePanel discover homeSearchPanel detail settings nativeDownloads libraryBefore libraryAdded libraryRemoved; do
   xcrun simctl launch --terminate-running-process "$simulator" "$bundle" --phone-fixture "$page"
-  sleep 3
+  sleep 4
   xcrun simctl io "$simulator" screenshot "screenshots/$page.png"
 done
 data="$(xcrun simctl get_app_container "$simulator" "$bundle" data)"
