@@ -5,7 +5,7 @@ window.phoneFixture = function(page){
     state:{video_id:'tt1234567:1:1',timeOffset:42000,duration:120000}}];
   getMeta=function(m,done){done(null,{meta:{name:m.name,type:m.type,description:'A fixture title for verifying the iPhone layout.',
     videos:[{id:'tt1234567:1:1',season:1,episode:1,title:'Pilot'}]}});};
-  if(page.indexOf('library')===0){
+  if(['libraryBefore','libraryAdded','libraryRemoved'].includes(page)){
     var movie={_id:'tt1234569',name:'Fixture Movie',type:'movie',removed:page==='libraryBefore',temp:false,state:{}};
     libraryItems=[movie];
     api=function(path,body,done){
