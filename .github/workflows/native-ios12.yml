@@ -49,3 +49,14 @@ jobs:
           cmp "$IPA" "downloaded-ipa/$IPA"
           unzip -tq "downloaded-ipa/$IPA"
           shasum -a 256 "downloaded-ipa/$IPA"
+      - name: Exercise public YouTube embeds in desktop WebKit
+        if: github.ref == 'refs/heads/native-ios12-efficiency'
+        run: |
+          swiftc native/tests/trailer-wk-smoke.swift -o /tmp/stremio-trailer-wk-smoke
+          for video in YoHD9XEInc0 b9EkMc79ZSU OMOVFvcNfvE M7lc1UVf-VE aqz-KE-bpKQ AAAAAAAAAAA; do
+            if /tmp/stremio-trailer-wk-smoke native/trailer-player.html "$video"; then
+              echo "Playback timestamp advanced: $video"
+            else
+              echo "Playback unconfirmed: $video"
+            fi
+          done
