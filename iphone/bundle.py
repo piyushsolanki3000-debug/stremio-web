@@ -218,9 +218,40 @@ change("</head>", """<style>
   padding-inline:16px!important;
   scroll-padding-inline:16px;
 }
-.phone-native-navigation body.detailView #detail :is(.castList,.extrasList,.relatedList){
+/* Detail text stays in the existing body gutter. Only the hero and rails
+   break out, so actions, headings and metadata retain their alignment. */
+.phone-native-navigation body.detailView #detail,
+.phone-native-navigation body.detailView #detail .titleHero,
+.phone-native-navigation body.detailView #detail .titleHero .movieInfo{
+  overflow:visible!important;
+  border-radius:0!important;
+}
+.phone-native-navigation body.detailView #detail .titleHero .movieInfo>div.frontBackdrop{
+  box-sizing:border-box!important;
+  width:100vw!important;
+  max-width:none!important;
+  height:auto!important;
+  aspect-ratio:16/9;
+  padding:0!important;
+  margin-inline:calc(50% - 50vw)!important;
+  border-radius:0!important;
+}
+.phone-native-navigation body.detailView #detail>.detailBack{
+  top:calc(var(--phone-detail-safe-top,env(safe-area-inset-top,0px)) + 10px)!important;
+  width:44px!important;
+  min-width:44px!important;
+  height:44px!important;
+  min-height:44px!important;
+  line-height:42px!important;
+}
+.phone-native-navigation body.detailView #detail :is(.castList,.extrasList,.relatedList),
+.phone-native-navigation body.detailView #detail .seriesBrowse :is(.seasonTabs,.episodeList){
+  box-sizing:border-box!important;
+  width:100vw!important;
+  max-width:none!important;
   padding-inline:16px!important;
   margin-inline:calc(50% - 50vw)!important;
+  scroll-padding-inline:16px;
 }
 .phone-native-navigation body.detailView #detail .heroActions{
   display:flex!important;align-items:center!important;justify-content:flex-start!important;

@@ -47,6 +47,13 @@ for name in ("main.m", "SLPlayer.m", "SLPlaybackChrome.m"):
 @end
 
 @interface SLRootController : UIViewController""")
+        change("@property(nonatomic,weak) SLPlayer *playback;",
+               "@property(nonatomic,weak) SLPlayer *playback;\n@property(nonatomic,copy) void (^phoneSafeAreaChanged)(void);")
+        change("@implementation SLRootController", """@implementation SLRootController
+- (void)viewSafeAreaInsetsDidChange {
+    [super viewSafeAreaInsetsDidChange];
+    if (self.phoneSafeAreaChanged) self.phoneSafeAreaChanged();
+}""")
         change("- (UIViewController *)childViewControllerForStatusBarHidden",
                "- (UIStatusBarStyle)preferredStatusBarStyle { return UIStatusBarStyleLightContent; }\n"
                "- (UIViewController *)childViewControllerForStatusBarHidden")
@@ -80,6 +87,10 @@ for name in ("main.m", "SLPlayer.m", "SLPlaybackChrome.m"):
         change("    [root.view addSubview:self.web];", """    [root.view addSubview:self.web];
     const CGFloat capsuleHeight = 56;
     self.web.scrollView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentAlways;
+    root.phoneSafeAreaChanged = ^{
+        App *app = weakSelf;
+        if ([app.phonePage isEqual:@"detail"]) [app refreshPhoneGlass];
+    };
 
     self.phoneStatusGlass = [[SLPhoneStatusGlass alloc] initWithEffect:nil];
     self.phoneStatusGlass.translatesAutoresizingMaskIntoConstraints = NO;
@@ -215,13 +226,32 @@ for name in ("main.m", "SLPlayer.m", "SLPlaybackChrome.m"):
     self.phoneHomeShade.hidden = hidden;
     // Keep the web viewport behind the capsule and leave room to scroll past it.
     CGFloat clearance = hidden ? 0 : 70;
+    BOOL detail = !hidden && [self.phonePage isEqual:@"detail"];
     UIScrollView *scrollView = self.web.scrollView;
+    UIEdgeInsets safeInsets = self.window.rootViewController.view.safeAreaInsets;
+    UIScrollViewContentInsetAdjustmentBehavior adjustment = detail ?
+        UIScrollViewContentInsetAdjustmentNever : UIScrollViewContentInsetAdjustmentAlways;
+    BOOL adjustmentChanged = scrollView.contentInsetAdjustmentBehavior != adjustment;
+    CGPoint offset = scrollView.contentOffset;
+    offset.y += scrollView.adjustedContentInset.top;
+    scrollView.contentInsetAdjustmentBehavior = adjustment;
     UIEdgeInsets contentInset = scrollView.contentInset;
-    contentInset.bottom = clearance;
+    contentInset.bottom = clearance + (detail ? safeInsets.bottom : 0);
     scrollView.contentInset = contentInset;
+    if (adjustmentChanged) {
+        offset.y -= scrollView.adjustedContentInset.top;
+        [scrollView setContentOffset:offset animated:NO];
+    }
     UIEdgeInsets indicatorInsets = scrollView.verticalScrollIndicatorInsets;
-    indicatorInsets.bottom = clearance;
+    indicatorInsets.top = detail ? safeInsets.top : 0;
+    indicatorInsets.bottom = contentInset.bottom;
     scrollView.verticalScrollIndicatorInsets = indicatorInsets;
+    if (detail) {
+        NSString *script = [NSString stringWithFormat:
+            @"document.documentElement.style.setProperty('--phone-detail-safe-top','%ldpx');",
+            (long)ceil(safeInsets.top)];
+        [self.web evaluateJavaScript:script completionHandler:nil];
+    }
 }
 
 - (void)updatePhoneTab:(NSString *)page {
