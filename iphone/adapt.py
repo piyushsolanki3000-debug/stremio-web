@@ -16,9 +16,8 @@ for name in ("main.m", "SLPlayer.m", "SLPlaybackChrome.m"):
 
     if name == "main.m":
         change("#import <UIKit/UIKit.h>", '#import <UIKit/UIKit.h>\n#import "SLPhoneTrailer.h"')
-        change("WKNavigationDelegate, NSURLSessionTaskDelegate>", "WKNavigationDelegate, NSURLSessionTaskDelegate, UITabBarDelegate>")
         change("@property(nonatomic,strong) WKWebView *web;", """@property(nonatomic,strong) WKWebView *web;
-@property(nonatomic,strong) UITabBar *phoneTabs;
+@property(nonatomic,strong) UIStackView *phoneTabs;
 @property(nonatomic,strong) NSLayoutConstraint *phoneWebBottom;
 @property(nonatomic,strong) NSLayoutConstraint *phoneWebAboveTabs;""")
         change("return self.playback ? UIInterfaceOrientationMaskLandscape : UIInterfaceOrientationMaskAll;",
@@ -42,30 +41,27 @@ for name in ("main.m", "SLPlayer.m", "SLPlaybackChrome.m"):
         source = source.replace("\n    [UIViewController attemptRotationToDeviceOrientation];",
                                 "\n    [self updatePhoneOrientation];")
         change("    [root.view addSubview:self.web];", """    [root.view addSubview:self.web];
-    self.phoneTabs = [UITabBar new];
-    self.phoneTabs.delegate = self;
+    self.phoneTabs = [UIStackView new];
     self.phoneTabs.translatesAutoresizingMaskIntoConstraints = NO;
-    self.phoneTabs.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
-    UITabBarAppearance *appearance = [UITabBarAppearance new];
-    [appearance configureWithOpaqueBackground];
-    appearance.backgroundColor = [UIColor colorWithWhite:.075 alpha:1];
-    self.phoneTabs.standardAppearance = appearance;
-    self.phoneTabs.scrollEdgeAppearance = appearance;
-    self.phoneTabs.tintColor = UIColor.whiteColor;
-    self.phoneTabs.unselectedItemTintColor = [UIColor colorWithWhite:.56 alpha:1];
-    self.phoneTabs.itemPositioning = UITabBarItemPositioningFill;
+    self.phoneTabs.axis = UILayoutConstraintAxisHorizontal;
+    self.phoneTabs.distribution = UIStackViewDistributionFillEqually;
+    self.phoneTabs.backgroundColor = [UIColor colorWithWhite:.075 alpha:1];
     NSArray *labels = @[@"Home",@"Discover",@"Library",@"Search",@"Settings",@"Downloads"];
     NSArray *symbols = @[@"house",@"safari",@"books.vertical",@"magnifyingglass",@"gearshape",@"arrow.down.to.line"];
-    NSMutableArray *items = [NSMutableArray array];
+    UIImageSymbolConfiguration *configuration =
+        [UIImageSymbolConfiguration configurationWithPointSize:25 weight:UIImageSymbolWeightRegular];
     for (NSUInteger index=0;index<labels.count;index++) {
-        UIImageSymbolConfiguration *configuration = [UIImageSymbolConfiguration configurationWithPointSize:25 weight:UIImageSymbolWeightRegular];
-        UITabBarItem *item = [[UITabBarItem alloc] initWithTitle:nil
-            image:[UIImage systemImageNamed:symbols[index] withConfiguration:configuration] tag:index];
+        UIButton *item = [UIButton buttonWithType:UIButtonTypeSystem];
+        [item setImage:[UIImage systemImageNamed:symbols[index] withConfiguration:configuration]
+              forState:UIControlStateNormal];
+        item.tag = index;
         item.accessibilityLabel = labels[index];
-        item.imageInsets = UIEdgeInsetsMake(4,0,-4,0);
-        [items addObject:item];
+        item.contentVerticalAlignment = UIControlContentVerticalAlignmentCenter;
+        item.contentHorizontalAlignment = UIControlContentHorizontalAlignmentCenter;
+        [item addTarget:self action:@selector(activatePhoneTab:) forControlEvents:UIControlEventTouchUpInside];
+        [self.phoneTabs addArrangedSubview:item];
     }
-    self.phoneTabs.items = items;
+    [self selectPhoneTab:0];
     self.phoneTabs.hidden = YES;
     [root.view addSubview:self.phoneTabs];""")
         change("    UILayoutGuide *safe = root.view.safeAreaLayoutGuide;", """    UILayoutGuide *safe = root.view.safeAreaLayoutGuide;
@@ -75,11 +71,20 @@ for name in ("main.m", "SLPlayer.m", "SLPlaybackChrome.m"):
         [self.phoneTabs.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
         [self.phoneTabs.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
         [self.phoneTabs.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],
-        [self.phoneTabs.heightAnchor constraintEqualToConstant:50]
+        [self.phoneTabs.heightAnchor constraintEqualToConstant:48]
     ]];""")
         change("[self.web.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],","self.phoneWebBottom,")
         change("window.liteNativeUIKit = true;", "window.liteNativeUIKit = true; window.litePhoneNavigation = true;")
-        change("- (void)updatePhoneOrientation {", """- (void)tabBar:(UITabBar *)tabBar didSelectItem:(UITabBarItem *)item {
+        change("- (void)updatePhoneOrientation {", """- (void)selectPhoneTab:(NSUInteger)index {
+    for (UIButton *button in self.phoneTabs.arrangedSubviews) {
+        BOOL selected = (NSUInteger)button.tag == index;
+        button.selected = selected;
+        button.tintColor = selected ? UIColor.whiteColor : [UIColor colorWithWhite:.56 alpha:1];
+        button.accessibilityTraits = UIAccessibilityTraitButton | (selected ? UIAccessibilityTraitSelected : 0);
+    }
+}
+
+- (void)activatePhoneTab:(UIButton *)item {
     NSArray *ids = @[@"homeNav",@"discoverNav",@"libNav",@"homeSearchToggle",@"settingsNav",@"nativeDownloadsNav"];
     if (item.tag < 0 || (NSUInteger)item.tag >= ids.count) return;
     [self.web evaluateJavaScript:[NSString stringWithFormat:@"document.getElementById('%@').click();",ids[item.tag]] completionHandler:nil];
@@ -97,7 +102,7 @@ for name in ("main.m", "SLPlayer.m", "SLPlaybackChrome.m"):
     }
     NSArray *pages = @[@"homePanel",@"discover",@"libPanel",@"homeSearchPanel",@"settings",@"nativeDownloads"];
     NSUInteger index = [pages indexOfObject:page ?: @""];
-    if (index != NSNotFound) self.phoneTabs.selectedItem = self.phoneTabs.items[index];
+    if (index != NSNotFound) [self selectPhoneTab:index];
 }
 
 - (void)updatePhoneOrientation {""")

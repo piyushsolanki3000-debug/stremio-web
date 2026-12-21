@@ -16,6 +16,10 @@ window.phoneFixture = function(page){
     if(page==='libraryRemoved')setTimeout(function(){document.querySelector('.libraryIcon')?.click()},350);
     return;
   }
+  if(page==='libPanel'){
+    libraryItems=Array.from({length:6},function(_,i){return {_id:'tt'+(1234580+i),name:'Fixture Movie '+(i+1),type:'movie',state:{}};});
+    phoneRenderLibrary(libraryItems);
+  }
   if(page==='detail')detail({id:'tt1234567',name:'Fixture Series',type:'series'});
   else {show(page); if(page==='homePanel')renderContinue();}
 };

@@ -177,6 +177,7 @@ change("function editExisting(id,mutate,done){",
        Path("iphone/library.js").read_text()+"\nfunction editExisting(id,mutate,done){")
 change("libraryItems=list;renderContinue();liteBootDone();var out=el('libraryresults');",
        "libraryItems=list;renderContinue();liteBootDone();phoneRenderLibrary(list)})};function phoneRenderLibrary(list){var out=el('libraryresults');")
+change("node('p',list.length+' library records received',out);", "")
 change("window.scrollTo(0,0)}})})};var homeSearchTimer",
        "window.scrollTo(0,0)}})}var homeSearchTimer")
 change("membership.className='heroSecondary libraryIcon';", """membership.className='heroSecondary libraryIcon';
