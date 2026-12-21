@@ -321,6 +321,22 @@ progress_code("function liteCheckpoint()", "window.addEventListener('online'", l
 replace("prev.item===m.id&&isFinite(v.duration)&&v.duration>0&&v.currentTime>=v.duration-15",
         "prev.item===m.id&&playbackDuration()>0&&playbackTime()>=playbackDuration()-15")
 
+replace_span("var liteOpenTrailerPopup=null;", "function discoverWeekStart(date)",
+             (root / "native/trailer-routing.js").read_text(encoding="utf-8")+"\n")
+replace("var id=trailers[i].ytId||trailers[i].source||'';", "var id=liteYouTubeID(trailers[i]);")
+replace_span("      card.onclick=function(){\n        if(v.titleTrailer){liteDiscoverTrailer", "    });\n  }\n  if(!tmdbKey())",
+             "      card.onclick=function(){liteDiscoverTrailer(v.key,v.name||meta.name||m.name)};\n")
+replace('<div class="settingsCard"><h3>Trakt sync</h3>',
+        '<div class="settingsCard"><h3>Trailer Diagnostics</h3>'
+        '<button id="liteTrailerDiagnosticRefresh">Show diagnostics</button> '
+        '<button id="liteTrailerDiagnosticCopy">Copy Diagnostics</button>'
+        '<pre id="liteTrailerDiagnosticText" style="white-space:pre-wrap"></pre></div>'
+        '<div class="settingsCard"><h3>Trakt sync</h3>')
+replace("var liteCatalogSegments=Object.create(null);",
+        """el('liteTrailerDiagnosticRefresh').onclick=function(){nativeSend('trailerDiagnostic')};
+el('liteTrailerDiagnosticCopy').onclick=function(){nativeSend('copyTrailerDiagnostic')};
+var liteCatalogSegments=Object.create(null);""")
+
 target = Path(sys.argv[1])
 target.parent.mkdir(parents=True, exist_ok=True)
 target.write_text(html, encoding="utf-8")

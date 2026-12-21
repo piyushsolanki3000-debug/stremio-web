@@ -2,6 +2,7 @@
 #import <WebKit/WebKit.h>
 #import "SLDownloads.h"
 #import "SLPlayer.h"
+#import "SLTrailer.h"
 #import "SLBatteryPolicy.h"
 #import <math.h>
 #import <sys/resource.h>
@@ -543,7 +544,13 @@ static NSURL *HTTPSURL(id value) {
         return;
     }
     NSString *action = String(body[@"action"]);
-    if ([action isEqual:@"batteryReport"]) {
+    if ([action isEqual:@"openTrailer"]) {
+        SLShowTrailer(self.window.rootViewController,String(body[@"video"]),String(body[@"title"]));
+    } else if ([action isEqual:@"trailerDiagnostic"] || [action isEqual:@"copyTrailerDiagnostic"]) {
+        NSString *report = SLTrailerReport();
+        [self send:@"liteTrailerDiagnostics" arguments:@[report]];
+        if ([action isEqual:@"copyTrailerDiagnostic"]) UIPasteboard.generalPasteboard.string = report;
+    } else if ([action isEqual:@"batteryReport"]) {
         [self batteryReport];
     } else if ([action isEqual:@"batteryBufferLimits"]) {
         if ([body[@"early"] isKindOfClass:NSNumber.class] && [body[@"ongoing"] isKindOfClass:NSNumber.class]) {
