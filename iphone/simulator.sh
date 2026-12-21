@@ -59,7 +59,7 @@ bundle=com.stremiolite.iphone
 # Warm WebKit before taking screenshots so the first capture isn't the sign-in screen.
 xcrun simctl launch "$simulator" "$bundle"
 sleep 5
-for page in homePanel discover libPanel homeSearchPanel settings nativeDownloads libraryScroll detail libraryBefore libraryAdded libraryRemoved; do
+for page in homePanel homeVertical homeContinueRail homeMovieRail homeGlassColor homeGlassDark discover libPanel homeSearchPanel settings nativeDownloads libraryScroll detail libraryBefore libraryAdded libraryRemoved; do
   xcrun simctl launch --terminate-running-process "$simulator" "$bundle" --phone-fixture "$page"
   sleep 4
   xcrun simctl io "$simulator" screenshot "screenshots/$page.png"

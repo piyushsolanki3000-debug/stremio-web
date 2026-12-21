@@ -15,10 +15,48 @@ for name in ("main.m", "SLPlayer.m", "SLPlaybackChrome.m"):
         source = source.replace(old, new)
 
     if name == "main.m":
-        change("#import <UIKit/UIKit.h>", '#import <UIKit/UIKit.h>\n#import "SLPhoneTrailer.h"')
+        change("#import <UIKit/UIKit.h>", '#import <UIKit/UIKit.h>\n#import <QuartzCore/QuartzCore.h>\n#import "SLPhoneTrailer.h"')
+        change("@interface SLRootController : UIViewController", """@interface SLPhoneCapsule : UIView
+@end
+@implementation SLPhoneCapsule
+- (UIBezierPath *)outline {
+    return [UIBezierPath bezierPathWithRoundedRect:self.bounds cornerRadius:CGRectGetHeight(self.bounds) / 2];
+}
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    self.layer.shadowPath = [self outline].CGPath;
+}
+- (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
+    return [[self outline] containsPoint:point];
+}
+@end
+
+@interface SLPhoneGradient : UIView
+@end
+@implementation SLPhoneGradient
++ (Class)layerClass { return CAGradientLayer.class; }
+@end
+
+@interface SLPhoneStatusGlass : UIVisualEffectView
+@end
+@implementation SLPhoneStatusGlass
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    self.maskView.frame = self.bounds;
+}
+@end
+
+@interface SLRootController : UIViewController""")
+        change("- (UIViewController *)childViewControllerForStatusBarHidden",
+               "- (UIStatusBarStyle)preferredStatusBarStyle { return UIStatusBarStyleLightContent; }\n"
+               "- (UIViewController *)childViewControllerForStatusBarHidden")
         change("@property(nonatomic,strong) WKWebView *web;", """@property(nonatomic,strong) WKWebView *web;
 @property(nonatomic,strong) UIStackView *phoneTabs;
-@property(nonatomic,strong) UIVisualEffectView *phoneTabCapsule;""")
+@property(nonatomic,strong) UIVisualEffectView *phoneTabCapsule;
+@property(nonatomic,strong) SLPhoneCapsule *phoneTabShadow;
+@property(nonatomic,strong) SLPhoneStatusGlass *phoneStatusGlass;
+@property(nonatomic,strong) SLPhoneGradient *phoneHomeShade;
+@property(nonatomic,copy) NSString *phonePage;""")
         change("return self.playback ? UIInterfaceOrientationMaskLandscape : UIInterfaceOrientationMaskAll;",
                "return self.playback ? UIInterfaceOrientationMaskLandscape : UIInterfaceOrientationMaskPortrait;")
         change("@implementation App", """@implementation App
@@ -41,15 +79,46 @@ for name in ("main.m", "SLPlayer.m", "SLPlaybackChrome.m"):
                                 "\n    [self updatePhoneOrientation];")
         change("    [root.view addSubview:self.web];", """    [root.view addSubview:self.web];
     const CGFloat capsuleHeight = 56;
-    self.phoneTabCapsule = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterialDark]];
+    self.web.scrollView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentAlways;
+
+    self.phoneStatusGlass = [[SLPhoneStatusGlass alloc] initWithEffect:nil];
+    self.phoneStatusGlass.translatesAutoresizingMaskIntoConstraints = NO;
+    self.phoneStatusGlass.userInteractionEnabled = NO;
+    self.phoneStatusGlass.hidden = YES;
+    SLPhoneGradient *statusFade = [SLPhoneGradient new];
+    CAGradientLayer *statusGradient = (CAGradientLayer *)statusFade.layer;
+    statusGradient.colors = @[(id)UIColor.blackColor.CGColor, (id)UIColor.blackColor.CGColor,
+        (id)UIColor.clearColor.CGColor];
+    statusGradient.locations = @[@0,@.76,@1];
+    self.phoneStatusGlass.maskView = statusFade;
+    [root.view addSubview:self.phoneStatusGlass];
+
+    self.phoneHomeShade = [SLPhoneGradient new];
+    self.phoneHomeShade.translatesAutoresizingMaskIntoConstraints = NO;
+    self.phoneHomeShade.userInteractionEnabled = NO;
+    self.phoneHomeShade.hidden = YES;
+    CAGradientLayer *homeGradient = (CAGradientLayer *)self.phoneHomeShade.layer;
+    homeGradient.colors = @[(id)UIColor.clearColor.CGColor, (id)[UIColor colorWithWhite:0 alpha:.60].CGColor];
+    [root.view addSubview:self.phoneHomeShade];
+
+    self.phoneTabShadow = [SLPhoneCapsule new];
+    self.phoneTabShadow.translatesAutoresizingMaskIntoConstraints = NO;
+    self.phoneTabShadow.layer.shadowColor = UIColor.blackColor.CGColor;
+    self.phoneTabShadow.layer.shadowOpacity = .25;
+    self.phoneTabShadow.layer.shadowRadius = 8;
+    self.phoneTabShadow.layer.shadowOffset = CGSizeMake(0,3);
+    self.phoneTabShadow.hidden = YES;
+    [root.view addSubview:self.phoneTabShadow];
+
+    self.phoneTabCapsule = [[UIVisualEffectView alloc] initWithEffect:nil];
     self.phoneTabCapsule.translatesAutoresizingMaskIntoConstraints = NO;
     self.phoneTabCapsule.clipsToBounds = YES;
     self.phoneTabCapsule.layer.cornerRadius = capsuleHeight / 2;
     self.phoneTabCapsule.layer.borderWidth = 1;
-    self.phoneTabCapsule.layer.borderColor = [UIColor colorWithWhite:1 alpha:.14].CGColor;
-    self.phoneTabCapsule.contentView.backgroundColor = [UIColor colorWithWhite:0 alpha:.15];
-    self.phoneTabCapsule.hidden = YES;
-    [root.view addSubview:self.phoneTabCapsule];
+    self.phoneTabCapsule.layer.borderColor = [UIColor colorWithWhite:1 alpha:.18].CGColor;
+    [self.phoneTabShadow addSubview:self.phoneTabCapsule];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(phoneTransparencyChanged:)
+        name:UIAccessibilityReduceTransparencyStatusDidChangeNotification object:nil];
 
     self.phoneTabs = [UIStackView new];
     self.phoneTabs.translatesAutoresizingMaskIntoConstraints = NO;
@@ -78,15 +147,33 @@ for name in ("main.m", "SLPlayer.m", "SLPlaybackChrome.m"):
     UILayoutGuide *capsuleContent = self.phoneTabCapsule.contentView.layoutMarginsGuide;
     self.phoneTabCapsule.contentView.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(0,6,0,6);
     [NSLayoutConstraint activateConstraints:@[
-        [self.phoneTabCapsule.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:14],
-        [self.phoneTabCapsule.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-14],
-        [self.phoneTabCapsule.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-6],
-        [self.phoneTabCapsule.heightAnchor constraintEqualToConstant:capsuleHeight],
+        [self.phoneTabShadow.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16],
+        [self.phoneTabShadow.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16],
+        [self.phoneTabShadow.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-6],
+        [self.phoneTabShadow.heightAnchor constraintEqualToConstant:capsuleHeight],
+        [self.phoneTabCapsule.leadingAnchor constraintEqualToAnchor:self.phoneTabShadow.leadingAnchor],
+        [self.phoneTabCapsule.trailingAnchor constraintEqualToAnchor:self.phoneTabShadow.trailingAnchor],
+        [self.phoneTabCapsule.topAnchor constraintEqualToAnchor:self.phoneTabShadow.topAnchor],
+        [self.phoneTabCapsule.bottomAnchor constraintEqualToAnchor:self.phoneTabShadow.bottomAnchor],
+        [self.phoneStatusGlass.leadingAnchor constraintEqualToAnchor:root.view.leadingAnchor],
+        [self.phoneStatusGlass.trailingAnchor constraintEqualToAnchor:root.view.trailingAnchor],
+        [self.phoneStatusGlass.topAnchor constraintEqualToAnchor:root.view.topAnchor],
+        [self.phoneStatusGlass.bottomAnchor constraintEqualToAnchor:safe.topAnchor constant:9],
+        [self.phoneHomeShade.leadingAnchor constraintEqualToAnchor:root.view.leadingAnchor],
+        [self.phoneHomeShade.trailingAnchor constraintEqualToAnchor:root.view.trailingAnchor],
+        [self.phoneHomeShade.topAnchor constraintEqualToAnchor:safe.bottomAnchor],
+        [self.phoneHomeShade.bottomAnchor constraintEqualToAnchor:root.view.bottomAnchor],
         [self.phoneTabs.leadingAnchor constraintEqualToAnchor:capsuleContent.leadingAnchor],
         [self.phoneTabs.trailingAnchor constraintEqualToAnchor:capsuleContent.trailingAnchor],
         [self.phoneTabs.centerYAnchor constraintEqualToAnchor:self.phoneTabCapsule.contentView.centerYAnchor],
         [self.phoneTabs.heightAnchor constraintEqualToConstant:44]
     ]];""")
+        change("[self.web.topAnchor constraintEqualToAnchor:safe.topAnchor]",
+               "[self.web.topAnchor constraintEqualToAnchor:root.view.topAnchor]")
+        change("[self.web.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor]",
+               "[self.web.bottomAnchor constraintEqualToAnchor:root.view.bottomAnchor]")
+        source = source.replace("self.web.hidden = YES;", "self.web.hidden = YES;\n    [self refreshPhoneGlass];")
+        source = source.replace("self.web.hidden = NO;", "self.web.hidden = NO;\n    [self refreshPhoneGlass];")
         change("window.liteNativeUIKit = true;", "window.liteNativeUIKit = true; window.litePhoneNavigation = true;")
         change("- (void)updatePhoneOrientation {", """- (void)selectPhoneTab:(NSUInteger)index {
     for (UIButton *button in self.phoneTabs.arrangedSubviews) {
@@ -103,9 +190,29 @@ for name in ("main.m", "SLPlayer.m", "SLPlaybackChrome.m"):
     [self.web evaluateJavaScript:[NSString stringWithFormat:@"document.getElementById('%@').click();",ids[item.tag]] completionHandler:nil];
 }
 
-- (void)updatePhoneTab:(NSString *)page {
-    BOOL hidden = !page.length || [page isEqual:@"signInPanel"] || [page isEqual:@"player"];
-    self.phoneTabCapsule.hidden = hidden;
+- (void)phoneTransparencyChanged:(NSNotification *)notification {
+    self.phoneTabShadow.hidden = YES;
+    [self refreshPhoneGlass];
+}
+
+- (void)refreshPhoneGlass {
+    BOOL hidden = self.web.hidden || !self.phonePage.length ||
+        [self.phonePage isEqual:@"signInPanel"] || [self.phonePage isEqual:@"player"];
+    if (!hidden && self.phoneTabShadow.hidden) {
+        BOOL opaque = UIAccessibilityIsReduceTransparencyEnabled();
+        self.phoneTabCapsule.effect = opaque ? nil :
+            [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark];
+        self.phoneTabCapsule.contentView.backgroundColor = [UIColor colorWithWhite:opaque ? .075 : 0 alpha:opaque ? 1 : .17];
+        self.phoneStatusGlass.effect = opaque ? nil :
+            [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThinMaterialDark];
+        self.phoneStatusGlass.contentView.backgroundColor = [UIColor colorWithWhite:0 alpha:opaque ? 1 : .16];
+    } else if (hidden) {
+        self.phoneTabCapsule.effect = nil;
+        self.phoneStatusGlass.effect = nil;
+    }
+    self.phoneTabShadow.hidden = hidden;
+    self.phoneStatusGlass.hidden = hidden;
+    self.phoneHomeShade.hidden = hidden;
     // Keep the web viewport behind the capsule and leave room to scroll past it.
     CGFloat clearance = hidden ? 0 : 70;
     UIScrollView *scrollView = self.web.scrollView;
@@ -115,6 +222,11 @@ for name in ("main.m", "SLPlayer.m", "SLPlaybackChrome.m"):
     UIEdgeInsets indicatorInsets = scrollView.verticalScrollIndicatorInsets;
     indicatorInsets.bottom = clearance;
     scrollView.verticalScrollIndicatorInsets = indicatorInsets;
+}
+
+- (void)updatePhoneTab:(NSString *)page {
+    self.phonePage = page;
+    [self refreshPhoneGlass];
     NSArray *pages = @[@"homePanel",@"discover",@"libPanel",@"homeSearchPanel",@"settings",@"nativeDownloads"];
     NSUInteger index = [pages indexOfObject:page ?: @""];
     if (index != NSNotFound) {
@@ -208,6 +320,7 @@ int main""")
     [self.player didMoveToParentViewController:root];
     root.playback = self.player;
     self.web.hidden = YES;
+    [self refreshPhoneGlass];
     [self updatePhoneOrientation];
     [self.player start];
 }

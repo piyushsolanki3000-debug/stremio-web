@@ -206,6 +206,22 @@ change("</head>", """<style>
 .phone-native-navigation nav{display:none!important}
 .phone-native-navigation body{padding-bottom:0!important}
 .phone-native-navigation .phoneLibraryStatus:empty{display:none}
+/* Only horizontal rails bleed past their section margins. Keep headings,
+   cards, and non-scrolling grids on the existing layout. */
+.phone-native-navigation body:not(.cleanPlayer) :is(
+    #continueList,.shelfRow,#discover .discoverRail,#serviceResults,.castSection .castList,
+    .extrasSection .extrasList,.relatedSection .relatedList){
+  box-sizing:border-box!important;
+  width:100vw!important;
+  max-width:none!important;
+  margin-inline:calc(50% - 50vw)!important;
+  padding-inline:16px!important;
+  scroll-padding-inline:16px;
+}
+.phone-native-navigation body.detailView #detail :is(.castList,.extrasList,.relatedList){
+  padding-inline:16px!important;
+  margin-inline:calc(50% - 50vw)!important;
+}
 .phone-native-navigation body.detailView #detail .heroActions{
   display:flex!important;align-items:center!important;justify-content:flex-start!important;
   gap:8px!important;flex-wrap:wrap;
