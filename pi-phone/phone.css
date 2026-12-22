@@ -1,0 +1,30 @@
+.piPhone{background:#000}
+.piPhone body{overflow-x:hidden;padding-bottom:86px}
+.piPhone body > nav{
+  position:fixed!important;top:auto!important;left:12px!important;right:12px!important;bottom:6px!important;
+  width:auto!important;max-width:none!important;z-index:120;padding:3px 7px!important;margin:0!important;
+  display:flex!important;justify-content:space-between!important;border:1px solid rgba(255,255,255,.19);
+  border-radius:30px;background:rgba(28,28,28,.94)!important;box-sizing:border-box
+}
+.piPhone body > nav button{flex:1 1 0;min-width:44px!important;min-height:44px!important;padding:4px!important}
+.piPhone body > nav button span{display:none!important}
+.piPhone body > nav button[aria-label="Downloads"]{display:none!important}
+.piPhone body.cleanPlayer > nav{display:none!important}
+.piPhone #detail,.piPhone #homeSearchPanel{max-width:100%;box-sizing:border-box}
+.piPhone #detail .heroActions{flex-wrap:wrap;gap:6px}
+.piPhone #detail .heroActions button{margin-left:0!important}
+.piPhone #homeSearchResults .liteTrendingGrid{grid-template-columns:repeat(3,minmax(0,1fr))}
+.piPhone #results .tile img,.piPhone #serviceResults .tile img,.piPhone #libraryresults .tile img{
+  width:100%!important;height:auto!important;aspect-ratio:2/3
+}
+.piPhoneSetup{
+  position:fixed;z-index:500;bottom:76px;left:12px;right:12px;padding:16px;background:#171717;
+  border:1px solid #3a3a3a;border-radius:18px;color:white
+}
+.piPhoneSetup button{display:block;width:100%;min-height:44px;margin-top:6px}
+@supports (-webkit-backdrop-filter:blur(12px)){
+  .piPhone body > nav{background:rgba(28,28,28,.75)!important;-webkit-backdrop-filter:blur(12px)}
+}
+@media (prefers-reduced-transparency:reduce){
+  .piPhone body > nav{background:#222!important;-webkit-backdrop-filter:none}
+}

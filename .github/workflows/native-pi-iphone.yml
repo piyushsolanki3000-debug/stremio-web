@@ -1,0 +1,102 @@
+name: Project Independence iPhone IPA and iPad migration utility
+on:
+  push:
+    branches: [native-ios-pi-iphone]
+    paths: ['pi-phone/**', '.github/workflows/native-pi-iphone.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [phone, migration]
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: .cache/vlckit
+          key: mobilevlckit-3.7.4-arm64-${{ hashFiles('Vendor/MobileVLCKit/provenance.json') }}
+      - name: Prepare verified MobileVLCKit 3.7.4
+        run: python3 Vendor/MobileVLCKit/fetch-vlckit.py
+      - name: Verify complete native thumbnail decoding
+        run: |
+          clang -fobjc-arc pi/artwork-test.m -framework Foundation -framework ImageIO -framework CoreGraphics -o /tmp/pi-artwork-test
+          /tmp/pi-artwork-test
+      - name: Verify encrypted configuration transfer
+        run: |
+          clang -fobjc-arc -I pi-phone pi-phone/PITransfer.m pi-phone/transfer-test.m -framework Foundation -framework Security -o /tmp/pi-transfer-test
+          /tmp/pi-transfer-test
+      - name: Build and verify the native IPA
+        id: package
+        run: bash pi-phone/build.sh "${{ matrix.target }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.artifact }}
+          path: |
+            ${{ steps.package.outputs.ipa }}
+            ${{ steps.package.outputs.ipa }}.sha256
+          if-no-files-found: error
+      - name: Download the uploaded IPA
+        id: fetch-ipa
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.artifact }}
+          path: downloaded-ipa
+      - name: Allow time for the artifact to become discoverable
+        if: steps.fetch-ipa.outcome == 'failure'
+        run: sleep 10
+      - name: Retry the artifact download
+        if: steps.fetch-ipa.outcome == 'failure'
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.artifact }}
+          path: downloaded-ipa
+      - name: Verify the downloaded IPA
+        env:
+          IPA: ${{ steps.package.outputs.ipa }}
+        run: |
+          cmp "$IPA" "downloaded-ipa/$IPA"
+          unzip -tq "downloaded-ipa/$IPA"
+          shasum -a 256 "downloaded-ipa/$IPA"
+  shell-regression:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Set up Chromium fixture runner
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pi-test" --no-save playwright-core@1.55.0
+          "$RUNNER_TEMP/pi-test/node_modules/.bin/playwright-core" install --with-deps chromium webkit
+      - name: Check packaged shell without legacy network services
+        run: |
+          python3 native/bundle-lite.py /tmp/pi-test/Lite/index.html
+          python3 pi/adapt.py /tmp/pi-test /tmp/pi-test/main.m
+          export NODE_PATH="$RUNNER_TEMP/pi-test/node_modules"
+          export CHROMIUM_PATH="$(node -p "require('playwright-core').chromium.executablePath()")"
+          node pi/smoke.cjs /tmp/pi-test/Lite/index.html
+      - name: Render and verify the PI shell in WebKit
+        run: |
+          export NODE_PATH="$RUNNER_TEMP/pi-test/node_modules"
+          PW_ENGINE=webkit PI_CAPTURE_DIR="$RUNNER_TEMP/pi-visuals" node pi/smoke.cjs /tmp/pi-test/Lite/index.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PI-Build7-base-regression-fixtures
+          path: ${{ runner.temp }}/pi-visuals
+          if-no-files-found: error
+      - name: Exercise inherited playback policies with sanitizers
+        run: |
+          clang -fsanitize=address,undefined native/tests/playback-clock.c native/MSPlaybackPolicy.c -lm -o /tmp/pi-clock
+          clang -fsanitize=address,undefined native/tests/battery-policy.c native/SLBatteryPolicy.c -lm -o /tmp/pi-battery
+          /tmp/pi-clock
+          /tmp/pi-battery
+      - name: Check cloud schema and isolation with PostgreSQL
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pi-pg" --no-save @electric-sql/pglite@0.3.14
+          NODE_PATH="$RUNNER_TEMP/pi-pg/node_modules" node pi/sync-sql.cjs
