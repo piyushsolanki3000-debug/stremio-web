@@ -101,7 +101,9 @@ loadAccount=function(id,stay){
     piApplyAddons();
     show(stay?'settings':'homePanel');
     el('library').click();
-    buildHome();
+    piData('libraryGet',null,function(readError,records){
+      if(!readError&&id===session){libraryItems=records;buildHome();}
+    });
     if(error)account(error.message);
   });
 };
@@ -148,13 +150,11 @@ function piTitle(t,kind){
   return {id:'tmdb:'+kind+':'+t.id,type:kind==='tv'?'series':'movie',name:t.name||t.title,
     poster:tmdbImage(t.poster_path,'w342'),genre_ids:t.genre_ids||[],piDate:t.release_date||t.first_air_date};
 }
-function piOpen(m){
-  if(!piTMDBID(m))return detail(m);
-  tmdb(piKind(m)+'/'+piTMDBID(m)+'/external_ids',function(err,data){
-    if(!err&&data&&/^tt\d+$/.test(data.imdb_id||''))m.id=data.imdb_id;
-    detail(m);
-  });
-}
+var piSupports=supports;
+supports=function(addon,resource,t,id){
+  if((resource==='stream'||resource==='subtitles')&&/^tmdb:/.test(id||''))return false;
+  return piSupports(addon,resource,t,id);
+};
 var piOriginalDetail=detail;
 detail=function(m){
   if(!piTMDBID(m))return piOriginalDetail(m);
@@ -190,6 +190,7 @@ function piReload(){
     libraryItems=rows;
     renderContinue();
     if(!el('libPanel').hidden)el('library').click();
+    if(!el('homePanel').hidden)buildHome();
   });
 }
 function piMerge(incoming,current){
@@ -227,7 +228,15 @@ function piTraktRows(source){
       piHistory:stamp?[{video:video,at:stamp,id:event.id==null?'':String(event.id)}]:[]};
   });
 }
-function piPreview(incoming,replace,status){
+function piPreferences(){
+  var preferences={};
+  ['preferredProvider','posterMode','homeLayout','hideCompleted','shelfOrder','hiddenShelves'].forEach(function(key){
+    var value=pref(key,null);
+    if(value!==null)preferences[key]=value;
+  });
+  return preferences;
+}
+function piPreview(incoming,replace,status,preferences){
   if(!Array.isArray(incoming)||incoming.length>12000){status.textContent='Unsupported or oversized data.';return;}
   piData('libraryGet',null,function(error,rows){
     if(error){status.textContent=error.message;return;}
@@ -237,7 +246,13 @@ function piPreview(incoming,replace,status){
     if(!confirm(summary+' '+(replace?'Replace local library and viewing records?':'Merge into local data?')))return;
     piData(replace?'libraryRestore':'libraryPut',result.records,function(err){
       status.textContent=err?err.message:summary;
-      if(!err)piReload();
+      if(!err){
+        if(preferences&&typeof preferences==='object'){
+          Object.keys(piPreferences()).concat(['preferredProvider','posterMode','homeLayout','hideCompleted','shelfOrder','hiddenShelves'])
+            .forEach(function(key){if(Object.prototype.hasOwnProperty.call(preferences,key))putPref(key,preferences[key]);});
+        }
+        piReload();
+      }
     });
   });
 }
@@ -281,7 +296,7 @@ piFile.onchange=function(){
   reader.onload=function(){
     try{
       var parsed=JSON.parse(reader.result);
-      if(parsed&&parsed.schema===1&&Array.isArray(parsed.library))piPreview(parsed.library,piReplace,piDataStatus);
+      if(parsed&&parsed.schema===1&&Array.isArray(parsed.library))piPreview(parsed.library,piReplace,piDataStatus,parsed.preferences);
       else if(!piReplace&&Array.isArray(parsed)){
         var rows=parsed.length&&parsed[0]&&parsed[0]._id?parsed:piTraktRows(parsed);
         piPreview(rows,false,piDataStatus);
@@ -295,7 +310,7 @@ piButton(piSettings,'Export Personal Data',function(){
   piData('libraryGet',null,function(error,rows){
     if(error){piDataStatus.textContent=error.message;return;}
     var backup={schema:1,profile:piProfile,exportedAt:new Date().toISOString(),library:rows.map(piClean).filter(Boolean),
-      addons:piAddons.map(function(entry){return {name:entry.name,enabled:entry.enabled!==false};})};
+      preferences:piPreferences(),addons:piAddons.map(function(entry){return {name:entry.name,enabled:entry.enabled!==false};})};
     nativeSend('piExport',{json:JSON.stringify(backup)});
   });
 });
@@ -455,7 +470,7 @@ function piRail(root,title){
 function piCard(rail,m){
   var card=node('button','',rail);card.className='homeExtraTile';
   if(m.poster){var image=node('img','',card);image.alt='';deferArtwork(image,m.poster);}
-  node('strong',m.name,card);card.onclick=function(){piOpen(m);};
+  node('strong',m.name,card);card.onclick=function(){detail(Object.assign({},m));};
 }
 function piFill(rail,kind,path,recommend){
   tmdb(path,function(error,data){
@@ -497,6 +512,45 @@ buildHome=function(){
       '&with_watch_monetization_types=flatrate&sort_by=popularity.desc',false);
   });
 };
+var piLibraryFilter=node('select','',el('libPanel').querySelector('.libraryTop')||el('libPanel'));
+piLibraryFilter.setAttribute('aria-label','Library filter');
+[['','All titles'],['watched','Watched'],['unwatched','Unwatched'],['liked','Liked'],
+ ['added','Recently added'],['viewed','Recently watched']].forEach(function(choice){
+  node('option',choice[1],piLibraryFilter).value=choice[0];
+});
+var piOriginalFilter=filterLibrary;
+filterLibrary=function(){
+  piOriginalFilter();
+  var value=piLibraryFilter.value;
+  if(!value)return;
+  var root=el('libraryresults'), byId=Object.create(null);
+  libraryItems.forEach(function(record){byId[record._id]=record;});
+  var tiles=Array.prototype.slice.call(root.querySelectorAll('[data-pi-id]'));
+  if(value==='added'||value==='viewed'){
+    var date=function(tile){
+      var row=byId[tile.getAttribute('data-pi-id')];
+      return row?(value==='added'?row._ctime:row.state&&row.state.lastWatched)||'':'';
+    };
+    tiles.sort(function(a,b){return date(b).localeCompare(date(a));});
+    tiles.forEach(function(tile){if(!date(tile))tile.hidden=true;root.appendChild(tile);});
+    return;
+  }
+  tiles.forEach(function(tile){
+    var row=byId[tile.getAttribute('data-pi-id')];
+    if(!row||!(value==='liked'?row.piLiked:value==='watched'?piIsWatched(row):!piIsWatched(row)))tile.hidden=true;
+  });
+};
+piLibraryFilter.onchange=filterLibrary;
+
+var piLoad=load;
+load=function(search,more){
+  if(!String(search||'').trim())return piLoad(search,more);
+  var kind=type==='series'?'tv':'movie';
+  el('results').textContent='';
+  el('moreCatalog').hidden=true;
+  browseTmdbRows('search/'+kind+'?query='+encodeURIComponent(String(search).trim())+'&include_adult=false',kind,el('serviceResults'));
+};
+
 var piDiscoverPanel=node('div','',el('discoverHighlights'));
 piDiscoverPanel.className='homeShelf';
 node('h2','Curated Collections',piDiscoverPanel);
