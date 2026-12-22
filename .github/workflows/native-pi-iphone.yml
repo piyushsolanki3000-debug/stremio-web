@@ -1,4 +1,4 @@
-name: Project Independence iPhone IPA and iPad migration utility
+name: Project Independence iPhone IPA
 on:
   push:
     branches: [native-ios-pi-iphone]
@@ -8,14 +8,12 @@ permissions:
   contents: read
 jobs:
   build:
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [phone, migration]
     runs-on: macos-15-intel
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/cache@v4
         with:
           path: .cache/vlckit
@@ -28,11 +26,12 @@ jobs:
           /tmp/pi-artwork-test
       - name: Verify encrypted configuration transfer
         run: |
-          clang -fobjc-arc -I pi-phone pi-phone/PITransfer.m pi-phone/transfer-test.m -framework Foundation -framework Security -o /tmp/pi-transfer-test
+          git show 1bd91a13349c81c5ab6137eac2345e5e747b1be5:pi-phone/PITransfer.m | sed 's/id PITransfer(/id LegacyPITransfer(/' > /tmp/pi-transfer-build8.m
+          clang -fobjc-arc -I pi-phone pi-phone/PITransfer.m /tmp/pi-transfer-build8.m pi-phone/transfer-test.m -framework Foundation -framework Security -o /tmp/pi-transfer-test
           /tmp/pi-transfer-test
       - name: Build and verify the native IPA
         id: package
-        run: bash pi-phone/build.sh "${{ matrix.target }}"
+        run: bash pi-phone/build.sh phone
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.package.outputs.artifact }}
@@ -94,7 +93,7 @@ jobs:
           PW_ENGINE=webkit PI_CAPTURE_DIR="$RUNNER_TEMP/pi-visuals" node pi-phone/smoke.cjs /tmp/pi-phone/Lite/index.html
       - uses: actions/upload-artifact@v4
         with:
-          name: PI-iPhone-Build1-rendered-fixtures
+          name: PI-iPhone-Build2-rendered-fixtures
           path: ${{ runner.temp }}/pi-visuals
           if-no-files-found: error
       - name: Exercise inherited playback policies with sanitizers

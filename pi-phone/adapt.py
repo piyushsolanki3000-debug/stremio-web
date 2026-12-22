@@ -15,11 +15,13 @@ def change(source, marker, replacement):
         raise ValueError("Unexpected source marker: " + marker[:120])
     return source.replace(marker, replacement, 1)
 
-label = "iPhone Build 1" if mode == "phone" else "iPad Build 8 · Configuration Transfer"
+info = plistlib.loads(Path("pi/Info.plist").read_bytes())
+phone_build = "2"
+label = f"iPhone Build {phone_build}" if mode == "phone" else "iPad Build 8 · Configuration Transfer"
 html = change(html, "Project Independence · Build 7", "Project Independence · " + label)
 transfer = Path("pi-phone/transfer.js").read_text()
 if mode != "phone":
-    transfer = transfer[:transfer.index("function piImportConfiguration")]
+    transfer = transfer[:transfer.index("function piTransferPlan")]
 html = change(html, "var saved=piProfile;", transfer + "\nvar saved=piProfile;")
 native = '#import "PITransfer.h"\n' + native
 native = change(native, '        if ([String(body[@"action"]) hasPrefix:@"os"])', '''        NSString *action = String(body[@"action"]);
@@ -36,10 +38,8 @@ native = change(native, '        if ([String(body[@"action"]) hasPrefix:@"os"])'
 native = change(native, 'Stremio-Lite-PI-%@.json", NSUUID.UUID.UUIDString',
     'Stremio-Lite-PI-%@-%@.json", [body[@"transfer"] boolValue] ? @"Configuration" : @"Backup", NSUUID.UUID.UUIDString')
 store = Path("pi/PIStore.m").read_text()
-info = plistlib.loads(Path("pi/Info.plist").read_bytes())
-
 if mode == "phone":
-    info.update(CFBundleIdentifier="com.stremiolite.pi.iphone", CFBundleVersion="1",
+    info.update(CFBundleIdentifier="com.stremiolite.pi.iphone", CFBundleVersion=phone_build,
         MinimumOSVersion="16.0", UIDeviceFamily=[1],
         UISupportedInterfaceOrientations=["UIInterfaceOrientationPortrait",
             "UIInterfaceOrientationLandscapeLeft", "UIInterfaceOrientationLandscapeRight"],
@@ -86,6 +86,12 @@ if mode == "phone":
 int main''')
     native = change(native, '- (UIViewController *)childViewControllerForStatusBarHidden',
         '- (UIStatusBarStyle)preferredStatusBarStyle { return UIStatusBarStyleLightContent; }\n- (UIViewController *)childViewControllerForStatusBarHidden')
+    html = change(html, "Version 0.5.2 · Project Independence · " + label,
+        "Version " + info["CFBundleShortVersionString"] + " · Project Independence · " + label)
+    store = change(store, "void PIDataRequest(", '#include "PITransferStore.inc"\n\nvoid PIDataRequest(')
+    store = change(store, '        if ([@[@"addonsGet"',
+        '        if ([action isEqual:@"transferApply"]) result=ApplyTransfer(message[@"value"],&error);\n'
+        '        else if ([@[@"addonsGet"')
     store = change(store, '([action hasPrefix:@"subtitle"]?', '([action hasPrefix:@"tmdb"]?@"pi-tmdb-v1":[action hasPrefix:@"subtitle"]?')
     store = change(store, '@"subtitleGet",@"subtitlePut"', '@"subtitleGet",@"subtitlePut",@"tmdbGet",@"tmdbPut"')
     html = change(html, "function tmdbKey(){try{return localStorage.getItem('liteTmdbKey')||''}catch(e){return ''}}",
