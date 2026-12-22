@@ -7,7 +7,7 @@ shell = output / "Lite/index.html"
 html = shell.read_text()
 marker = "var saved=null;try{saved=localStorage.getItem('liteAuth')}catch(e){}"
 assert html.count(marker) == 1
-html = html.replace(marker, Path("pi/independence.js").read_text() + "\nvar saved=piProfile;")
+html = html.replace(marker, Path("pi/independence.js").read_text() + "\n" + Path("pi/cloud.js").read_text() + "\nvar saved=piProfile;")
 owner = "nativeOwner=localStorage.getItem('liteNativeOwner')||''"
 assert html.count(owner) == 1
 html = html.replace(owner, "nativeOwner=piProfile")
@@ -18,6 +18,7 @@ html = html.replace('Clear this saved playback position in Stremio?', 'Clear thi
 html = html.replace("tile.setAttribute('data-name',m.name||'');", "tile.setAttribute('data-pi-id',m._id);tile.setAttribute('data-name',m.name||'');", 1)
 html = html.replace("node('p',list.length+' library records received',out);", "")
 html = html.replace("Sync progress to Stremio", "Save progress now").replace("Auto-sync progress to Stremio", "Automatically save progress")
+html = html.replace("'IMDb rating unavailable',body);ratings.className", "meta.tmdbRating!=null?'TMDB '+Number(meta.tmdbRating).toFixed(1)+'/10':'Rating unavailable',body);ratings.className",1)
 html = html.replace('</head>', """<style>
 #detail .heroActions .libraryIcon,#detail .heroActions .heroDownload,#detail .heroActions .piWatched,#detail .heroActions .piLiked{
   display:inline-flex!important;align-items:center;justify-content:center;

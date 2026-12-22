@@ -234,7 +234,7 @@ function piTraktRows(source){
 }
 function piPreferences(){
   var preferences={};
-  ['preferredProvider','posterMode','homeLayout','hideCompleted','shelfOrder','hiddenShelves'].forEach(function(key){
+  ['preferredProvider','posterMode','homeLayout','hideCompleted','shelfOrder','hiddenShelves','piLanguages','piGenres','piDismissed'].forEach(function(key){
     var value=pref(key,null);
     if(value!==null)preferences[key]=value;
   });
@@ -252,7 +252,7 @@ function piPreview(incoming,replace,status,preferences){
       status.textContent=err?err.message:summary;
       if(!err){
         if(preferences&&typeof preferences==='object'){
-          Object.keys(piPreferences()).concat(['preferredProvider','posterMode','homeLayout','hideCompleted','shelfOrder','hiddenShelves'])
+          Object.keys(piPreferences()).concat(['preferredProvider','posterMode','homeLayout','hideCompleted','shelfOrder','hiddenShelves','piLanguages','piGenres','piDismissed'])
             .forEach(function(key){if(Object.prototype.hasOwnProperty.call(preferences,key))putPref(key,preferences[key]);});
         }
         piReload();
@@ -501,7 +501,8 @@ function piRank(titles,signals){
     signal.piGenres.forEach(function(genre){counts[genre]=(counts[genre]||0)+weight/signal.piGenres.length;});
   });
   return titles.map(function(title,index){
-    var score=(title.genres||[]).reduce(function(sum,g){return sum+(counts[g]||0);},0)/(total||1);
+    var preferred=String(pref('piGenres','')).toLowerCase().split(/\s*,\s*/);
+    var score=(title.genres||[]).reduce(function(sum,g){return sum+(counts[g]||0)+(preferred.indexOf(String(g).toLowerCase())>=0?(total||1)*.2:0);},0)/(total||1);
     return {title:title,score:score,index:index};
   }).sort(function(a,b){return b.score-a.score||a.index-b.index;}).map(function(entry){return entry.title;});
 }
@@ -762,3 +763,29 @@ function piRenderLibraryExtras(){
 }
 piLikedKind.onchange=piLikedSort.onchange=piRenderLibraryExtras;
 piLibraryMode(false);
+[
+  ['Feel-Good Movies','movie','with_genres=35,10751'],
+  ['Hollywood Classics','movie','with_origin_country=US&primary_release_date.lte=1979-12-31&vote_count.gte=300'],
+  ['Science Fiction','movie','with_genres=878&vote_count.gte=300'],
+  ['Psychological Thrillers','movie','with_genres=53&with_keywords=12565'],
+  ['Action Classics','movie','with_genres=28&primary_release_date.lte=1999-12-31&vote_count.gte=200'],
+  ['Hidden Gems','movie','vote_average.gte=7&vote_count.gte=100&vote_count.lte=700'],
+  ['Based on True Stories','movie','with_keywords=9672'],
+  ['Romantic Comedies','movie','with_genres=35,10749'],
+  ['Adventure Movies','movie','with_genres=12'],
+  ['Mystery Movies','movie','with_genres=9648'],
+  ['Weekend Movies','movie','with_genres=12|35&with_runtime.lte=120'],
+  ['Best of the 1990s','movie','primary_release_date.gte=1990-01-01&primary_release_date.lte=1999-12-31&vote_count.gte=200'],
+  ['Best of the 2000s','movie','primary_release_date.gte=2000-01-01&primary_release_date.lte=2009-12-31&vote_count.gte=200'],
+  ['Best of the 2010s','movie','primary_release_date.gte=2010-01-01&primary_release_date.lte=2019-12-31&vote_count.gte=200'],
+  ['Classic Sitcoms','tv','with_genres=35&with_keywords=193171&without_genres=10767,10764,10766,10762&first_air_date.lte=1999-12-31'],
+  ['Family Sitcoms','tv','with_genres=35,10751&with_keywords=193171&without_genres=10767,10764,10766,10762'],
+  ['TV Dramas','tv','with_genres=18&vote_count.gte=200'],
+  ['Mystery TV','tv','with_genres=9648&without_genres=10764'],
+  ['Crime TV','tv','with_genres=80&without_genres=10764'],
+  ['Documentary Films','movie','with_genres=99&vote_count.gte=100'],
+  ['Animation','movie','with_genres=16&vote_count.gte=100'],
+  ['Music on Film','movie','with_genres=10402&vote_count.gte=100']
+].forEach(function(row){
+  piCollection(row[0],row[1],'discover/'+row[1]+'?'+row[2]+'&sort_by=vote_average.desc',false);
+});
