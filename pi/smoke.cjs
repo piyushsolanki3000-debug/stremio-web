@@ -6,16 +6,21 @@ const fs = require('node:fs');
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium', args:['--no-sandbox'] });
   try {
-    const page = await browser.newPage();
+    const page = await browser.newPage({viewport:{width:768,height:1024},hasTouch:true});
     const failures = [];
     const legacy = [];
     page.on('pageerror', error => { failures.push(error.message); console.error(error); });
     const html = fs.readFileSync(process.argv[2], 'utf8').replace('var saved=piProfile;',
-      'window.piTest={api,piMerge,piTraktRows,piRank,piValidAddon,piClean,getMeta,piCloudConfig,piCloudMerge,piViewingDate,piDecorateDetail,piTraktRows,piDiscoverRecommendations,owner:function(){return nativeOwner;}};var saved=piProfile;');
+      'window.piTest={api,piMerge,piTraktRows,piRank,piValidAddon,piClean,getMeta,piCloudConfig,piCloudMerge,piViewingDate,piDecorateDetail,piTraktRows,piDiscoverRecommendations,piCard,piSRTCues,piSubtitleQuery,piSubtitleRows,searchSubs:loadSubtitleSources,fetchSubs:fetchSubs,cues:function(){return cues;},owner:function(){return nativeOwner;}};var saved=piProfile;');
     await page.route('**/*', async route => {
       const url = new URL(route.request().url());
       if (url.origin === 'https://pi.test') return route.fulfill({contentType:'text/html',body:html});
       if (/strem\.io|stremio\.com|trakt\.tv/.test(url.hostname)) legacy.push(url.hostname);
+      if(url.hostname==='image.tmdb.org'){
+        if(url.pathname.endsWith('/fixture.jpg'))return route.fulfill({contentType:'image/svg+xml',
+          body:'<svg xmlns="http://www.w3.org/2000/svg" width="100" height="150"><rect width="100" height="150" fill="#466"/></svg>'});
+        return route.abort();
+      }
       if (url.hostname !== 'api.themoviedb.org') return route.abort();
       let data = {results:[], total_pages:1};
       if (url.pathname.includes('/find/tt0000011')) data = {tv_results:[{id:9}]};
@@ -24,12 +29,17 @@ const fs = require('node:fs');
       return route.fulfill({json:data});
     });
     await page.addInitScript(() => {
+      window.piRequests=[];
       const records = new Map();
       localStorage.setItem('liteTmdbKey','local-fixture');
       Object.defineProperty(window,'webkit',{value:{messageHandlers:{stremioMedia:{postMessage(){}},
         piData:{postMessage({id,action,value}){
+          window.piRequests.push(action);
           setTimeout(() => {
             let result = [];
+            if(action==='subtitleGet')result={key:'fixture-key'};
+            if(action==='osSearch')result={data:[{attributes:{language:'en',release:'Fixture',files:[{file_id:55}]}}]};
+            if(action==='osDownload')result={text:'1\n00:00:02,500 --> 00:00:04,000\nFixture line\n',remaining:9};
             if(action==='libraryGet') result = [...records.values()];
             if(action==='libraryPut'){value.forEach(row=>records.set(row._id,row));result=true;}
             window.__piReply(id,result,'');
@@ -80,6 +90,43 @@ const fs = require('node:fs');
         rejectsHTTP:!p.piValidAddon('http://provider.test/manifest.json'),
         sanitized:!('token' in p.piClean({...item,token:'private-fixture'}))};
     });
+    const visual=await page.evaluate(async () => {
+      const p=window.piTest, fixture=document.createElement('div');
+      fixture.style.cssText='position:fixed;top:0;left:0;z-index:10000;display:flex;width:430px;background:black';
+      document.body.appendChild(fixture);
+      const media={id:'tt234',type:'movie',name:'Poster fixture',poster:'https://image.tmdb.org/t/p/w342/fixture.jpg'};
+      const card=p.piCard(fixture,media,'recommend');
+      const fallback=p.piCard(fixture,{id:'tt345',type:'movie',name:'Missing artwork'});
+      const delay=(ms)=>new Promise(resolve=>setTimeout(resolve,ms));
+      for(let i=0;i<80&&!card.querySelector('.piArtReady');i++)await delay(10);
+      let normal=0;card.onclick=()=>normal++;
+      const touch=(name,x)=>card.dispatchEvent(new TouchEvent(name,{bubbles:true,touches:[
+        new Touch({identifier:1,target:card,clientX:x,clientY:10})]}));
+      touch('touchstart',1);touch('touchmove',40);await delay(540);
+      const noMenuWhileMoving=!document.querySelector('.piContextMenu');
+      card.click();
+      touch('touchstart',1);await delay(550);
+      const heldMenu=!!document.querySelector('.piContextMenu');
+      card.click();
+      document.querySelector('.piContextOverlay')?.remove();
+      const artwork=!!card.querySelector('.piArtReady')&&card.querySelector('.piArtFrame span').hidden;
+      const fallbackTitle=!fallback.querySelector('.piArtFrame span').hidden;
+      p.searchSubs('series','tt123:2:4',{});
+      const option=()=>document.querySelector('#subtitleSelect option[value="pi-os:55"]');
+      for(let i=0;i<60&&!option();i++)await delay(10);
+      const hasSubtitle=!!option();
+      p.fetchSubs('pi-os:55');
+      for(let i=0;i<60&&!p.cues().length;i++)await delay(10);
+      p.fetchSubs('pi-os:55');
+      const line=p.cues()[0];
+      return {artwork,fallbackTitle,noMenuWhileMoving,heldMenu,normal,hasSubtitle,
+        cueStart:line&&line.start,cueText:line&&line.text,downloads:window.piRequests.filter(x=>x==='osDownload').length};
+    });
+    assert.ok(visual.artwork && visual.fallbackTitle && visual.noMenuWhileMoving && visual.heldMenu && visual.hasSubtitle);
+    assert.equal(visual.normal,1);
+    assert.equal(visual.cueStart,2.5);
+    assert.equal(visual.cueText,'Fixture line');
+    assert.equal(visual.downloads,1);
     assert.equal(results.owner,'pi-local-v1');
     assert.equal(results.offset,42000);
     assert.equal(results.added,'true');
@@ -95,6 +142,6 @@ const fs = require('node:fs');
     assert.ok(results.canInstall && results.rejectsHTTP && results.sanitized);
     assert.deepEqual(legacy,[]);
     assert.deepEqual(failures,[]);
-    console.log('PI shell opened without legacy authentication. TMDB episode mapping, progress merge, ranking, HTTPS manifest validation and export field screening passed with fixtures.');
+    console.log('PI shell opened without legacy authentication. TMDB episode mapping, progress merge, ranking, HTTPS manifest validation, artwork fallbacks, touch context, selected subtitle cues and caching passed with fixtures.');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode=1; });

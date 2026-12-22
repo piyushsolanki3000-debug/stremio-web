@@ -3,7 +3,7 @@ set -euxo pipefail
 
 VERSION=$(plutil -extract CFBundleShortVersionString raw pi/Info.plist)
 [[ "$VERSION" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]]
-IPA="Stremio-Lite-PI-v$VERSION-Build2-iPad.ipa"
+IPA="Stremio-Lite-PI-v$VERSION-Build3-iPad.ipa"
 APP="Payload/Stremio Lite PI.app"
 VLC=.cache/vlckit/arm64/MobileVLCKit.framework
 mkdir -p "$APP"
@@ -21,7 +21,7 @@ xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=12.0 \
   -fobjc-arc -Werror=unguarded-availability -framework UIKit -framework WebKit \
   -framework CoreGraphics -framework ImageIO -framework AVFoundation -framework AVKit -framework CoreMedia -framework MediaToolbox -framework MediaPlayer -framework VideoToolbox -framework QuartzCore \
   -F "$(dirname "$VLC")" -framework MobileVLCKit -Wl,-rpath,@executable_path/Frameworks \
-  -I native -I pi -framework Security -lsqlite3 .cache/pi/main.m pi/PIStore.m .cache/pi/SLTrailer.m native/SLPlayer.m native/SLPlaybackChrome.m native/SLDownloads.m native/SLAudioSampler.m native/MSPlaybackPolicy.c native/SLContainerProbe.c native/SLBatteryPolicy.c -o "$APP/StremioLite"
+  -I native -I pi -framework Security -lsqlite3 .cache/pi/main.m pi/PIStore.m pi/PISubtitles.m .cache/pi/SLTrailer.m native/SLPlayer.m native/SLPlaybackChrome.m native/SLDownloads.m native/SLAudioSampler.m native/MSPlaybackPolicy.c native/SLContainerProbe.c native/SLBatteryPolicy.c -o "$APP/StremioLite"
 sh native/embed-vlckit.sh "$VLC" "$APP"
 plutil -lint "$APP/Info.plist"
 test "$(plutil -extract MinimumOSVersion raw "$APP/Info.plist")" = 12.0
@@ -48,5 +48,5 @@ zip -qr "$IPA" Payload
 unzip -tq "$IPA"
 shasum -a 256 "$IPA" > "$IPA.sha256"
 if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
-  printf 'ipa=%s\nartifact=Stremio-Lite-PI-v%s-Build2-iPad\n' "$IPA" "$VERSION" >> "$GITHUB_OUTPUT"
+  printf 'ipa=%s\nartifact=Stremio-Lite-PI-v%s-Build3-iPad\n' "$IPA" "$VERSION" >> "$GITHUB_OUTPUT"
 fi

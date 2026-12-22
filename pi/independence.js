@@ -289,7 +289,7 @@ function piButton(parent,title,action){
   return button;
 }
 Array.prototype.forEach.call(settingsMenu.querySelectorAll('button'),function(button){
-  if(/^(Account|Trakt sync)/.test(button.textContent))button.hidden=true;
+  if(/^(Account|Trakt sync|Add-ons)(?:\s|›|$)/.test(button.textContent))button.hidden=true;
 });
 var piSettings=piSettingsCard('Independent Data');
 var piDataStatus=node('p','Independent Mode · local profile',piSettings);
@@ -366,7 +366,9 @@ piButton(piSettings,'Read Stremio Add-ons',piSecretEntry(piSettings,'Preview Add
   });
 }));
 
-var piTraktForm=node('form','',piSettings);
+var piAdvanced=node('details','',piSettings);
+node('summary','Advanced migration tools',piAdvanced);
+var piTraktForm=node('form','',piAdvanced);
 piTraktForm.hidden=true;
 function piTraktField(title){
   var field=node('input','',node('label',title,piTraktForm));
@@ -375,7 +377,7 @@ function piTraktField(title){
 }
 var piTraktKey=piTraktField('Trakt client ID'), piTraktToken=piTraktField('Authorized Trakt access token');
 node('button','Preview Trakt Import',piTraktForm).type='submit';
-piButton(piSettings,'Read Trakt Data',function(){piTraktForm.hidden=false;piTraktKey.focus();});
+piButton(piAdvanced,'Read Trakt Data',function(){piTraktForm.hidden=false;piTraktKey.focus();});
 piButton(piTraktForm,'Cancel',function(){piTraktKey.value=piTraktToken.value='';piTraktForm.hidden=true;});
 piTraktForm.onsubmit=function(event){
   event.preventDefault();
@@ -454,7 +456,13 @@ piAddonCard.piRender=function(){
   piAddons.forEach(function(entry,index){
     var row=node('div','',piAddonRows);
     node('strong',entry.name,row);
-    node('p',piText(entry.manifest.description,320),row);
+    row.className='piAddonRow';
+    node('small',entry.enabled===false?'Saved · Disabled':'Saved · Enabled',row);
+    if(entry.manifest.description){
+      var info=node('details','',row);
+      node('summary','Provider description',info);
+      node('p',piText(entry.manifest.description,320),info);
+    }
     piButton(row,entry.enabled===false?'Enable':'Disable',function(){
       var rows=piAddons.slice();rows[index]=Object.assign({},entry,{enabled:entry.enabled===false});
       piSaveAddons(rows,piAddonStatus);
@@ -578,17 +586,16 @@ function piRail(root,title){
   var rail=node('div','',shelf);rail.className='shelfRow';
   return rail;
 }
-function piCard(rail,m){
-  var card=node('button','',rail);card.className='homeExtraTile';card.setAttribute('aria-label',m.name);
+function piCard(rail,m,mode){
+  var card=node('button','',rail);
+  card.className='homeExtraTile piMediaCard';
+  card.setAttribute('aria-label',m.name);
   var frame=node('span','',card);frame.className='piArtFrame';
   var label=node('span',m.name,frame);
-  if(m.poster){
-    var image=node('img','',frame);image.alt='';
-    image.onload=function(){image.classList.add('piArtReady');label.hidden=true;};
-    image.onerror=function(){image.remove();};
-    deferArtwork(image,m.poster);
-  }
+  var image=node('img','',frame);image.alt='';
+  piPosterImage(m,image,label);
   card.onclick=function(){detail(Object.assign({},m));};
+  if(mode)piAttachContext(card,m,mode);
   return card;
 }
 function piFill(rail,kind,path,recommend,curated){
@@ -632,13 +639,7 @@ function piFill(rail,kind,path,recommend,curated){
     titles.forEach(function(title){
       if(displayed[title.id])return;
       displayed[title.id]=true;
-      if(!recommend){piCard(rail,title);return;}
-      var item=node('div','',rail);item.className='piRecommendationTile';
-      piCard(item,title);
-      piButton(item,'Not Interested',function(){
-        var dismissed=pref('piDismissed',{});dismissed[title.id]=title.name;
-        putPref('piDismissed',dismissed);piRefreshPersonal();
-      });
+      piCard(rail,title,recommend?'recommend':null);
     });
     if(curated&&!finished&&rail.scrollWidth<=rail.clientWidth){
       var more=piButton(rail,'Continue browsing',function(){more.remove();loadPage();});
@@ -817,7 +818,7 @@ function piRenderLibraryExtras(){
     return row.state&&row.state.video_id&&row.state.timeOffset>1000&&row.state.duration>row.state.timeOffset;
   }).sort(function(a,b){return String(b._mtime).localeCompare(String(a._mtime));}).slice(0,30).forEach(function(row){
     var item=Object.assign({},row,{id:row._id,resumeVideo:row.state.video_id,quickResume:true});
-    var card=piCard(rail,item);
+    var card=piCard(rail,item,'resume');
     var progress=node('progress','',card);progress.max=row.state.duration;progress.value=row.state.timeOffset;
   });
   if(!rail.children.length)node('p','No unfinished playback.',rail);
@@ -833,11 +834,7 @@ function piRenderLibraryExtras(){
   function batch(){
     titles.slice(offset,offset+24).forEach(function(row){
       var tile=node('div','',piLikedGrid);piLikedGrid.insertBefore(tile,sentinel);
-      piCard(tile,Object.assign({},row,{id:row._id}));
-      piButton(tile,'Unlike',function(){
-        piUpdateTitle(Object.assign({},row,{id:row._id}),row,function(item){item.piLiked=false;item.piLikedAt='';},
-          function(err){if(err)alert(err.message);else piRenderLibraryExtras();});
-      });
+      piCard(tile,Object.assign({},row,{id:row._id}),'liked');
     });
     offset+=24;
     if(offset>=titles.length){

@@ -55,20 +55,20 @@ static BOOL WriteLibrary(sqlite3 *db, NSArray *rows, BOOL replace) {
 static id Addons(NSString *action, id value, NSString **error) {
     NSDictionary *query = @{(__bridge id)kSecClass:(__bridge id)kSecClassGenericPassword,
         (__bridge id)kSecAttrService:NSBundle.mainBundle.bundleIdentifier,
-        (__bridge id)kSecAttrAccount:([action hasPrefix:@"sync"]?@"pi-cloud-session-v1":@"pi-addon-configuration-v1")};
+        (__bridge id)kSecAttrAccount:([action hasPrefix:@"subtitle"]?@"pi-open-subtitles-v1":([action hasPrefix:@"sync"]?@"pi-cloud-session-v1":@"pi-addon-configuration-v1"))};
     if ([action hasSuffix:@"Get"]) {
         NSMutableDictionary *lookup = [query mutableCopy];
         lookup[(__bridge id)kSecReturnData] = @YES;
         CFTypeRef ref = NULL;
         OSStatus status = SecItemCopyMatching((__bridge CFDictionaryRef)lookup, &ref);
-        if (status == errSecItemNotFound) return [action hasPrefix:@"sync"]?@{}:@[];
+        if (status == errSecItemNotFound) return [action hasPrefix:@"addons"]?@[]:@{};
         if (status == errSecSuccess) {
             id rows = ReadJSON(CFBridgingRelease(ref));
-            if ([rows isKindOfClass:([action hasPrefix:@"sync"]?NSDictionary.class:NSArray.class)]) return rows;
+            if ([rows isKindOfClass:([action hasPrefix:@"addons"]?NSArray.class:NSDictionary.class)]) return rows;
         }
     } else {
         NSData *data = JSONData(value);
-        if ([value isKindOfClass:([action hasPrefix:@"sync"]?NSDictionary.class:NSArray.class)] && [value count] <= 100 && data.length && data.length <= 524288) {
+        if ([value isKindOfClass:([action hasPrefix:@"addons"]?NSArray.class:NSDictionary.class)] && [value count] <= 100 && data.length && data.length <= 524288) {
             NSDictionary *changes = @{(__bridge id)kSecValueData:data};
             OSStatus status = SecItemUpdate((__bridge CFDictionaryRef)query, (__bridge CFDictionaryRef)changes);
             if (status == errSecItemNotFound) {
@@ -93,7 +93,7 @@ void PIDataRequest(NSDictionary *message, void (^reply)(id, NSString *)) {
         NSString *error = nil;
         id result = nil;
         NSString *action = message[@"action"];
-        if ([@[@"addonsGet",@"addonsPut",@"syncGet",@"syncPut"] containsObject:action ?: @""])
+        if ([@[@"addonsGet",@"addonsPut",@"syncGet",@"syncPut",@"subtitleGet",@"subtitlePut"] containsObject:action ?: @""])
             result = Addons(action, message[@"value"], &error);
         else {
             if (!db) {
