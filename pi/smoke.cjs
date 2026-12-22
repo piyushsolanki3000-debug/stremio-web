@@ -11,7 +11,7 @@ const fs = require('node:fs');
     const legacy = [];
     page.on('pageerror', error => { failures.push(error.message); console.error(error); });
     const html = fs.readFileSync(process.argv[2], 'utf8').replace('var saved=piProfile;',
-      'window.piTest={api,piMerge,piTraktRows,piRank,piValidAddon,piClean,getMeta};var saved=piProfile;');
+      'window.piTest={api,piMerge,piTraktRows,piRank,piValidAddon,piClean,getMeta,owner:function(){return nativeOwner;}};var saved=piProfile;');
     await page.route('**/*', async route => {
       const url = new URL(route.request().url());
       if (url.origin === 'https://pi.test') return route.fulfill({contentType:'text/html',body:html});
@@ -48,13 +48,14 @@ const fs = require('node:fs');
       const merged=p.piMerge([earlier,earlier],await call('datastoreGet',{}));
       const meta=await new Promise((resolve,reject)=>p.getMeta({id:item._id,type:'series'},(e,r)=>e?reject(e):resolve(r)));
       const liked=Object.assign({},item,{piLiked:true,piGenres:['Comedy']});
-      return {offset:merged.records[0].state.timeOffset, duplicates:merged.records.length,
+      return {owner:p.owner(),offset:merged.records[0].state.timeOffset, duplicates:merged.records.length,
         episodeIDs:meta.meta.videos.map(row=>row.id),
         ranked:p.piRank([{id:1,genres:['Crime']},{id:2,genres:['Comedy']}],[liked]).map(row=>row.id),
         canInstall:p.piValidAddon('https://provider.test/private/manifest.json'),
         rejectsHTTP:!p.piValidAddon('http://provider.test/manifest.json'),
         sanitized:!('token' in p.piClean({...item,token:'private-fixture'}))};
     });
+    assert.equal(results.owner,'pi-local-v1');
     assert.equal(results.offset,42000);
     assert.equal(results.duplicates,1);
     assert.deepEqual(results.episodeIDs,['tt0000011:0:1','tt0000011:2:1']);

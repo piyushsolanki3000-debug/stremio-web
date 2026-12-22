@@ -8,6 +8,9 @@ html = shell.read_text()
 marker = "var saved=null;try{saved=localStorage.getItem('liteAuth')}catch(e){}"
 assert html.count(marker) == 1
 html = html.replace(marker, Path("pi/independence.js").read_text() + "\nvar saved=piProfile;")
+owner = "nativeOwner=localStorage.getItem('liteNativeOwner')||''"
+assert html.count(owner) == 1
+html = html.replace(owner, "nativeOwner=piProfile")
 html = html.replace('Native iPad edition', 'Project Independence · Build 1')
 html = html.replace('<h1>Stremio Lite</h1>', '<h1>Stremio Lite PI</h1>')
 html = html.replace("else alert('No IMDb identifier available');", "else piOriginalDetail(piTitle(title,kind));", 1)
