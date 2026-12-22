@@ -128,26 +128,84 @@ function piAddSubtitleOption(label,value,disabled){
   if(Array.prototype.some.call(select.options,function(option){return option.value===value;}))return;
   var option=node('option',label,select);option.value=value;option.disabled=!!disabled;
 }
+var piSubtitleSession=null, piEmbeddedTimer=0;
+function piEmbeddedLanguage(name,preferred){
+  var values={en:'en|eng|english',fr:'fr|fra|fre|french',es:'es|spa|spanish',
+    de:'de|deu|ger|german',hi:'hi|hin|hindi',ta:'ta|tam|tamil',ja:'ja|jpn|japanese',
+    ko:'ko|kor|korean',it:'it|ita|italian',pt:'pt|por|portuguese'};
+  var safe=values[preferred]||(/^[a-z]{2,3}$/.test(preferred)?preferred:'');
+  return safe&&new RegExp('(^|[^a-z])(?:'+safe+')([^a-z]|$)','i').test(String(name||''));
+}
+function piEmbeddedFallback(){
+  var session=piSubtitleSession, state=playingRecord&&playingRecord.native;
+  if(!session||!session.settled||session.requested||subtitleGeneration!==session.generation||
+     subtitleFetch!==session.initialFetch||session.manual||el('subtitleSelect').value||
+     pref('piAutoSubtitles','on')==='off'||!state||state.phase!=='ready')return;
+  session.requested=true;
+  session.token=state.token;
+  nativeControl('embeddedSubtitles');
+}
+function piSettleSubtitleSearch(session){
+  if(piSubtitleSession!==session)return;
+  session.settled=true;
+  clearTimeout(piEmbeddedTimer);
+  piEmbeddedTimer=setTimeout(piEmbeddedFallback,1800);
+}
+document.addEventListener('change',function(event){
+  if(piSubtitleSession&&(event.target.id==='subtitleSelect'||event.target.id==='liteEmbeddedSubtitleSelect'))
+    piSubtitleSession.manual=true;
+},true);
+var piNativeEmbeddedReply=window.liteNativeEmbeddedSubtitles;
+window.liteNativeEmbeddedSubtitles=function(token,tracks){
+  if(piNativeEmbeddedReply)piNativeEmbeddedReply(token,tracks);
+  var session=piSubtitleSession, state=playingRecord&&playingRecord.native;
+  if(!session||!state||session.token!==token||state.token!==token||session.manual||
+     subtitleFetch!==session.initialFetch||subtitleGeneration!==session.generation||
+     el('subtitleSelect').value||pref('piAutoSubtitles','on')==='off'||!Array.isArray(tracks))return;
+  var selected=null, languages=pref('piSubtitleLanguages','en').split(',');
+  languages.some(function(lang){
+    selected=tracks.find(function(track){return Number(track.id)>=0&&piEmbeddedLanguage(track.name,lang);});
+    return !!selected;
+  });
+  if(!selected)return;
+  fetchSubs('',true);
+  state.embeddedSubtitle=Number(selected.id);
+  nativeSend('control',{command:'selectEmbeddedSubtitle',token:token,track:state.embeddedSubtitle});
+  var select=el('liteEmbeddedSubtitleSelect');
+  if(select)select.value=String(selected.id);
+};
+var piPreviousPlaybackEvents=window.liteNativePlayback;
+window.liteNativePlayback=function(token,event,time,duration,sequence){
+  if(piPreviousPlaybackEvents)piPreviousPlaybackEvents(token,event,time,duration,sequence);
+  if(event==='ready'&&piSubtitleSession&&piSubtitleSession.settled&&!piSubtitleSession.requested){
+    clearTimeout(piEmbeddedTimer);
+    piEmbeddedTimer=setTimeout(piEmbeddedFallback,1800);
+  }
+};
 var piPreviousSubtitleSearch=loadSubtitleSources;
 loadSubtitleSources=function(type,id,source){
   piPreviousSubtitleSearch(type,id,source);
   var generation=subtitleGeneration, initialFetch=subtitleFetch, query=piSubtitleQuery(type,id,source);
+  clearTimeout(piEmbeddedTimer);
+  var session={generation:generation,initialFetch:initialFetch};
+  piSubtitleSession=session;
   if(piSubFile)piAddSubtitleOption('Local SRT','pi-local-srt');
-  if(!query)return;
+  if(!query){piSettleSubtitleSearch(session);return;}
   piData('subtitleGet',null,function(error,configuration){
-    if(error||!configuration.key||generation!==subtitleGeneration)return;
+    if(generation!==subtitleGeneration)return;
+    if(error||!configuration||!configuration.key){piSettleSubtitleSearch(session);return;}
     var key=JSON.stringify(query), hit=piSubSearchCache[key];
     function add(error,data){
       if(generation!==subtitleGeneration)return;
-      if(error){piAddSubtitleOption(error.message,'pi-os-unavailable',true);return;}
+      if(error){piAddSubtitleOption(error.message,'pi-os-unavailable',true);piSettleSubtitleSearch(session);return;}
       var rows=piSubtitleRows(data,source,query);
       if(!rows.length)piAddSubtitleOption('OpenSubtitles · no matches','pi-os-empty',true);
       rows.forEach(function(row){piAddSubtitleOption('OpenSubtitles · '+row.label,'pi-os:'+row.id);});
       var select=el('subtitleSelect');
-      if(rows.length&&pref('piAutoSubtitles','on')!=='off'&&subtitleFetch===initialFetch&&!select.value){
+      if(rows.length&&pref('piAutoSubtitles','on')!=='off'&&subtitleFetch===initialFetch&&!select.value&&!session.manual){
         select.value='pi-os:'+rows[0].id;
         fetchSubs(select.value);
-      }
+      }else if(!select.value)piSettleSubtitleSearch(session);
     }
     if(hit&&hit.result&&Date.now()-hit.at<15*60000){add(null,hit.result);return;}
     if(hit&&hit.pending){hit.pending.push(add);return;}
