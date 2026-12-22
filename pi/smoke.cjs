@@ -13,7 +13,7 @@ const fs = require('node:fs');
     const cloudRows=new Map();
     page.on('pageerror', error => { failures.push(error.message); console.error(error); });
     const html = fs.readFileSync(process.argv[2], 'utf8').replace('var saved=piProfile;',
-      'window.piTest={api,piMerge,piTraktRows,piRank,piValidAddon,piClean,getMeta,piCloudConfig,piCloudMerge,piViewingDate,piDecorateDetail,piTraktRows,piDiscoverRecommendations,piCard,piSRTCues,piSubtitleQuery,piSubtitleRows,piSeasonalCollections,piTrendingCollections,piPreference,piSizeGrids,showPage:show,piSync,piCloudHTTP,searchSubs:loadSubtitleSources,fetchSubs:fetchSubs,cues:function(){return cues;},owner:function(){return nativeOwner;}};var saved=piProfile;');
+      'window.piTest={api,piMerge,piTraktRows,piRank,piValidAddon,piClean,getMeta,piCloudConfig,piCloudMerge,piViewingDate,piDecorateDetail,piTraktRows,piDiscoverRecommendations,piCard,piSRTCues,piSubtitleQuery,piSubtitleRows,piSeasonalCollections,piTrendingCollections,piPreference,piSizeGrids,openDetail:detail,piSearchPoster,showPage:show,piSync,piCloudHTTP,searchSubs:loadSubtitleSources,fetchSubs:fetchSubs,cues:function(){return cues;},owner:function(){return nativeOwner;}};var saved=piProfile;');
     await page.route('**/*', async route => {
       const url = new URL(route.request().url());
       if(url.hostname==='fixture.supabase.co'){
@@ -41,6 +41,8 @@ const fs = require('node:fs');
       if (url.hostname !== 'api.themoviedb.org') return route.abort();
       let data = {results:[], total_pages:1};
       if (url.pathname.includes('/find/tt0000011')) data = {tv_results:[{id:9}]};
+      else if (url.pathname.includes('/find/tt0000022')) data = {movie_results:[{id:8}]};
+      else if (url.pathname.endsWith('/movie/8')) data = {id:8,title:'Fixture movie',overview:'Movie artwork and membership fixture.',genres:[],poster_path:'/fixture.jpg'};
       else if (url.pathname.endsWith('/tv/9')) data = {id:9,name:'Fixture series',genres:[],seasons:[{season_number:0},{season_number:2}]};
       else if (url.pathname.includes('/tv/9/season/')) data = {episodes:[{episode_number:1,name:'Fixture episode',air_date:'2023-01-01'}]};
       return route.fulfill({json:data});
@@ -54,6 +56,9 @@ const fs = require('node:fs');
           window.piRequests.push(action);
           setTimeout(() => {
             let result = [];
+            if(action==='posterThumbnail'&&String(value).endsWith('/fixture.jpg')){
+              result='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="150"><rect width="100" height="150" fill="#466"/></svg>');
+            }
             if(action==='subtitleGet')result={key:'fixture-key'};
             if(action==='osSearch')result={data:[{attributes:{language:'en',release:'Fixture',files:[{file_id:55}]}}]};
             if(action==='osDownload')result={text:'1\n00:00:02,500 --> 00:00:04,000\nFixture line\n',remaining:9};
@@ -142,6 +147,19 @@ const fs = require('node:fs');
       const offSeason=!p.piSeasonalCollections(new Date(2026,4,10)).some(row=>row.id==='christmas');
       const dropdown=document.querySelector('.piCollectionSelect');
       const collectionCount=dropdown.options.length;
+      const bridgeBefore=window.piRequests.filter(x=>x==='posterThumbnail').length;
+      const start=performance.now();
+      const revisited=p.piCard(fixture,media);
+      for(let i=0;i<100&&!revisited.querySelector('.piArtReady');i++)await delay(5);
+      const warmFixtureMs=Math.round(performance.now()-start);
+      const cacheReused=!!revisited.querySelector('.piArtReady')&&bridgeBefore===window.piRequests.filter(x=>x==='posterThumbnail').length;
+      const search=document.createElement('div');
+      search.innerHTML='<button></button>';search.id='piSearchFixture';
+      document.getElementById('homeSearchResults').appendChild(search);
+      p.showPage('homeSearchPanel');
+      p.piSearchPoster(search.firstElementChild,{id:8,title:'Search fixture',poster_path:'/fixture.jpg'},'movie');
+      const searchRect=search.firstElementChild.getBoundingClientRect();
+      p.showPage('homePanel');
       const artwork=!!card.querySelector('.piArtReady')&&card.querySelector('.piArtFrame span').hidden;
       const fallbackTitle=!fallback.querySelector('.piArtFrame span').hidden;
       p.searchSubs('series','tt123:2:4',{});
@@ -152,11 +170,15 @@ const fs = require('node:fs');
       for(let i=0;i<60&&!p.cues().length;i++)await delay(10);
       p.fetchSubs('pi-os:55');
       const line=p.cues()[0];
-      return {artwork,fallbackTitle,menuRemoved,collectionCount,normal,hasSubtitle,christmas,offSeason,
+      return {artwork,fallbackTitle,menuRemoved,collectionCount,normal,hasSubtitle,christmas,offSeason,cacheReused,warmFixtureMs,searchWidth:searchRect.width,searchHeight:searchRect.height,
         cueStart:line&&line.start,cueText:line&&line.text,downloads:window.piRequests.filter(x=>x==='osDownload').length};
     });
 
     assert.ok(visual.artwork && visual.fallbackTitle && visual.menuRemoved && visual.hasSubtitle);
+    assert.ok(visual.cacheReused);
+    assert.equal(visual.searchWidth,126);
+    assert.equal(visual.searchHeight,189);
+    console.log('Warm fixture poster reveal in '+visual.warmFixtureMs+' ms with no additional native request.');
     assert.ok(visual.collectionCount>=26&&visual.christmas&&visual.offSeason);
     assert.deepEqual(results.cycleStates,['liked','disliked','neutral','liked']);
     assert.equal(results.legacyLike,'liked');
@@ -193,6 +215,24 @@ const fs = require('node:fs');
     assert.deepEqual(results.episodeIDs,['tt0000011:0:1','tt0000011:2:1']);
     assert.deepEqual(results.ranked,[2,1]);
     assert.ok(results.canInstall && results.rejectsHTTP && results.sanitized);
+    for(const [kind,id,initial] of [['movie','tt0000022',false],['series','tt0000011',true]]){
+      await page.evaluate(([kind,id])=>piTest.openDetail({id,type:kind,name:'Fixture '+kind}),[kind,id]);
+      const button=page.locator('#detail button.libraryIcon');
+      await button.waitFor({state:'visible'});
+      const glyph=()=>button.locator('svg path').getAttribute('d');
+      assert.equal(await glyph(),initial?'m5 12 4 4L19 6':'M5 12h14M12 5v14');
+      if(process.env.PI_CAPTURE_DIR){
+        fs.mkdirSync(process.env.PI_CAPTURE_DIR,{recursive:true});
+        await page.locator('#detail .heroActions').screenshot({path:process.env.PI_CAPTURE_DIR+'/'+kind+'-library-'+(initial?'tick':'plus')+'.png'});
+      }
+      await button.click();
+      await page.waitForFunction(expected=>document.querySelector('#detail .libraryIcon').getAttribute('aria-pressed')===String(expected),!initial);
+      assert.equal(await glyph(),initial?'M5 12h14M12 5v14':'m5 12 4 4L19 6');
+      if(process.env.PI_CAPTURE_DIR)
+        await page.locator('#detail .heroActions').screenshot({path:process.env.PI_CAPTURE_DIR+'/'+kind+'-library-'+(initial?'plus':'tick')+'.png'});
+      await button.click();
+      await page.waitForFunction(expected=>document.querySelector('#detail .libraryIcon').getAttribute('aria-pressed')===String(expected),initial);
+    }
     if(process.env.PI_CAPTURE_DIR){
       fs.mkdirSync(process.env.PI_CAPTURE_DIR,{recursive:true});
       await page.evaluate(()=>document.querySelector('#detail .piPreference').scrollIntoView({block:'center'}));

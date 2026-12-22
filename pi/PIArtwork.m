@@ -1,15 +1,40 @@
 #import "PIArtwork.h"
+#import <ImageIO/ImageIO.h>
 
-@interface PIArtworkSessionGuard : NSObject <NSURLSessionTaskDelegate>
+@interface PIArtworkSessionGuard : NSObject <NSURLSessionDataDelegate>
 @end
 
 @implementation PIArtworkSessionGuard
+- (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)task
+    willCacheResponse:(NSCachedURLResponse *)response
+    completionHandler:(void (^)(NSCachedURLResponse *))completionHandler {
+    completionHandler(nil);
+}
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task
     willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLRequest *)request
     completionHandler:(void (^)(NSURLRequest *))completionHandler {
     completionHandler(nil);
 }
 @end
+
+static BOOL PIArtworkComplete(NSData *data, NSURLResponse *response) {
+    if (data.length < 12 || data.length > 600*1024) return NO;
+    NSString *mime = response.MIMEType.lowercaseString;
+    if (![@[@"image/jpeg",@"image/png",@"image/webp"] containsObject:mime ?: @""]) return NO;
+    const unsigned char *bytes = data.bytes;
+    if ([mime isEqual:@"image/jpeg"] && (bytes[data.length-2]!=0xff || bytes[data.length-1]!=0xd9)) return NO;
+    NSDictionary *options = @{(__bridge id)kCGImageSourceShouldCache:@NO};
+    CGImageSourceRef source = CGImageSourceCreateWithData((__bridge CFDataRef)data,(__bridge CFDictionaryRef)options);
+    if (!source) return NO;
+    NSDictionary *properties = CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(source,0,NULL));
+    NSUInteger width = [properties[(__bridge id)kCGImagePropertyPixelWidth] unsignedIntegerValue];
+    NSUInteger height = [properties[(__bridge id)kCGImagePropertyPixelHeight] unsignedIntegerValue];
+    BOOL complete = CGImageSourceGetStatus(source)==kCGImageStatusComplete &&
+        CGImageSourceGetStatusAtIndex(source,0)==kCGImageStatusComplete &&
+        width>0 && height>0 && width<=1600 && height<=2400;
+    CFRelease(source);
+    return complete;
+}
 
 void PIArtworkRequest(id value, void (^reply)(id, NSString *)) {
     NSString *input = [value isKindOfClass:NSString.class] ? value : @"";
@@ -33,29 +58,33 @@ void PIArtworkRequest(id value, void (^reply)(id, NSString *)) {
         config.timeoutIntervalForResource = 12;
         session = [NSURLSession sessionWithConfiguration:config delegate:[PIArtworkSessionGuard new] delegateQueue:nil];
     });
-    NSURLRequest *request = [NSURLRequest requestWithURL:url cachePolicy:NSURLRequestReturnCacheDataElseLoad timeoutInterval:10];
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url
+        cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:10];
+    [request setValue:@"image/jpeg,image/png" forHTTPHeaderField:@"Accept"];
     void (^complete)(NSData *, NSURLResponse *) = ^(NSData *data, NSURLResponse *response) {
-        NSString *mime = response.MIMEType.lowercaseString;
-        BOOL allowed = [@[@"image/jpeg",@"image/png",@"image/webp"] containsObject:mime ?: @""];
-        NSString *encoded = allowed && data.length > 0 && data.length <= 600*1024 ?
-            [NSString stringWithFormat:@"data:%@;base64,%@",mime,[data base64EncodedStringWithOptions:0]] : nil;
+        NSString *encoded = data.length ?
+            [NSString stringWithFormat:@"data:%@;base64,%@",response.MIMEType.lowercaseString,[data base64EncodedStringWithOptions:0]] : nil;
         dispatch_async(dispatch_get_main_queue(), ^{ reply(encoded, encoded ? @"" : @"Thumbnail unavailable."); });
     };
-    NSCachedURLResponse *hit = [cache cachedResponseForRequest:request];
-    if (hit) {
-        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ complete(hit.data, hit.response); });
-        return;
-    }
-    [[session dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
-        if (error || ![response isKindOfClass:NSHTTPURLResponse.class] || [(NSHTTPURLResponse *)response statusCode] != 200) {
-            complete(nil,nil);
-            return;
-        }
-        NSString *mime = response.MIMEType.lowercaseString;
-        if (data.length > 0 && data.length <= 600*1024 &&
-            [@[@"image/jpeg",@"image/png",@"image/webp"] containsObject:mime ?: @""]) {
+    void (^fetch)(void) = ^{
+        [[session dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+            if (error || ![response isKindOfClass:NSHTTPURLResponse.class] ||
+                [(NSHTTPURLResponse *)response statusCode]!=200 || !PIArtworkComplete(data,response)) {
+                [cache removeCachedResponseForRequest:request];
+                complete(nil,nil);
+                return;
+            }
             [cache storeCachedResponse:[[NSCachedURLResponse alloc] initWithResponse:response data:data] forRequest:request];
+            complete(data,response);
+        }] resume];
+    };
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        NSCachedURLResponse *hit = [cache cachedResponseForRequest:request];
+        if (hit && PIArtworkComplete(hit.data,hit.response)) {
+            complete(hit.data,hit.response);
+        } else {
+            if (hit) [cache removeCachedResponseForRequest:request];
+            fetch();
         }
-        complete(data,response);
-    }] resume];
+    });
 }

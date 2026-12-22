@@ -20,18 +20,38 @@ function piArtPump(){
 }
 window.addEventListener('scroll',piArtPump,{passive:true});
 document.addEventListener('visibilitychange',piArtPump);
-var piThumbnailPending=Object.create(null);
+var piThumbnailPending=Object.create(null), piWarmPosters=new Map(), piWarmPostersSize=0;
+function piNormalizedPoster(url){
+  return piPoster(url)?url.replace(/\/t\/p\/(?:original|w(?:500|780|1280))\//,'/t/p/w342/'):'';
+}
+function piKeepWarmPoster(url,source){
+  if(source.length>400000)return;
+  if(piWarmPosters.has(url))piWarmPostersSize-=piWarmPosters.get(url).length;
+  piWarmPosters.delete(url);piWarmPosters.set(url,source);piWarmPostersSize+=source.length;
+  while(piWarmPostersSize>3*1024*1024||piWarmPosters.size>32){
+    var oldest=piWarmPosters.keys().next().value;
+    piWarmPostersSize-=piWarmPosters.get(oldest).length;piWarmPosters.delete(oldest);
+  }
+}
 function piThumbnail(url,done){
+  if(piWarmPosters.has(url)){
+    var warm=piWarmPosters.get(url);
+    piKeepWarmPoster(url,warm);
+    done(warm);
+    return;
+  }
   if(piThumbnailPending[url]){piThumbnailPending[url].push(done);return;}
   piThumbnailPending[url]=[done];
   piData('posterThumbnail',url,function(error,result){
     var callbacks=piThumbnailPending[url];
     delete piThumbnailPending[url];
-    callbacks.forEach(function(callback){callback(!error&&typeof result==='string'?result:url);});
+    var source=!error&&typeof result==='string'?result:url;
+    if(source!==url)piKeepWarmPoster(url,source);
+    callbacks.forEach(function(callback){callback(source);});
   });
 }
 function piPosterImage(media,image,label){
-  var id=media.id||media._id, stored=piPoster(media.poster)||piPoster(piArtCache[id]);
+  var id=media.id||media._id, stored=piNormalizedPoster(piArtCache[id])||piNormalizedPoster(media.poster);
   image.classList.add('piArtPending');
   function run(done){
     var tried=Object.create(null), lookedUp=false, total=0;
@@ -52,8 +72,13 @@ function piPosterImage(media,image,label){
       if(!url||tried[url]||total>=3)return resolve();
       tried[url]=true;total++;
       image.onload=function(){
-        image.classList.remove('piArtPending');image.classList.add('piArtReady');
-        label.hidden=true;piRememberPoster(id,url);complete();
+        function reveal(){
+          if(!image.naturalWidth||!image.naturalHeight){if(image.onerror)image.onerror();return;}
+          image.classList.remove('piArtPending');image.classList.add('piArtReady');
+          label.hidden=true;piRememberPoster(id,url);complete();
+        }
+        if(typeof image.decode==='function')image.decode().then(reveal,function(){if(image.onerror)image.onerror();});
+        else reveal();
       };
       image.onerror=function(){
         clearTimeout(timer);
@@ -83,12 +108,16 @@ function piPosterImage(media,image,label){
       entries.forEach(function(entry){
         if(!entry.isIntersecting)return;
         piArtObserver.unobserve(entry.target);
-        entry.target.piEnqueuePoster();
+        if(entry.target.piEnqueuePoster)entry.target.piEnqueuePoster();
       });
     },{rootMargin:'180px'});
     var bounds=image.getBoundingClientRect();
     if(bounds.width>0&&bounds.height>0&&bounds.bottom>0&&bounds.top<window.innerHeight)image.piEnqueuePoster();
-    else piArtObserver.observe(image);
+    else {
+      var target=image.parentNode&&image.parentNode.matches('.piArtFrame,.piSharedTile')?image.parentNode:image;
+      target.piEnqueuePoster=image.piEnqueuePoster;
+      piArtObserver.observe(target);
+    }
   }else image.piEnqueuePoster();
 }
 var piOldTMPoster=tmPoster;
@@ -118,6 +147,23 @@ function piRequestGrid(){
 }
 window.addEventListener('resize',piRequestGrid);
 window.addEventListener('orientationchange',piRequestGrid);
-var piShowPage=show;
-show=function(id){piShowPage(id);piRequestGrid();if(id==='discover'&&typeof piRefreshCollections==='function')piRefreshCollections();};
+var piShowPage=show, piDetailReturnScroll=null;
+show=function(id){
+  if(id==='player'&&!el('detail').hidden)piDetailReturnScroll=window.pageYOffset;
+  var returning=id==='detail'&&!el('player').hidden&&piDetailReturnScroll!==null;
+  piShowPage(id);
+  if(returning){window.scrollTo(0,piDetailReturnScroll);piDetailReturnScroll=null;}
+  piRequestGrid();
+  if(id==='discover'&&typeof piRefreshCollections==='function')piRefreshCollections();
+};
 piRequestGrid();
+
+function piSearchPoster(card,title,kind){
+  card.classList.add('piSearchPoster');
+  var name=title.title||title.name||'Title';
+  card.setAttribute('aria-label',name);
+  var frame=node('span','',card);frame.className='piArtFrame';
+  var label=node('span',name,frame), image=node('img','',frame);image.alt='';
+  piPosterImage({id:'tmdb:'+kind+':'+title.id,type:kind==='tv'?'series':'movie',
+    poster:tmdbImage(title.poster_path,'w342')},image,label);
+}

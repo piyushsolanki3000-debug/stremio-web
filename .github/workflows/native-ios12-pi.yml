@@ -18,6 +18,10 @@ jobs:
           key: mobilevlckit-3.7.4-arm64-${{ hashFiles('Vendor/MobileVLCKit/provenance.json') }}
       - name: Prepare verified MobileVLCKit 3.7.4
         run: python3 Vendor/MobileVLCKit/fetch-vlckit.py
+      - name: Verify complete native thumbnail decoding
+        run: |
+          clang -fobjc-arc pi/artwork-test.m -framework Foundation -framework ImageIO -framework CoreGraphics -o /tmp/pi-artwork-test
+          /tmp/pi-artwork-test
       - name: Build and verify the native IPA
         id: package
         run: bash pi/build.sh
@@ -75,7 +79,7 @@ jobs:
           PW_ENGINE=webkit PI_CAPTURE_DIR="$RUNNER_TEMP/pi-visuals" node pi/smoke.cjs /tmp/pi-test/Lite/index.html
       - uses: actions/upload-artifact@v4
         with:
-          name: PI-Build4-WebKit-fixtures
+          name: PI-Build6-WebKit-fixtures
           path: ${{ runner.temp }}/pi-visuals
           if-no-files-found: error
       - name: Exercise inherited playback policies with sanitizers

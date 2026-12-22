@@ -118,7 +118,7 @@ loadAccount=function(id,stay){
     show(stay?'settings':'homePanel');
     el('library').click();
     piData('libraryGet',null,function(readError,records){
-      if(!readError&&id===session){libraryItems=records;buildHome();piRenderLibraryExtras();piDiscoverRecommendations();}
+      if(!readError&&id===session){libraryItems=records;renderContinue();buildHome();piRenderLibraryExtras();piDiscoverRecommendations();}
     });
     if(error)account(error.message);
   });
@@ -591,12 +591,6 @@ function piDecorateDetail(m,meta,preview){
   }
   paint();
 }
-var piRenderMeta=renderMeta;
-renderMeta=function(m,meta,parent){
-  var result=piRenderMeta(m,meta,parent);
-  piDecorateDetail(m,meta,parent);
-  return result;
-};
 
 function piRecently(kind){
   var today=new Date(), start=new Date(today.getTime()-30*86400000);

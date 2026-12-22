@@ -11,7 +11,7 @@ html = html.replace(marker, Path("pi/independence.js").read_text() + "\n" + Path
 owner = "nativeOwner=localStorage.getItem('liteNativeOwner')||''"
 assert html.count(owner) == 1
 html = html.replace(owner, "nativeOwner=piProfile")
-html = html.replace('Native iPad edition', 'Project Independence · Build 5')
+html = html.replace('Native iPad edition', 'Project Independence · Build 6')
 html = html.replace('<h1>Stremio Lite</h1>', '<h1>Stremio Lite PI</h1>')
 html = html.replace("else alert('No IMDb identifier available');", "else piOriginalDetail(piTitle(title,kind));", 1)
 html = html.replace('Clear this saved playback position in Stremio?', 'Clear this saved playback position?')
@@ -37,6 +37,57 @@ catalog = catalog.replace("  more.onclick=loadPage;", """  more.onclick=loadPage
   }""",1)
 html=html[:catalog_start]+catalog+html[catalog_end:]
 html = html.replace("choice('subtitleSelect','External track');","choice('subtitleSelect','External — OpenSubtitles / add-ons');",1)
+# The legacy title callback inserts membership *after* renderMeta. Replace that
+# path itself so every resolved movie/series uses the PI action component.
+membership_start=html.index("membership.insertAdjacentHTML('afterbegin','<svg")
+membership_end=html.index("extraMeta(m,meta,d);",membership_start)
+html=html[:membership_start]+"piDecorateDetail(m,meta,preview);"+html[membership_end:]
+library_start=html.index("el('library').onclick=function(){")
+library_end=html.index("var homeSearchTimer",library_start)
+library=html[library_start:library_end]
+library=library.replace("renderContinue();liteBootDone();var out=el('libraryresults');out.textContent='';", """liteBootDone();var out=el('libraryresults');
+var signature=JSON.stringify(list.filter(function(m){return !m.removed;}).slice(0,200).map(function(m){
+  return [m._id,m.name,m.poster,m.type];
+}));
+if(out.piLibrarySignature===signature){filterLibrary();return;}
+out.piLibrarySignature=signature;out.textContent='';""",1)
+library=library.replace("window.scrollTo(0,0)}})})};","window.scrollTo(0,0)}});filterLibrary()})};",1)
+html=html[:library_start]+library+html[library_end:]
+trend_start=html.index("var grid=node('div','',root);grid.className='liteTrendingGrid';")
+trend_end=html.index("function runHomeSearch",trend_start)
+trend=html[trend_start:trend_end]
+orig="var b=node('button','',grid),im=node('img','',b);im.alt=t.title||t.name;im.src=tmdbImage(t.poster_path||t.profile_path,'w185');b.setAttribute('aria-label',im.alt);"
+assert orig in trend
+trend=trend.replace(orig,"""var b=node('button','',grid);
+if(t.media_type==='person'||kind==='person'){
+  var im=node('img','',b);im.alt=t.name;im.src=tmdbImage(t.profile_path,'w185');
+  b.setAttribute('aria-label',t.name||'Person');
+}else piSearchPoster(b,t,t.media_type||kind);""")
+html=html[:trend_start]+trend+html[trend_end:]
+search_start=html.index("function runHomeSearch")
+search_end=html.index("el('library').onclick",search_start) if "el('library').onclick" in html[search_start:] else html.index("homeSearchTimer=setTimeout",search_start)
+search=html[search_start:search_end]
+needle="node('strong',t.title||t.name,body);"
+assert needle in search
+search=search.replace(needle,needle+"""if(kind!=='person'){
+  im.remove();body.remove();piSearchPoster(b,t,kind);
+}""",1)
+html=html[:search_start]+search+html[search_end:]
+# Native X can close immediately. The closed event retains the confirmed
+# position and restores the shell using the existing library pipeline.
+html=html.replace("    done();\n  }\n};\n\nwindow.liteNativeOffline", """    done();
+  }
+  if(event==='closed'&&!rec.offline&&!el('player').hidden){
+    liteCancelled=true;
+    liteClosePanel();
+    exitExpanded();
+    show('detail');
+    var modal=el('detail').querySelector('.sourceModal');
+    if(modal)modal.hidden=true;
+  }
+};
+
+window.liteNativeOffline""",1)
 html = html.replace('Remove from Stremio library?', 'Remove from your library?')
 resume_start=html.index("action('Remove from Continue Watching'")
 resume_end=html.index("layer.onclick=",resume_start)
@@ -57,6 +108,11 @@ html=html.replace("node('h3',c.name,parent);var row=node('div','',parent);row.cl
 node('h3',c.name,section);var row=node('div','',section);row.className='relatedList';""",1)
 html=html.replace("meta.tmdbRating!=null?'TMDB '+Number(meta.tmdbRating).toFixed(1):meta.imdbRating?'IMDb '+meta.imdbRating:'',","",1)
 html=html.replace("if(best&&subtitleFetch===initialFetch&&!el('subtitleSelect').value)", "if(pref('piAutoSubtitles','on')!=='off'&&best&&subtitleFetch===initialFetch&&!el('subtitleSelect').value)",1)
+resume_memory_start=html.index("function nativeUIKitRememberResume(")
+resume_memory_end=html.index("function nativeUIKitCaptions(",resume_memory_start)
+resume_memory=html[resume_memory_start:resume_memory_end].replace("  renderContinue();",
+    "  requestAnimationFrame(function(){renderContinue();});",1)
+html=html[:resume_memory_start]+resume_memory+html[resume_memory_end:]
 html = html.replace('</head>', """<style>
 html body.detailView.compactTitleActions #detail .heroActions button.libraryIcon,
 html body.detailView.compactTitleActions #detail .heroActions button.heroDownload,
@@ -99,6 +155,9 @@ body.detailView #detail .relatedList .relatedCard img,.actorPanel .actorTitle im
 .actorPanel .actorTitle,.relatedSection .relatedCard{width:126px!important;min-width:126px!important;max-width:126px!important}
 .actorPanel .actorTitle>strong,.actorPanel .actorTitle>small{display:none}
 .actorPanel .actorTitle .piArtFrame{height:189px;padding:0}
+.actorPanel .actorTitle .piArtFrame img{
+  position:absolute!important;left:0;top:0;width:100%!important;height:100%!important;object-fit:cover!important
+}
 .piDetailCollection{box-sizing:border-box;max-width:100%}
 #piToast{
   position:fixed;z-index:100000;bottom:30px;left:50%;transform:translateX(-50%);
@@ -114,6 +173,19 @@ body.detailView #detail .relatedList .relatedCard img,.actorPanel .actorTitle im
 .piRecommendationTile{flex:0 0 126px}
 #searchTrending{max-height:none!important;overflow:visible!important}
 body.detailView #detail .relatedSection{padding:0!important;margin-left:0!important;margin-right:0!important}
+#homeSearchResults .piSearchPoster,.liteTrendingGrid .piSearchPoster{
+  display:block!important;flex:0 0 126px!important;width:126px!important;min-width:126px!important;
+  max-width:126px!important;height:189px!important;min-height:189px!important;margin:0!important;
+  padding:0!important;border:0!important;border-radius:6px!important;overflow:hidden;
+  background:#191919!important
+}
+#homeSearchResults .piSearchPoster .piArtFrame{width:126px!important;height:189px!important;padding:0!important}
+#homeSearchResults .piSearchPoster img,.liteTrendingGrid .piSearchPoster img{
+  display:block!important;width:126px!important;height:189px!important;object-fit:cover!important;border-radius:6px!important;
+  margin:0!important;padding:0!important
+}
+.liteTrendingGrid,#homeSearchResults{display:flex!important;flex-wrap:wrap;align-items:flex-start;justify-content:center}
+.liteTrendingGrid .piSearchPoster,#homeSearchResults .piSearchPoster{margin:5px!important}
 /* Flexbox keeps equal cells on iOS 12. Margin spacing avoids later flex-gap support. */
 #results,#serviceResults,#libraryresults,.piPosterGrid{
   display:flex!important;flex-wrap:wrap;align-items:flex-start;max-width:none!important;
@@ -148,6 +220,9 @@ native = native.replace('    NSURL *url = HTTPSURL(payload[@"url"]);', '''    NS
         [self send:@"__nativeReply" arguments:@[identifier, @403, @"", @"Legacy account access is read-only."]];
         return;
     }''', 1)
+native = native.replace('        if ([name isEqual:@"pause"] || [name isEqual:@"resume"]) {',
+                        '        if ([name isEqual:@"close"]) { [app.player close]; return; }\n'
+                        '        if ([name isEqual:@"pause"] || [name isEqual:@"resume"]) {',1)
 native = '#import "PIStore.h"\n#import "PISubtitles.h"\n#import "PIArtwork.h"\n' + native
 marker = '    if ([message.name isEqual:@"stremioAPI"]) {'
 assert native.count(marker) == 1
