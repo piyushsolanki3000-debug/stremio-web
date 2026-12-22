@@ -11,7 +11,7 @@ html = html.replace(marker, Path("pi/independence.js").read_text() + "\n" + Path
 owner = "nativeOwner=localStorage.getItem('liteNativeOwner')||''"
 assert html.count(owner) == 1
 html = html.replace(owner, "nativeOwner=piProfile")
-html = html.replace('Native iPad edition', 'Project Independence · Build 6')
+html = html.replace('Native iPad edition', 'Project Independence · Build 7')
 html = html.replace('<h1>Stremio Lite</h1>', '<h1>Stremio Lite PI</h1>')
 html = html.replace("else alert('No IMDb identifier available');", "else piOriginalDetail(piTitle(title,kind));", 1)
 html = html.replace('Clear this saved playback position in Stremio?', 'Clear this saved playback position?')
@@ -67,20 +67,25 @@ trend_end=html.index("function runHomeSearch",trend_start)
 trend=html[trend_start:trend_end]
 orig="var b=node('button','',grid),im=node('img','',b);im.alt=t.title||t.name;im.src=tmdbImage(t.poster_path||t.profile_path,'w185');b.setAttribute('aria-label',im.alt);"
 assert orig in trend
-trend=trend.replace(orig,"""var b=node('button','',grid);
-if(t.media_type==='person'||kind==='person'){
-  var im=node('img','',b);im.alt=t.name;im.src=tmdbImage(t.profile_path,'w185');
-  b.setAttribute('aria-label',t.name||'Person');
-}else piSearchPoster(b,t,t.media_type||kind);""")
+trend=trend.replace(".filter(function(t){return t.poster_path||t.profile_path})",
+                    ".filter(function(t){return t.poster_path||t.profile_path||t.media_type==='person'||kind==='person'})")
+trend=trend.replace(orig,"""var b=node('button','',grid), mediaKind=t.media_type||kind;
+piSearchPoster(b,t,mediaKind);
+if(mediaKind==='person'){
+  b.onclick=function(){actorProfile({name:t.name,tmdbId:t.id,image:{medium:tmdbImage(t.profile_path,'w185')}},el('homeSearchPanel'));};
+  return;
+}""")
 html=html[:trend_start]+trend+html[trend_end:]
 search_start=html.index("function runHomeSearch")
-search_end=html.index("el('library').onclick",search_start) if "el('library').onclick" in html[search_start:] else html.index("homeSearchTimer=setTimeout",search_start)
+search_end=html.index("el('homeSearchToggle').onclick",search_start)
 search=html[search_start:search_end]
-needle="node('strong',t.title||t.name,body);"
-assert needle in search
-search=search.replace(needle,needle+"""if(kind!=='person'){
-  im.remove();body.remove();piSearchPoster(b,t,kind);
-}""",1)
+search=search.replace("rows.forEach(function(t){", """var grid=node('div','',out);grid.className='liteTrendingGrid';
+rows.forEach(function(t){""",1)
+card_start=search.index("var b=node('button','',out);")
+card_end=search.index("b.onclick=function()",card_start)
+search=search[:card_start]+"""var b=node('button','',grid),kind=t.media_type,url=tmdbImage(t.profile_path||t.poster_path,'w185');
+piSearchPoster(b,t,kind);
+"""+search[card_end:]
 html=html[:search_start]+search+html[search_end:]
 # Native X can close immediately. The closed event retains the confirmed
 # position and restores the shell using the existing library pipeline.
@@ -200,19 +205,15 @@ body.detailView #detail .relatedList .relatedCard img,.actorPanel .actorTitle im
 .piRecommendationTile{flex:0 0 126px}
 #searchTrending{max-height:none!important;overflow:visible!important}
 body.detailView #detail .relatedSection{padding:0!important;margin-left:0!important;margin-right:0!important}
-#homeSearchResults .piSearchPoster,.liteTrendingGrid .piSearchPoster{
-  display:block!important;flex:0 0 126px!important;width:126px!important;min-width:126px!important;
-  max-width:126px!important;height:189px!important;min-height:189px!important;margin:0!important;
-  padding:0!important;border:0!important;border-radius:6px!important;overflow:hidden;
-  background:#191919!important
+/* Reuse the historical Search grid (three/six columns and an 8px gap).
+   Full grid width keeps the tracks stable on incomplete rows. */
+#homeSearchResults .liteTrendingGrid{width:100%;align-items:start}
+#homeSearchResults .piSearchPoster{min-width:0;min-height:0;border:0;text-align:center}
+#homeSearchResults .piSearchPoster .piArtFrame{border-radius:7px}
+#homeSearchResults .piSearchPerson img{object-fit:contain}
+#homeSearchResults .piSearchPersonName{
+  display:block;margin-top:4px;padding:0 3px 4px;white-space:normal;overflow-wrap:break-word
 }
-#homeSearchResults .piSearchPoster .piArtFrame{width:126px!important;height:189px!important;padding:0!important}
-#homeSearchResults .piSearchPoster img,.liteTrendingGrid .piSearchPoster img{
-  display:block!important;width:126px!important;height:189px!important;object-fit:cover!important;border-radius:6px!important;
-  margin:0!important;padding:0!important
-}
-.liteTrendingGrid,#homeSearchResults{display:flex!important;flex-wrap:wrap;align-items:flex-start;justify-content:center}
-.liteTrendingGrid .piSearchPoster,#homeSearchResults .piSearchPoster{margin:5px!important}
 /* Flexbox keeps equal cells on iOS 12. Margin spacing avoids later flex-gap support. */
 #results,#serviceResults,#libraryresults,.piPosterGrid{
   display:flex!important;flex-wrap:wrap;align-items:flex-start;max-width:none!important;

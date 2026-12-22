@@ -79,7 +79,7 @@ jobs:
           PW_ENGINE=webkit PI_CAPTURE_DIR="$RUNNER_TEMP/pi-visuals" node pi/smoke.cjs /tmp/pi-test/Lite/index.html
       - uses: actions/upload-artifact@v4
         with:
-          name: PI-Build6-WebKit-fixtures
+          name: PI-Build7-WebKit-fixtures
           path: ${{ runner.temp }}/pi-visuals
           if-no-files-found: error
       - name: Exercise inherited playback policies with sanitizers

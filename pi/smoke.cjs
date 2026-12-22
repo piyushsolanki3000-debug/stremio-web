@@ -45,6 +45,16 @@ const fs = require('node:fs');
       else if (url.pathname.endsWith('/movie/8')) data = {id:8,title:'Fixture movie',overview:'Movie artwork and membership fixture.',genres:[],poster_path:'/fixture.jpg'};
       else if (url.pathname.endsWith('/tv/9')) data = {id:9,name:'Fixture series',genres:[],seasons:[{season_number:0},{season_number:2}]};
       else if (url.pathname.includes('/tv/9/season/')) data = {episodes:[{episode_number:1,name:'Fixture episode',air_date:'2023-01-01'}]};
+      const search=/(?:trending|search)\/(all|multi|movie|tv|person)(?:\/week)?$/.exec(url.pathname);
+      if(search){
+        const kinds=search[1]==='all'||search[1]==='multi'?['movie','tv','person']:[search[1]];
+        data={results:Array.from({length:8},(_,index)=>{
+          const kind=kinds[index%kinds.length];
+          const name=kind+' '+(index+1);
+          if(kind==='person')return {id:100+index,media_type:kind,name,profile_path:index===7?null:'/fixture.jpg'};
+          return {id:100+index,media_type:kind,[kind==='tv'?'name':'title']:name,poster_path:'/fixture.jpg'};
+        })};
+      }
       return route.fulfill({json:data});
     });
     await page.addInitScript(() => {
@@ -153,13 +163,6 @@ const fs = require('node:fs');
       for(let i=0;i<100&&!revisited.querySelector('.piArtReady');i++)await delay(5);
       const warmFixtureMs=Math.round(performance.now()-start);
       const cacheReused=!!revisited.querySelector('.piArtReady')&&bridgeBefore===window.piRequests.filter(x=>x==='posterThumbnail').length;
-      const search=document.createElement('div');
-      search.innerHTML='<button></button>';search.id='piSearchFixture';
-      document.getElementById('homeSearchResults').appendChild(search);
-      p.showPage('homeSearchPanel');
-      p.piSearchPoster(search.firstElementChild,{id:8,title:'Search fixture',poster_path:'/fixture.jpg'},'movie');
-      const searchRect=search.firstElementChild.getBoundingClientRect();
-      p.showPage('homePanel');
       const artwork=!!card.querySelector('.piArtReady')&&card.querySelector('.piArtFrame span').hidden;
       const fallbackTitle=!fallback.querySelector('.piArtFrame span').hidden;
       p.searchSubs('series','tt123:2:4',{});
@@ -170,14 +173,12 @@ const fs = require('node:fs');
       for(let i=0;i<60&&!p.cues().length;i++)await delay(10);
       p.fetchSubs('pi-os:55');
       const line=p.cues()[0];
-      return {artwork,fallbackTitle,menuRemoved,collectionCount,normal,hasSubtitle,christmas,offSeason,cacheReused,warmFixtureMs,searchWidth:searchRect.width,searchHeight:searchRect.height,
+      return {artwork,fallbackTitle,menuRemoved,collectionCount,normal,hasSubtitle,christmas,offSeason,cacheReused,warmFixtureMs,
         cueStart:line&&line.start,cueText:line&&line.text,downloads:window.piRequests.filter(x=>x==='osDownload').length};
     });
 
     assert.ok(visual.artwork && visual.fallbackTitle && visual.menuRemoved && visual.hasSubtitle);
     assert.ok(visual.cacheReused);
-    assert.equal(visual.searchWidth,126);
-    assert.equal(visual.searchHeight,189);
     console.log('Warm fixture poster reveal in '+visual.warmFixtureMs+' ms with no additional native request.');
     assert.ok(visual.collectionCount>=26&&visual.christmas&&visual.offSeason);
     assert.deepEqual(results.cycleStates,['liked','disliked','neutral','liked']);
@@ -256,6 +257,63 @@ const fs = require('node:fs');
       await page.waitForTimeout(150);
       await page.screenshot({path:process.env.PI_CAPTURE_DIR+'/library.png'});
     }
+    const baseline=process.env.PI_SEARCH_BASELINE==='1';
+    const searchInput=page.locator('#homeSearch');
+    const panel=page.locator('#homeSearchPanel');
+    await page.reload({waitUntil:'domcontentloaded'});
+    await page.waitForFunction(() => !document.querySelector('#homePanel').hidden);
+    await page.locator('#homeSearchToggle').evaluate(button=>button.click());
+    for(const [width,height] of [[768,1024],[1024,768]]){
+      await page.setViewportSize({width,height});
+      for(const query of ['', 'fixture']){
+        for(const filter of ['All','Movies','TV','People']){
+          await searchInput.fill(query);
+          await panel.getByRole('button',{name:filter,exact:true}).click();
+          await page.waitForFunction(({query,filter,baseline})=>{
+            const expected=query?'Select a result':'Trending this week';
+            const results=document.getElementById('homeSearchResults');
+            const first=results.querySelector('button');
+            return document.getElementById('homeSearchStatus').textContent===expected&&first&&
+              (filter==='Movies'||filter==='All'?'movie':filter==='TV'?'tv':'person')===
+              (first.getAttribute('aria-label')||first.textContent||'').trim().split(' ')[0]&&
+              results.querySelectorAll('button').length===(baseline&&!query&&filter==='People'?7:8);
+          },{query,filter,baseline});
+          const frames=panel.locator('#homeSearchResults .piArtFrame');
+          if(!baseline){
+            const rects=await frames.evaluateAll(nodes=>nodes.map(node=>{
+              const {x,y,width,height}=node.getBoundingClientRect();
+              return {x,y,width,height};
+            }));
+            assert.equal(rects.length,8);
+            const a=rects[0],b=rects[1],lower=rects[6];
+            assert.ok(Math.abs(a.width*1.5-a.height)<1);
+            assert.ok(rects.every(r=>Math.abs(r.width-a.width)<1&&Math.abs(r.height-a.height)<1));
+            assert.ok(Math.abs(b.x-a.x-a.width-8)<1);
+            assert.ok(Math.abs(lower.x-a.x)<1&&lower.y>=a.y+a.height+7);
+            const grid=await panel.locator('.liteTrendingGrid').boundingBox();
+            assert.ok(Math.abs(a.x-grid.x)<1&&Math.abs((rects[5].x+rects[5].width)-(grid.x+grid.width))<1);
+            const people=panel.locator('.piSearchPerson');
+            assert.equal(await people.count(),filter==='People'?8:filter==='All'?2:0);
+            assert.equal(await panel.locator('.piSearchPersonName').count(),await people.count());
+            if(filter==='People'){
+              assert.equal(await people.last().locator('.piArtFrame span').textContent(),'person 8');
+              assert.equal(await people.last().locator('.piArtFrame img').getAttribute('src'),null);
+            }
+            await page.waitForFunction(()=>document.querySelector('#homeSearchResults .piArtReady'));
+          }
+          if(process.env.PI_CAPTURE_DIR&&['All','People'].includes(filter)){
+            await panel.screenshot({path:process.env.PI_CAPTURE_DIR+'/search-'+width+'-'+(query?'query':'trending')+'-'+filter.toLowerCase()+'.png'});
+          }
+          if(!baseline&&filter==='People'){
+            await panel.locator('.piSearchPerson').first().click();
+            const dialog=panel.getByRole('dialog',{name:'person 1'});
+            await dialog.waitFor();
+            await dialog.getByRole('button',{name:'Close filmography'}).click();
+          }
+        }
+      }
+    }
+    console.log('Search filters, card geometry and person filmography checked at both iPad orientations.');
     assert.deepEqual(legacy,[]);
     assert.deepEqual(failures,[]);
     console.log('PI shell opened without legacy authentication. TMDB episode mapping, progress merge, ranking, HTTPS manifest validation, artwork fallbacks, equal circular actions, three-state preference, menu removal, selected subtitle cues and caching passed with fixtures.');

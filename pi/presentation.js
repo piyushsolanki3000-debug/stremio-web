@@ -61,7 +61,7 @@ function piPosterImage(media,image,label){
       clearTimeout(timer);image.onload=image.onerror=null;done();
     }
     function resolve(){
-      if(lookedUp||!tmdbKey()||!image.isConnected||liteNativeIsolating())return complete();
+      if(lookedUp||media.type==='person'||!tmdbKey()||!image.isConnected||liteNativeIsolating())return complete();
       lookedUp=true;
       tmdbFind({id:id,type:media.type},function(error,title){
         var poster=!error&&title&&tmdbImage(title.poster_path,'w342');
@@ -168,6 +168,10 @@ function piSearchPoster(card,title,kind){
   card.setAttribute('aria-label',name);
   var frame=node('span','',card);frame.className='piArtFrame';
   var label=node('span',name,frame), image=node('img','',frame);image.alt='';
-  piPosterImage({id:'tmdb:'+kind+':'+title.id,type:kind==='tv'?'series':'movie',
-    poster:tmdbImage(title.poster_path,'w342')},image,label);
+  if(kind==='person'){
+    card.classList.add('piSearchPerson');
+    node('span',name,card).className='piSearchPersonName';
+  }
+  piPosterImage({id:'tmdb:'+kind+':'+title.id,type:kind==='tv'?'series':kind,
+    poster:kind==='person'?tmdbImage(title.profile_path,'w185'):tmdbImage(title.poster_path,'w342')},image,label);
 }

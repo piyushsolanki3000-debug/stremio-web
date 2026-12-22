@@ -6,7 +6,7 @@
 <key>CFBundleName</key><string>Stremio Lite PI</string>
 <key>CFBundleDisplayName</key><string>Stremio Lite PI</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>6</string>
+<key>CFBundleVersion</key><string>7</string>
 <key>CFBundleShortVersionString</key><string>0.6.0</string>
 <key>MinimumOSVersion</key><string>12.0</string>
 <key>CFBundleIcons~ipad</key><dict><key>CFBundlePrimaryIcon</key><dict>
