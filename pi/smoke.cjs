@@ -13,7 +13,7 @@ const fs = require('node:fs');
     const cloudRows=new Map();
     page.on('pageerror', error => { failures.push(error.message); console.error(error); });
     const html = fs.readFileSync(process.argv[2], 'utf8').replace('var saved=piProfile;',
-      'window.piTest={api,piMerge,piTraktRows,piRank,piValidAddon,piClean,getMeta,piCloudConfig,piCloudMerge,piViewingDate,piDecorateDetail,piTraktRows,piDiscoverRecommendations,piCard,piSRTCues,piSubtitleQuery,piSubtitleRows,piPreference,piSizeGrids,showPage:show,piSync,piCloudHTTP,searchSubs:loadSubtitleSources,fetchSubs:fetchSubs,cues:function(){return cues;},owner:function(){return nativeOwner;}};var saved=piProfile;');
+      'window.piTest={api,piMerge,piTraktRows,piRank,piValidAddon,piClean,getMeta,piCloudConfig,piCloudMerge,piViewingDate,piDecorateDetail,piTraktRows,piDiscoverRecommendations,piCard,piSRTCues,piSubtitleQuery,piSubtitleRows,piSeasonalCollections,piTrendingCollections,piPreference,piSizeGrids,showPage:show,piSync,piCloudHTTP,searchSubs:loadSubtitleSources,fetchSubs:fetchSubs,cues:function(){return cues;},owner:function(){return nativeOwner;}};var saved=piProfile;');
     await page.route('**/*', async route => {
       const url = new URL(route.request().url());
       if(url.hostname==='fixture.supabase.co'){
@@ -136,8 +136,10 @@ const fs = require('node:fs');
       card.dispatchEvent(new Event('touchstart',{bubbles:true}));
       await delay(550);
       card.click();
-      const menuRemoved=!document.querySelector('.piContextMenu,.piContextAccess,.resumeInfo:not([hidden])')||
-        [...document.querySelectorAll('.resumeInfo')].every(button=>getComputedStyle(button).display==='none');
+      const menuRemoved=!document.querySelector('.piContextMenu,.piContextAccess')&&
+        [...document.querySelectorAll('.resumeInfo')].every(button=>!!button.closest('#continueList'));
+      const christmas=p.piSeasonalCollections(new Date(2026,11,25)).some(row=>row.id==='christmas');
+      const offSeason=!p.piSeasonalCollections(new Date(2026,4,10)).some(row=>row.id==='christmas');
       const dropdown=document.querySelector('.piCollectionSelect');
       const collectionCount=dropdown.options.length;
       const artwork=!!card.querySelector('.piArtReady')&&card.querySelector('.piArtFrame span').hidden;
@@ -150,11 +152,12 @@ const fs = require('node:fs');
       for(let i=0;i<60&&!p.cues().length;i++)await delay(10);
       p.fetchSubs('pi-os:55');
       const line=p.cues()[0];
-      return {artwork,fallbackTitle,menuRemoved,collectionCount,normal,hasSubtitle,
+      return {artwork,fallbackTitle,menuRemoved,collectionCount,normal,hasSubtitle,christmas,offSeason,
         cueStart:line&&line.start,cueText:line&&line.text,downloads:window.piRequests.filter(x=>x==='osDownload').length};
     });
+
     assert.ok(visual.artwork && visual.fallbackTitle && visual.menuRemoved && visual.hasSubtitle);
-    assert.ok(visual.collectionCount>=26);
+    assert.ok(visual.collectionCount>=26&&visual.christmas&&visual.offSeason);
     assert.deepEqual(results.cycleStates,['liked','disliked','neutral','liked']);
     assert.equal(results.legacyLike,'liked');
     assert.equal(results.circles.length,4);

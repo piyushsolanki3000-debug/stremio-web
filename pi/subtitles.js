@@ -1,5 +1,9 @@
 var piSubtitleCard=piSettingsCard('Subtitles');
 var piSubtitleMessage=node('p','OpenSubtitles.com · use your own API key. Search is optional.',piSubtitleCard);
+var piAutoSubtitle=node('input','',node('label','Automatically select subtitles',piSubtitleCard));
+piAutoSubtitle.type='checkbox';
+piAutoSubtitle.checked=pref('piAutoSubtitles','on')!=='off';
+piAutoSubtitle.onchange=function(){putPref('piAutoSubtitles',piAutoSubtitle.checked?'on':'off');};
 var piSubtitleLanguages=node('input','',node('label','Preferred languages',piSubtitleCard));
 piSubtitleLanguages.value=pref('piSubtitleLanguages','en');
 piSubtitleLanguages.onchange=function(){
@@ -83,17 +87,40 @@ function piSubtitleQuery(type,id,source){
   if(/^[0-9a-f]{16}$/i.test(hash||''))query.moviehash=hash;
   return query;
 }
-function piSubtitleRows(result,source){
-  var suggested=String((source.behaviorHints||{}).filename||'').toLowerCase().replace(/\.(mkv|mp4)$/,'');
+function piReleaseFingerprint(value){
+  var name=String(value||'').split(/[\\/]/).pop().toLowerCase().replace(/\.(mkv|mp4|m4v|srt|ass|vtt)$/,'');
+  var match=/(?:^|[^a-z0-9])s(\d{1,2})e(\d{1,3})(?:[^a-z0-9]|$)/i.exec(name);
+  var group=/-([a-z0-9]{2,18})$/i.exec(name);
+  return {name:name.replace(/[^a-z0-9]/g,''),season:match?Number(match[1]):null,episode:match?Number(match[2]):null,
+    group:group?group[1]:'',source:(name.match(/web[ ._-]?dl|web[ ._-]?rip|blu[ ._-]?ray|bdrip|hdtv/)||[''])[0].replace(/[^a-z]/g,''),
+    resolution:(name.match(/(?:480|720|1080|2160)p/)||[''])[0],
+    edition:(name.match(/extended|directors[ ._-]?cut|theatrical|remastered/)||[''])[0]};
+}
+function piSubtitleRows(result,source,query){
+  var video=piReleaseFingerprint((source.behaviorHints||{}).filename), expected=query||{};
+  var wanted=String(expected.languages||pref('piSubtitleLanguages','en')).split(',');
   var seen=Object.create(null);
   return (Array.isArray(result.data)?result.data:[]).reduce(function(out,row){
-    var a=row.attributes||{}, file=Array.isArray(a.files)&&a.files[0];
+    var a=row.attributes||{}, file=Array.isArray(a.files)&&a.files[0], details=a.feature_details||{};
     if(!file||!Number.isSafeInteger(file.file_id)||file.file_id<1||seen[file.file_id])return out;
+    var lang=String(a.language||'').toLowerCase(), language=wanted.indexOf(lang);
+    if(language<0)return out;
+    var release=String(a.release||file.file_name||'').slice(0,96), fingerprint=piReleaseFingerprint(release);
+    var season=expected.season_number!=null?Number(expected.season_number):video.season;
+    var episode=expected.episode_number!=null?Number(expected.episode_number):video.episode;
+    if((season!=null&&((fingerprint.season!=null&&fingerprint.season!==season)||
+        (details.season_number!=null&&Number(details.season_number)!==season)))||
+       (episode!=null&&((fingerprint.episode!=null&&fingerprint.episode!==episode)||
+        (details.episode_number!=null&&Number(details.episode_number)!==episode))))return out;
+    if(expected.imdb_id&&details.imdb_id&&Number(expected.imdb_id)!==Number(details.imdb_id))return out;
+    if(expected.parent_imdb_id&&details.parent_imdb_id&&Number(expected.parent_imdb_id)!==Number(details.parent_imdb_id))return out;
     seen[file.file_id]=true;
-    var release=String(a.release||file.file_name||'').slice(0,96);
-    var rank=(a.moviehash_match?10000:0)+(suggested&&release.toLowerCase().indexOf(suggested)>=0?5000:0)+
-      Math.min(Number(a.download_count)||0,1000);
-    out.push({id:file.file_id,label:String(a.language||'Subtitle')+' · '+release,rank:rank});return out;
+    var rank=(a.moviehash_match?50000:0)+(wanted.length-language)*3000+
+      (video.name&&fingerprint.name===video.name?2000:0)+(video.group&&fingerprint.group===video.group?900:0)+
+      (video.source&&fingerprint.source===video.source?450:0)+(video.resolution&&fingerprint.resolution===video.resolution?200:0)+
+      (video.edition&&fingerprint.edition===video.edition?150:0)+(a.from_trusted?100:0)+
+      Math.min(Number(a.download_count)||0,99);
+    out.push({id:file.file_id,label:lang+' · '+release,rank:rank});return out;
   },[]).sort(function(a,b){return b.rank-a.rank;}).slice(0,25);
 }
 function piAddSubtitleOption(label,value,disabled){
@@ -104,7 +131,7 @@ function piAddSubtitleOption(label,value,disabled){
 var piPreviousSubtitleSearch=loadSubtitleSources;
 loadSubtitleSources=function(type,id,source){
   piPreviousSubtitleSearch(type,id,source);
-  var generation=subtitleGeneration, query=piSubtitleQuery(type,id,source);
+  var generation=subtitleGeneration, initialFetch=subtitleFetch, query=piSubtitleQuery(type,id,source);
   if(piSubFile)piAddSubtitleOption('Local SRT','pi-local-srt');
   if(!query)return;
   piData('subtitleGet',null,function(error,configuration){
@@ -113,9 +140,14 @@ loadSubtitleSources=function(type,id,source){
     function add(error,data){
       if(generation!==subtitleGeneration)return;
       if(error){piAddSubtitleOption(error.message,'pi-os-unavailable',true);return;}
-      var rows=piSubtitleRows(data,source);
+      var rows=piSubtitleRows(data,source,query);
       if(!rows.length)piAddSubtitleOption('OpenSubtitles · no matches','pi-os-empty',true);
       rows.forEach(function(row){piAddSubtitleOption('OpenSubtitles · '+row.label,'pi-os:'+row.id);});
+      var select=el('subtitleSelect');
+      if(rows.length&&pref('piAutoSubtitles','on')!=='off'&&subtitleFetch===initialFetch&&!select.value){
+        select.value='pi-os:'+rows[0].id;
+        fetchSubs(select.value);
+      }
     }
     if(hit&&hit.result&&Date.now()-hit.at<15*60000){add(null,hit.result);return;}
     if(hit&&hit.pending){hit.pending.push(add);return;}
@@ -128,7 +160,7 @@ loadSubtitleSources=function(type,id,source){
     }
     piData('osSearch',query,function(error,result){
       var name=String((source.behaviorHints||{}).filename||'').replace(/\.(mkv|mp4|m4v)$/i,'');
-      if(error||piSubtitleRows(result,source).length||!name||query.query||generation!==subtitleGeneration){
+      if(error||piSubtitleRows(result,source,query).length||!name||query.query||generation!==subtitleGeneration){
         finish(error,result);return;
       }
       var fallback={query:name.replace(/[._]+/g,' ').slice(0,140),languages:query.languages,type:query.type};
@@ -137,6 +169,7 @@ loadSubtitleSources=function(type,id,source){
     });
   });
 };
+var piSubDownloadPending=Object.create(null);
 var piPreviousFetchSubs=fetchSubs;
 fetchSubs=function(url,keepEmbedded){
   if(!/^pi-(?:local-srt|os:\d+)$/.test(url||''))return piPreviousFetchSubs(url,keepEmbedded);
@@ -152,12 +185,15 @@ fetchSubs=function(url,keepEmbedded){
   if(url==='pi-local-srt'){install(null,piSubFile);return;}
   if(piSubTextCache[url]){install(null,piSubTextCache[url]);return;}
   el('subtitleStatus').textContent='Downloading selected subtitle…';
+  if(piSubDownloadPending[url]){piSubDownloadPending[url].push(install);return;}
+  piSubDownloadPending[url]=[install];
   piData('osDownload',{id:Number(url.slice(6))},function(error,result){
-    if(error){install(error);return;}
+    var callbacks=piSubDownloadPending[url];delete piSubDownloadPending[url];
+    if(error){callbacks.forEach(function(cb){cb(error);});return;}
     var entries=Object.keys(piSubTextCache);if(entries.length>=6)delete piSubTextCache[entries[0]];
     piSubTextCache[url]=result.text;
     piSubtitleQuota=result.remaining;
     if(typeof piSubtitleQuota==='number')piSubtitleMessage.textContent=piSubtitleQuota+' downloads remaining.';
-    install(null,result.text);
+    callbacks.forEach(function(cb){cb(null,result.text);});
   });
 };

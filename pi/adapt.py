@@ -7,11 +7,11 @@ shell = output / "Lite/index.html"
 html = shell.read_text()
 marker = "var saved=null;try{saved=localStorage.getItem('liteAuth')}catch(e){}"
 assert html.count(marker) == 1
-html = html.replace(marker, Path("pi/independence.js").read_text() + "\n" + Path("pi/cloud.js").read_text() + "\n" + Path("pi/presentation.js").read_text() + "\n" + Path("pi/subtitles.js").read_text() + "\nvar saved=piProfile;")
+html = html.replace(marker, Path("pi/independence.js").read_text() + "\n" + Path("pi/cloud.js").read_text() + "\n" + Path("pi/presentation.js").read_text() + "\n" + Path("pi/subtitles.js").read_text() + "\n" + Path("pi/collections.js").read_text() + "\nvar saved=piProfile;")
 owner = "nativeOwner=localStorage.getItem('liteNativeOwner')||''"
 assert html.count(owner) == 1
 html = html.replace(owner, "nativeOwner=piProfile")
-html = html.replace('Native iPad edition', 'Project Independence · Build 4')
+html = html.replace('Native iPad edition', 'Project Independence · Build 5')
 html = html.replace('<h1>Stremio Lite</h1>', '<h1>Stremio Lite PI</h1>')
 html = html.replace("else alert('No IMDb identifier available');", "else piOriginalDetail(piTitle(title,kind));", 1)
 html = html.replace('Clear this saved playback position in Stremio?', 'Clear this saved playback position?')
@@ -37,6 +37,26 @@ catalog = catalog.replace("  more.onclick=loadPage;", """  more.onclick=loadPage
   }""",1)
 html=html[:catalog_start]+catalog+html[catalog_end:]
 html = html.replace("choice('subtitleSelect','External track');","choice('subtitleSelect','External — OpenSubtitles / add-ons');",1)
+html = html.replace('Remove from Stremio library?', 'Remove from your library?')
+resume_start=html.index("action('Remove from Continue Watching'")
+resume_end=html.index("layer.onclick=",resume_start)
+resume=html[resume_start:resume_end]
+resume=resume.replace("}catch(e){}})", "}catch(e){}piToast('Removed from Continue Watching');})")
+html=html[:resume_start]+resume+html[resume_end:]
+actor_start=html.index("function tmdbActor(")
+actor_end=html.index("function ",html.index("var button=node('button','Show more titles',panel);",actor_start))
+actor=html[actor_start:actor_end]
+actor_art=actor.index("if(url){var im=node('img','',card)")
+actor_action=actor.index("card.onclick=",actor_art)
+actor=actor[:actor_art]+"""card.setAttribute('aria-label',t.title||t.name);
+var frame=node('span','',card);frame.className='piArtFrame';
+var label=node('span',t.title||t.name,frame), image=node('img','',frame);image.alt='';
+piPosterImage({id:'tmdb:'+kind+':'+t.id,type:kind==='tv'?'series':'movie',poster:url},image,label);"""+actor[actor_action:]
+html=html[:actor_start]+actor+html[actor_end:]
+html=html.replace("node('h3',c.name,parent);var row=node('div','',parent);row.className='relatedList';", """var section=node('section','',el('detail'));section.className='relatedSection piDetailCollection';
+node('h3',c.name,section);var row=node('div','',section);row.className='relatedList';""",1)
+html=html.replace("meta.tmdbRating!=null?'TMDB '+Number(meta.tmdbRating).toFixed(1):meta.imdbRating?'IMDb '+meta.imdbRating:'',","",1)
+html=html.replace("if(best&&subtitleFetch===initialFetch&&!el('subtitleSelect').value)", "if(pref('piAutoSubtitles','on')!=='off'&&best&&subtitleFetch===initialFetch&&!el('subtitleSelect').value)",1)
 html = html.replace('</head>', """<style>
 html body.detailView.compactTitleActions #detail .heroActions button.libraryIcon,
 html body.detailView.compactTitleActions #detail .heroActions button.heroDownload,
@@ -66,6 +86,26 @@ html body.detailView.compactTitleActions #detail .heroActions button.libraryIcon
 .piLibrarySegment button{flex:1}
 .piLibrarySegment button[aria-pressed=true]{background:#eee!important;color:#111!important}
 .piCollectionSelect{display:block;min-height:44px;max-width:100%;margin:8px 0;border:1px solid #555;background:#202020;color:#fff}
+:root{--pi-poster-width:126px;--pi-poster-height:189px;--pi-poster-radius:6px;--pi-poster-gap:10px}
+.homeExtraTile,.piPosterGrid .homeExtraTile{width:126px!important;flex:0 0 126px!important;max-width:100%}
+#results .tile,#serviceResults .tile,#libraryresults .tile,.piPosterGrid>div{
+  text-align:center
+}
+#results .tile img,#serviceResults .tile img,#libraryresults .tile img,
+body.detailView #detail .relatedList .relatedCard img,.actorPanel .actorTitle img{
+  width:126px!important;height:189px!important;max-width:126px!important;max-height:189px!important;
+  object-fit:cover;border-radius:6px!important
+}
+.actorPanel .actorTitle,.relatedSection .relatedCard{width:126px!important;min-width:126px!important;max-width:126px!important}
+.actorPanel .actorTitle>strong,.actorPanel .actorTitle>small{display:none}
+.actorPanel .actorTitle .piArtFrame{height:189px;padding:0}
+.piDetailCollection{box-sizing:border-box;max-width:100%}
+#piToast{
+  position:fixed;z-index:100000;bottom:30px;left:50%;transform:translateX(-50%);
+  max-width:85%;padding:9px 14px;border-radius:12px;background:rgba(20,20,20,.92);color:#fff;
+  font-size:14px;line-height:1.3;pointer-events:none;opacity:0;transition:opacity .2s ease
+}
+#piToast.piToastVisible{opacity:1}
 .piArtFrame{display:flex;position:relative;align-items:center;justify-content:center;text-align:center;
   width:100%;padding-bottom:150%;background:#191919;border-radius:6px;overflow:hidden}
 .piArtFrame>span{position:absolute;top:50%;left:6px;right:6px;transform:translateY(-50%)}
@@ -85,13 +125,13 @@ body.detailView #detail .relatedSection{padding:0!important;margin-left:0!import
   min-width:0!important;max-width:none!important;margin:5px!important;box-sizing:border-box
 }
 #serviceResults>button:not(.tile),#serviceResults>p{flex-basis:100%}
-#results .tile img,#serviceResults .tile img,#libraryresults .tile img{width:100%!important;height:auto!important;object-fit:cover}
+#results .tile img,#serviceResults .tile img,#libraryresults .tile img{width:126px!important;height:189px!important;object-fit:cover;border-radius:6px!important}
 .piPosterGrid .homeExtraTile{width:100%}
 .piSharedTile{position:relative;background:#191919!important;border:0!important;min-height:130px}
 .piSharedTile img.piArtPending{opacity:0}
 .piTileFallback{position:absolute;top:32%;left:8px;right:8px;text-align:center;color:#eee;font-size:13px;pointer-events:none}
 .piArtFrame .piArtPending{opacity:0}
-#continueList .resumeInfo,.piContextAccess,.piContextOverlay{display:none!important}
+.piContextAccess,.piContextOverlay{display:none!important}
 .piAddonRow{margin:8px 0;padding:10px;border-bottom:1px solid #383838}
 .piAddonRow small{display:block}
 #searchTrending,#homeSearchPanel,#homeSearchResults{max-height:none!important;overflow:visible!important}
@@ -108,7 +148,7 @@ native = native.replace('    NSURL *url = HTTPSURL(payload[@"url"]);', '''    NS
         [self send:@"__nativeReply" arguments:@[identifier, @403, @"", @"Legacy account access is read-only."]];
         return;
     }''', 1)
-native = '#import "PIStore.h"\n#import "PISubtitles.h"\n' + native
+native = '#import "PIStore.h"\n#import "PISubtitles.h"\n#import "PIArtwork.h"\n' + native
 marker = '    if ([message.name isEqual:@"stremioAPI"]) {'
 assert native.count(marker) == 1
 native = native.replace(marker, '''    if ([message.name isEqual:@"piData"]) {
@@ -118,6 +158,7 @@ native = native.replace(marker, '''    if ([message.name isEqual:@"piData"]) {
             [self send:@"__piReply" arguments:@[requestID, result ?: NSNull.null, error ?: @""]];
         };
         if ([String(body[@"action"]) hasPrefix:@"os"]) PISubtitleRequest(body, reply);
+        else if ([String(body[@"action"]) isEqual:@"posterThumbnail"]) PIArtworkRequest(body[@"value"], reply);
         else PIDataRequest(body, reply);
         return;
     }

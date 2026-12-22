@@ -528,22 +528,37 @@ function piThumb(button,state){
   button.dataset.preference=state;
   button.setAttribute('aria-label',state==='neutral'?'Preference: neutral. Mark liked':down?'Preference: disliked. Clear preference':'Preference: liked. Mark disliked');
 }
+var piToastTimer=0, piToastRemove=0;
+function piToast(message){
+  var toast=el('piToast');
+  if(!toast){
+    toast=node('div','',document.body);toast.id='piToast';
+    toast.setAttribute('role','status');toast.setAttribute('aria-live','polite');
+  }
+  clearTimeout(piToastTimer);clearTimeout(piToastRemove);
+  toast.textContent=message;
+  toast.classList.add('piToastVisible');
+  piToastTimer=setTimeout(function(){
+    toast.classList.remove('piToastVisible');
+    piToastRemove=setTimeout(function(){toast.textContent='';},220);
+  },2000);
+}
 function piDecorateDetail(m,meta,preview){
   var actions=preview.querySelector('.heroActions');
   if(!actions||actions.querySelector('.piWatched'))return;
   var item=libraryItems.find(function(row){return row._id===m.id;})||piNewItem(m,meta);
   var membership=actions.querySelector('.libraryIcon');
-  function toggle(edit){
+  function toggle(edit,message){
     var buttons=[membership,watched,liked].filter(Boolean);
     buttons.forEach(function(button){button.disabled=true;});
     piUpdateTitle(m,meta,edit,function(err,next){
       buttons.forEach(function(button){button.disabled=false;});
       if(err){alert(err.message);return;}
-      item=next;paint();
+      item=next;paint();if(message)piToast(message(next));
     });
   }
   if(membership)membership.onclick=function(){
-    toggle(function(row,now){var remove=!row.removed&&!row.temp;row.removed=remove;row.temp=false;row.piMembershipAt=now;});
+    toggle(function(row,now){var remove=!row.removed&&!row.temp;row.removed=remove;row.temp=false;row.piMembershipAt=now;},function(row){return row.removed?'Removed from Library':'Added to Library';});
   };
   var watched=piButton(actions,'',function(){
     if(m.type==='series'){
@@ -551,13 +566,13 @@ function piDecorateDetail(m,meta,preview){
     }
     toggle(function(row,now){
       row.piWatched=!piIsWatched(row);row.piWatchedAt=row.piWatched?now:'';
-    });
+    },function(row){return piIsWatched(row)?'Marked as watched':'Marked as unwatched';});
   });
   var liked=piButton(actions,'',function(){toggle(function(row,now){
     var state=piPreference(row);
     row.piPreference=state==='neutral'?'liked':state==='liked'?'disliked':'neutral';
     row.piLiked=row.piPreference==='liked';row.piLikedAt=row.piLiked?now:'';row.piPreferenceAt=now;
-  });});
+  },function(row){return row.piPreference==='liked'?'Thumbs up saved':row.piPreference==='disliked'?'Thumbs down saved':'Preference cleared';});});
   watched.className='piWatched piCircle';liked.className='piPreference piCircle';
   watched.innerHTML='<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="m5 12 4 4L19 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   function paint(){
@@ -628,7 +643,7 @@ function piCard(rail,m,mode){
   card.onclick=function(){detail(Object.assign({},m));};
   return card;
 }
-function piFill(rail,kind,path,recommend,curated){
+function piFill(rail,kind,path,recommend,curated,genre){
   if(recommend||curated){
     var languages=pref('piLanguages','en').split(',');
     if(languages.length===1&&/^discover\//.test(path))path+=(path.indexOf('?')<0?'?':'&')+'with_original_language='+languages[0];
@@ -638,7 +653,7 @@ function piFill(rail,kind,path,recommend,curated){
     if(busy||finished||!rail.isConnected||liteNativeIsolating())return;
     busy=true;
     var query=curated?path+(path.indexOf('?')<0?'?':'&')+'page='+page:path;
-    tmdb(query,function(error,data){
+    (curated?piCollectionFetch:tmdb)(query,function(error,data){
     busy=false;
     if(!rail.isConnected||liteNativeIsolating())return;
     if(error){
@@ -651,7 +666,7 @@ function piFill(rail,kind,path,recommend,curated){
     page++;
     var genreList=tmdbGenreLists[kind==='tv'?'series':'movie']||[];
     var titles=(data.results||[]).filter(function(row){
-      return !(recommend||curated)||languages.indexOf(row.original_language)>=0;
+      return (!genre||(row.genre_ids||[]).indexOf(genre)>=0)&&(!(recommend||curated)||languages.indexOf(row.original_language)>=0);
     }).map(function(row){
       var title=piTitle(row,kind);
       title.genres=(row.genre_ids||[]).map(function(id){
@@ -751,17 +766,9 @@ var piCollectionSelect=node('select','',piCollectionLabel);
 piCollectionSelect.className='piCollectionSelect';
 node('option','Choose a collection',piCollectionSelect).value='';
 var piCollectionResults=node('div','',piDiscoverPanel),piCollectionActions=[];
-piCollectionSelect.onchange=function(){
-  var index=Number(piCollectionSelect.value)-1;
-  if(index>=0&&piCollectionActions[index])piCollectionActions[index]();
-  else piCollectionResults.textContent='';
-};
 function piCollection(name,kind,path,recommend){
-  node('option',name,piCollectionSelect).value=String(piCollectionActions.length+1);
-  piCollectionActions.push(function(){
-    piCollectionResults.textContent='';
-    piFill(piRail(piCollectionResults,name),kind,path,recommend,true);
-  });
+  var id='permanent-'+kind+'-'+name.toLowerCase().replace(/[^a-z0-9]+/g,'-');
+  piCollectionActions.push({id:id,name:name,kind:kind,path:path,recommend:recommend});
 }
 piCollection('Classic Comedies','movie','discover/movie?with_genres=35&primary_release_date.lte=2000-12-31&sort_by=vote_average.desc&vote_count.gte=200',false);
 piCollection('Crime Thrillers','movie','discover/movie?with_genres=80,53&sort_by=popularity.desc',false);
@@ -804,8 +811,9 @@ piButton(piRecommendationSettings,'Reset Recommendations',function(){
 });
 function piRefreshPersonal(){
   if(liteNativeIsolating())return;
-  if(!el('homePanel').hidden)buildHome();
+  if(!el('homePanel').hidden)buildHome();else liteHomeBuildPending=true;
   piDiscoverRecommendations();
+  if(typeof piRenderCollectionOptions==='function'&&!el('discover').hidden)piRenderCollectionOptions();
 }
 function piDiscoverRecommendations(){
   [['discoverRecommendedMovies','movie'],['discoverRecommendedTV','tv']].forEach(function(config){
