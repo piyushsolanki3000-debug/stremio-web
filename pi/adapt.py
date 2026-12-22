@@ -19,6 +19,23 @@ html = html.replace("tile.setAttribute('data-name',m.name||'');", "tile.setAttri
 html = html.replace("node('p',list.length+' library records received',out);", "")
 html = html.replace("Sync progress to Stremio", "Save progress now").replace("Auto-sync progress to Stremio", "Automatically save progress")
 html = html.replace("'IMDb rating unavailable',body);ratings.className", "meta.tmdbRating!=null?'TMDB '+Number(meta.tmdbRating).toFixed(1)+'/10':'Rating unavailable',body);ratings.className",1)
+recommendation_start = html.index("  function recommendations(traktRows){")
+recommendation_end = html.index("  else recommendations([]);", recommendation_start) + len("  else recommendations([]);")
+html = html[:recommendation_start] + "  piDiscoverRecommendations();" + html[recommendation_end:]
+catalog_start = html.index("function browseTmdbRows(")
+catalog_end = html.index("el('serviceBrowse').onclick",catalog_start)
+catalog = html[catalog_start:catalog_end]
+catalog = catalog.replace("  root.textContent='';", """  if(root.piPagination)root.piPagination.disconnect();
+  root.textContent='';""",1)
+catalog = catalog.replace("    more.disabled=true;", "    if(more.disabled||!current()||liteNativeIsolating())return;\n    more.disabled=true;",1)
+catalog = catalog.replace("  more.onclick=loadPage;", """  more.onclick=loadPage;
+  if(window.IntersectionObserver){
+    root.piPagination=new IntersectionObserver(function(entries){
+      if(entries[0].isIntersecting&&!more.hidden&&more.textContent!=='Retry')loadPage();
+    },{rootMargin:'180px'});
+    root.piPagination.observe(more);
+  }""",1)
+html=html[:catalog_start]+catalog+html[catalog_end:]
 html = html.replace('</head>', """<style>
 #detail .heroActions .libraryIcon,#detail .heroActions .heroDownload,#detail .heroActions .piWatched,#detail .heroActions .piLiked{
   display:inline-flex!important;align-items:center;justify-content:center;
@@ -56,7 +73,9 @@ native = Path("native/main.m").read_text()
 native = native.replace('    NSURL *url = HTTPSURL(payload[@"url"]);', '''    NSURL *url = HTTPSURL(payload[@"url"]);
     BOOL migrationRead = [url.host isEqual:@"api.strem.io"] &&
         [@[@"/api/datastoreGet", @"/api/addonCollectionGet"] containsObject:url.path];
-    if (!migrationRead) {
+    BOOL traktRead = [url.host isEqual:@"api.trakt.tv"] && [String(payload[@"method"]) isEqual:@"GET"] &&
+        [@[@"/sync/history", @"/sync/watchlist", @"/sync/ratings", @"/sync/playback"] containsObject:url.path];
+    if (!migrationRead && !traktRead) {
         [self send:@"__nativeReply" arguments:@[identifier, @403, @"", @"Legacy account access is read-only."]];
         return;
     }''', 1)

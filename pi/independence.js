@@ -208,6 +208,14 @@ function piMerge(incoming,current){
     var newer=String(row._mtime||'')>String(existing._mtime||'')?row:existing;
     var other=newer===row?existing:row;
     var combined=Object.assign({},other,newer);
+    if(raw.piImportFields){
+      if(!raw.piImportFields.membership){combined.removed=existing.removed;combined.temp=existing.temp;}
+      if(!raw.piImportFields.progress){
+        combined.state=Object.assign({},combined.state,{
+          timeOffset:existing.state.timeOffset,duration:existing.state.duration,video_id:existing.state.video_id
+        });
+      }
+    }
     combined.piHistory=(existing.piHistory||[]).concat(row.piHistory||[]);
     combined.piEpisodes=Object.assign({},other.piEpisodes||{},newer.piEpisodes||{});
     if(JSON.stringify(piClean(combined))===JSON.stringify(piClean(existing)))count.skipped++;
@@ -222,12 +230,16 @@ function piTraktRows(source){
     if(!/^tt\d+$/.test(id||''))return null;
     var stamp=piDate(event.watched_at||event.last_watched_at);
     var added=piDate(event.listed_at||event.collected_at);
+    var paused=piDate(event.paused_at), runtime=Number((event.episode||media).runtime), percent=Number(event.progress);
     var ep=event.episode;
     var video=ep&&Number.isInteger(ep.season)&&ep.season>=0&&Number.isInteger(ep.number)&&ep.number>0?
       id+':'+ep.season+':'+ep.number:id;
-    return {_id:id,name:media.title,type:event.show?'series':'movie',_mtime:stamp||added,
+    return {piImportFields:{membership:!!added,progress:!!paused},_id:id,name:media.title,type:event.show?'series':'movie',_mtime:stamp||added||paused||piDate(event.rated_at),
       _ctime:added,removed:!added,temp:!added,piRating:event.rating,
-      piWatched:stamp&&!ep?true:undefined,state:{lastWatched:stamp},
+      piWatched:stamp&&!ep?true:undefined,state:{lastWatched:stamp,
+        video_id:paused&&runtime>0&&percent>0&&percent<100?video:null,
+        duration:paused&&runtime>0?runtime*60000:0,
+        timeOffset:paused&&runtime>0&&percent>0&&percent<100?Math.round(runtime*600*percent):0},
       piEpisodes:stamp&&ep&&video!==id?{[video]:true}:undefined,
       piHistory:stamp?[{video:video,at:stamp,id:event.id==null?'':String(event.id)}]:[]};
   });
@@ -354,6 +366,56 @@ piButton(piSettings,'Read Stremio Add-ons',piSecretEntry(piSettings,'Preview Add
   });
 }));
 
+var piTraktForm=node('form','',piSettings);
+piTraktForm.hidden=true;
+function piTraktField(title){
+  var field=node('input','',node('label',title,piTraktForm));
+  field.type='password';field.autocomplete='off';field.required=true;
+  return field;
+}
+var piTraktKey=piTraktField('Trakt client ID'), piTraktToken=piTraktField('Authorized Trakt access token');
+node('button','Preview Trakt Import',piTraktForm).type='submit';
+piButton(piSettings,'Read Trakt Data',function(){piTraktForm.hidden=false;piTraktKey.focus();});
+piButton(piTraktForm,'Cancel',function(){piTraktKey.value=piTraktToken.value='';piTraktForm.hidden=true;});
+piTraktForm.onsubmit=function(event){
+  event.preventDefault();
+  var key=piTraktKey.value.trim(), token=piTraktToken.value.trim();
+  piTraktKey.value=piTraktToken.value='';piTraktForm.hidden=true;
+  if(!key||!token||key.length>4096||token.length>4096||/\s/.test(key+token))return;
+  var paths=['history','watchlist','ratings','playback'], rows=[], failures=[];
+  function page(path,number,done){
+    var x=new XMLHttpRequest();
+    x.open('GET','https://api.trakt.tv/sync/'+path+'?page='+number+'&limit=100',true);
+    x.setRequestHeader('trakt-api-version','2');
+    x.setRequestHeader('trakt-api-key',key);
+    x.setRequestHeader('Authorization','Bearer '+token);
+    function fail(){failures.push(path);done();}
+    x.onerror=x.ontimeout=fail;
+    x.onload=function(){
+      if(x.status<200||x.status>=300)return fail();
+      var list;
+      try{list=JSON.parse(x.responseText);}catch(error){return fail();}
+      if(!Array.isArray(list))return fail();
+      rows=rows.concat(piTraktRows(list));
+      if(list.length<100)return done();
+      if(number>=120||rows.length>=12000)return fail();
+      page(path,number+1,done);
+    };
+    x.send();
+  }
+  function next(){
+    if(paths.length&&rows.length<12000){
+      var path=paths.shift();piDataStatus.textContent='Reading Trakt '+path+'…';page(path,1,next);return;
+    }
+    if(paths.length)failures=failures.concat(paths);
+    if(!rows.length&&failures.length){piDataStatus.textContent='Trakt read failed. Verify token and client ID.';return;}
+    if(failures.length&&!confirm('Some Trakt records were unavailable ('+failures.join(', ')+'). Preview the partial import?')){
+      piDataStatus.textContent='Partial Trakt import cancelled.';return;
+    }
+    piPreview(rows.slice(0,12000),false,piDataStatus);
+  }
+  next();
+};
 var piAddonCard=piSettingsCard('Add-ons Manager');
 var piAddonStatus=node('p','',piAddonCard), piAddonRows=node('div','',piAddonCard);
 function piSaveAddons(rows,status){
@@ -485,8 +547,8 @@ renderMeta=function(m,meta,parent){
 
 function piRecently(kind){
   var today=new Date(), start=new Date(today.getTime()-30*86400000);
-  var field=kind==='movie'?'release_date':'air_date';
-  return 'discover/'+kind+'?sort_by=popularity.desc&'+field+'.gte='+start.toISOString().slice(0,10)+
+  var field=kind==='movie'?'primary_release_date':'air_date';
+  return 'discover/'+kind+'?sort_by='+(kind==='movie'?'primary_release_date.desc':'popularity.desc')+'&'+field+'.gte='+start.toISOString().slice(0,10)+
     '&'+field+'.lte='+today.toISOString().slice(0,10)+(kind==='movie'?'&region=IN&with_release_type=2%7C3%7C4':'&include_null_first_air_dates=false');
 }
 var piCategories=tmdbCategoryOptions;
@@ -534,9 +596,22 @@ function piFill(rail,kind,path,recommend,curated){
     var languages=pref('piLanguages','en').split(',');
     if(languages.length===1&&/^discover\//.test(path))path+=(path.indexOf('?')<0?'?':'&')+'with_original_language='+languages[0];
   }
-  tmdb(path,function(error,data){
+  var page=1, busy=false, finished=false, displayed=Object.create(null);
+  function loadPage(){
+    if(busy||finished||!rail.isConnected||liteNativeIsolating())return;
+    busy=true;
+    var query=curated?path+(path.indexOf('?')<0?'?':'&')+'page='+page:path;
+    tmdb(query,function(error,data){
+    busy=false;
     if(!rail.isConnected||liteNativeIsolating())return;
-    if(error){node('p',tmdbKey()?'Catalogue unavailable.':'Set your TMDB API key in Settings.',rail);return;}
+    if(error){
+      var retry=piButton(rail,tmdbKey()?'Retry catalogue':'Set your TMDB API key in Settings',function(){
+        retry.remove();loadPage();
+      });
+      return;
+    }
+    finished=!curated||page>=Math.min(Number(data.total_pages)||1,500);
+    page++;
     var genreList=tmdbGenreLists[kind==='tv'?'series':'movie']||[];
     var titles=(data.results||[]).filter(function(row){
       return !(recommend||curated)||languages.indexOf(row.original_language)>=0;
@@ -554,7 +629,9 @@ function piFill(rail,kind,path,recommend,curated){
         (!title.piDate||title.piDate<=new Date().toISOString().slice(0,10));});
     }
     if(recommend)titles=piRank(titles,libraryItems.filter(function(row){return row.type===(kind==='tv'?'series':'movie');}));
-    titles.slice(0,20).forEach(function(title){
+    titles.forEach(function(title){
+      if(displayed[title.id])return;
+      displayed[title.id]=true;
       if(!recommend){piCard(rail,title);return;}
       var item=node('div','',rail);item.className='piRecommendationTile';
       piCard(item,title);
@@ -563,7 +640,15 @@ function piFill(rail,kind,path,recommend,curated){
         putPref('piDismissed',dismissed);piRefreshPersonal();
       });
     });
-  });
+    if(curated&&!finished&&rail.scrollWidth<=rail.clientWidth){
+      var more=piButton(rail,'Continue browsing',function(){more.remove();loadPage();});
+    }
+    });
+  }
+  if(curated)rail.addEventListener('scroll',function(){
+    if(rail.scrollWidth-rail.scrollLeft-rail.clientWidth<250)loadPage();
+  },{passive:true});
+  loadPage();
 }
 buildHome=function(){
   if(liteNativeIsolating()){liteHomeBuildPending=true;return;}
@@ -572,8 +657,8 @@ buildHome=function(){
   el('featuredHome').hidden=true;
   el('homeWatchHistory').hidden=true;
   el('watchlistHome').hidden=true;
-  [['Popular Movies','movie','movie/popular'],['Top Rated Movies','movie','movie/top_rated'],
-   ['Popular TV Shows','tv','tv/popular'],['Top Rated TV Shows','tv','tv/top_rated'],
+  [['Popular Movies','movie','movie/popular'],['Top Rated Movies','movie','discover/movie?sort_by=vote_average.desc&vote_count.gte=300'],
+   ['Popular TV Shows','tv','tv/popular'],['Top Rated TV Shows','tv','discover/tv?sort_by=vote_average.desc&vote_count.gte=200'],
    ['Recently Released Movies','movie',piRecently('movie')],['Recently Aired TV Shows','tv',piRecently('tv')]]
     .forEach(function(config){piFill(piRail(root,config[0]),config[1],config[2],false);});
   ['movie','series'].forEach(function(type){
@@ -690,8 +775,12 @@ function piDiscoverRecommendations(){
   [['discoverRecommendedMovies','movie'],['discoverRecommendedTV','tv']].forEach(function(config){
     var root=el(config[0]);
     if(!root)return;
-    root.textContent='';
-    piFill(piRail(root,config[1]==='tv'?'Recommended TV Shows':'Recommended Movies'),config[1],
+    var rail=root.querySelector('.discoverRail');
+    if(!rail)return;
+    var status=root.querySelector('.discoverStatus');
+    if(status)status.hidden=true;
+    rail.textContent='';
+    piFill(rail,config[1],
       'discover/'+config[1]+'?sort_by=popularity.desc',true);
   });
 }

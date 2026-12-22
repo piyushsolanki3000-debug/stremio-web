@@ -62,12 +62,18 @@ piButton(piCloudCard,'Connect',function(){
     return piCloudHTTP(config,'/auth/v1/token?grant_type=password','POST',credentials).then(function(session){
       if(!session.user||!session.refresh_token)throw new Error('Invalid authentication response.');
       config.owner=session.user.id;config.refresh=session.refresh_token;
-      return piNativeAsync('syncPut',config);
+      return piNativeAsync('syncGet',null).then(function(previous){
+        if(previous.owner&&(previous.owner!==config.owner||previous.origin!==config.origin))
+          throw new Error('This local profile is already linked to a different cloud account or project.');
+        return piNativeAsync('syncPut',config);
+      });
     }).then(function(){return 'Connected. Choose Sync Now to reconcile personal records.';});
   });
 });
 piButton(piCloudCard,'Disconnect',function(){
-  piCloudRun(function(){return piNativeAsync('syncPut',{}).then(function(){return 'Local only. Personal records are kept.';});});
+  piCloudRun(function(){return piNativeAsync('syncGet',null).then(function(config){
+    return piNativeAsync('syncPut',config.owner?{owner:config.owner,origin:config.origin}:{});
+  }).then(function(){return 'Local only. Personal records are kept.';});});
 });
 function piCloudSettings(){
   var prefs=piPreferences();
@@ -94,7 +100,7 @@ function piSync(config,session){
   var knownSettings=known['@settings']||{};
   var prefs=piCloudSettings(), prefsText=JSON.stringify(prefs);
   var settingsStamp=prefsText===knownSettings.text?knownSettings.stamp:new Date().toISOString();
-  var records=Object.create(null), received=0, needsRetry=false;
+  var records=Object.create(null), original='', received=0, needsRetry=false;
   var token=session.access_token;
   function pull(){
     var path='/rest/v1/pi_records?select=record_id,revision,payload&profile=eq.'+encodeURIComponent(piProfile)+
@@ -121,6 +127,7 @@ function piSync(config,session){
     });
   }
   return piNativeAsync('libraryGet',null).then(function(items){
+    original=JSON.stringify(items);
     items.forEach(function(item){var row=piClean(item);if(row)records[row._id]=row;});
     return pull();
   }).then(function(){
@@ -131,7 +138,11 @@ function piSync(config,session){
     if(settings.text!==JSON.stringify(prefs))
       pending.push({record_id:'@settings',revision:settings.revision||0,payload:{stamp:settingsStamp,prefs:prefs}});
     // Persist imported state before uploading so an interrupted transfer can be repeated.
-    return piNativeAsync('libraryPut',rows).then(function(){
+    return piNativeAsync('libraryGet',null).then(function(latest){
+      if(liteNativeIsolating()||JSON.stringify(latest)!==original)
+        throw new Error('Personal data changed during sync. Choose Sync Now to retry.');
+      return piNativeAsync('libraryPut',rows);
+    }).then(function(){
       piApplyCloudSettings(prefs);
       function push(){
         if(!pending.length)return null;

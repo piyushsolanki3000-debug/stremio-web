@@ -11,7 +11,7 @@ const fs = require('node:fs');
     const legacy = [];
     page.on('pageerror', error => { failures.push(error.message); console.error(error); });
     const html = fs.readFileSync(process.argv[2], 'utf8').replace('var saved=piProfile;',
-      'window.piTest={api,piMerge,piTraktRows,piRank,piValidAddon,piClean,getMeta,owner:function(){return nativeOwner;}};var saved=piProfile;');
+      'window.piTest={api,piMerge,piTraktRows,piRank,piValidAddon,piClean,getMeta,piCloudConfig,piCloudMerge,piViewingDate,piDecorateDetail,piTraktRows,piDiscoverRecommendations,owner:function(){return nativeOwner;}};var saved=piProfile;');
     await page.route('**/*', async route => {
       const url = new URL(route.request().url());
       if (url.origin === 'https://pi.test') return route.fulfill({contentType:'text/html',body:html});
@@ -47,8 +47,33 @@ const fs = require('node:fs');
       const earlier=Object.assign({},item,{_mtime:'2024-01-01',state:{timeOffset:99000}});
       const merged=p.piMerge([earlier,earlier],await call('datastoreGet',{}));
       const meta=await new Promise((resolve,reject)=>p.getMeta({id:item._id,type:'series'},(e,r)=>e?reject(e):resolve(r)));
+      const preview=document.createElement('div');
+      preview.innerHTML='<div class="heroActions"><button class="libraryIcon">Library</button></div>';
+      document.body.appendChild(preview);
+      p.piDecorateDetail({id:'tt0000022',type:'movie',name:'Local fixture'},{genres:['Comedy']},preview);
+      const click=async (selector,pressed)=>{
+        const button=preview.querySelector(selector);
+        button.click();
+        for(let tryIndex=0;tryIndex<100&&button.getAttribute('aria-pressed')!==String(pressed);tryIndex++)
+          await new Promise(resolve=>setTimeout(resolve,5));
+        return button.getAttribute('aria-pressed');
+      };
+      const added=await click('.libraryIcon',true);
+      await click('.piWatched',true);
+      await click('.piLiked',true);
+      const removed=await click('.libraryIcon',false);
+      const toggled=(await call('datastoreGet',{})).find(row=>row._id==='tt0000022');
+      const cloudMerge=p.piCloudMerge(item,earlier);
+      const tr=p.piTraktRows([{movie:{title:'Fixture',ids:{imdb:'tt0000022'},runtime:100},paused_at:'2025-01-01',progress:50}])[0];
+      p.piDiscoverRecommendations();
       const liked=Object.assign({},item,{piLiked:true,piGenres:['Comedy']});
-      return {owner:p.owner(),offset:merged.records[0].state.timeOffset, duplicates:merged.records.length,
+      return {owner:p.owner(),added,removed,likes:toggled.piLiked,watched:toggled.piWatched,
+        watchedAt:p.piViewingDate(toggled), noInventedOffset:toggled.state.timeOffset,
+        remoteOlder:cloudMerge.state.timeOffset, traktOffset:tr.state.timeOffset,
+        cloudAccepts:!!p.piCloudConfig('https://fixture.supabase.co','sb_publishable_example'),
+        cloudRejects:!p.piCloudConfig('https://fixture.supabase.co','sb_secret_example'),
+        discoveryMaintainsRail:!!document.querySelector('#discoverRecommendedMovies .discoverRail'),
+        offset:merged.records[0].state.timeOffset, duplicates:merged.records.length,
         episodeIDs:meta.meta.videos.map(row=>row.id),
         ranked:p.piRank([{id:1,genres:['Crime']},{id:2,genres:['Comedy']}],[liked]).map(row=>row.id),
         canInstall:p.piValidAddon('https://provider.test/private/manifest.json'),
@@ -57,6 +82,13 @@ const fs = require('node:fs');
     });
     assert.equal(results.owner,'pi-local-v1');
     assert.equal(results.offset,42000);
+    assert.equal(results.added,'true');
+    assert.equal(results.removed,'false');
+    assert.ok(results.likes && results.watched && results.watchedAt);
+    assert.equal(results.noInventedOffset,0);
+    assert.equal(results.remoteOlder,42000);
+    assert.equal(results.traktOffset,3000000);
+    assert.ok(results.cloudAccepts && results.cloudRejects && results.discoveryMaintainsRail);
     assert.equal(results.duplicates,1);
     assert.deepEqual(results.episodeIDs,['tt0000011:0:1','tt0000011:2:1']);
     assert.deepEqual(results.ranked,[2,1]);

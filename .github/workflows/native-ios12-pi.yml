@@ -75,3 +75,7 @@ jobs:
           clang -fsanitize=address,undefined native/tests/battery-policy.c native/SLBatteryPolicy.c -lm -o /tmp/pi-battery
           /tmp/pi-clock
           /tmp/pi-battery
+      - name: Check cloud schema and isolation with PostgreSQL
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pi-pg" --no-save @electric-sql/pglite@0.3.14
+          NODE_PATH="$RUNNER_TEMP/pi-pg/node_modules" node pi/sync-sql.cjs
