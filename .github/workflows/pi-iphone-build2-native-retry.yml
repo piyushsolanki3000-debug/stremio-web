@@ -1,7 +1,5 @@
 name: PI iPhone Build 2 native packaging retry
 on:
-  push:
-    branches: [ci/pi-iphone-build2-native-retry]
   workflow_dispatch:
 permissions:
   contents: read
