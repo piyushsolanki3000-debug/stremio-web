@@ -52,7 +52,7 @@ jobs:
           unzip -tq "downloaded-ipa/$IPA"
           shasum -a 256 "downloaded-ipa/$IPA"
   shell-regression:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -69,3 +69,9 @@ jobs:
           export NODE_PATH="$RUNNER_TEMP/pi-test/node_modules"
           export CHROMIUM_PATH="$(node -p "require('playwright-core').chromium.executablePath()")"
           node pi/smoke.cjs /tmp/pi-test/Lite/index.html
+      - name: Exercise inherited playback policies with sanitizers
+        run: |
+          clang -fsanitize=address,undefined native/tests/playback-clock.c native/MSPlaybackPolicy.c -lm -o /tmp/pi-clock
+          clang -fsanitize=address,undefined native/tests/battery-policy.c native/SLBatteryPolicy.c -lm -o /tmp/pi-battery
+          /tmp/pi-clock
+          /tmp/pi-battery
