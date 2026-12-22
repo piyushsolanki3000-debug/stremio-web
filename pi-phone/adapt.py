@@ -79,7 +79,7 @@ if mode == "phone":
 }
 - (void)sceneDidBecomeActive:(UIScene *)scene {
     App *app = (App *)UIApplication.sharedApplication.delegate;
-    [app.web evaluateJavaScript:@"if(typeof piCloudSchedule==='function')piCloudSchedule()" completionHandler:nil];
+    [app.web evaluateJavaScript:@"if(window.piPhoneForeground)window.piPhoneForeground()" completionHandler:nil];
 }
 @end
 
@@ -96,9 +96,21 @@ int main''')
     html = change(html, "localStorage.getItem('liteStrictCompat')!=='off'", "localStorage.getItem('liteStrictCompat')==='on'")
     html = html.replace('Turn off the iPad filter to see all sources.', 'Turn off legacy compatibility to see all sources.')
     html = change(html, 'Smart compatibility · up to 1080p</label>', 'Legacy MP4 compatibility · 720p / 1080p</label>')
+    html = change(html, "  if (source.height > 1080) return 'Above 1080p';\n  if (source.unsupported) return 'Unsupported video codec or profile';",
+        """  if (el('compat').checked) {
+    if (source.height > 1080) return 'Above 1080p';
+    if (source.unsupported) return 'Unsupported video codec or profile';
+  }""")
+    html = change(html, "  if (/\\b(?:4k|5k|6k|8k|uhd|qhd|2k|1440|2160|4320)\\b/i.test(label)) height = Math.max(height, 1440);",
+        "  if (/\\b(?:4k|uhd|2160)\\b/i.test(label)) height = Math.max(height, 2160);\n"
+        "  else if (/\\b(?:5k|6k|8k|qhd|2k|1440|4320)\\b/i.test(label)) height = Math.max(height, 1440);")
     html = change(html, "score:Number(row.getAttribute('data-score')),start:startSource",
         "score:Number(row.getAttribute('data-score'))+(piPhoneQualityMatch(quality)?1200:0),start:startSource")
     html = change(html, 'x.quality.toLowerCase()==="1080p"', 'piPhoneQualityMatch(x.quality)')
+    html = change(html, "piCloudEnabled=!!config.refresh;",
+        "piCloudEnabled=!!config.refresh;if(config.key&&!piCloudEnabled&&!piCloudURL.value){piCloudURL.value=config.origin;piCloudKey.value=config.key;piCloudEmail.value=config.email||'';}")
+    html = change(html, "return piNativeAsync('syncPut',config);\n      });\n    }).then(function(){return 'Connected. Choose Sync Now to reconcile personal records.';});",
+        "return piNativeAsync('syncPut',config).then(function(){return piSync(config,session);});\n      });\n    });")
     html = change(html, 'var saved=piProfile;', Path("pi-phone/phone.js").read_text() + '\nvar saved=piProfile;')
     html = change(html, '</head>', '<style>'+Path("pi-phone/phone.css").read_text()+'</style></head>')
 else:

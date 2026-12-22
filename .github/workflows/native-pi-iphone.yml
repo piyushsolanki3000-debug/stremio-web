@@ -85,9 +85,16 @@ jobs:
         run: |
           export NODE_PATH="$RUNNER_TEMP/pi-test/node_modules"
           PW_ENGINE=webkit PI_CAPTURE_DIR="$RUNNER_TEMP/pi-visuals" node pi/smoke.cjs /tmp/pi-test/Lite/index.html
+      - name: Verify iPhone browser layout and migration handoff
+        run: |
+          python3 native/bundle-lite.py /tmp/pi-phone/Lite/index.html
+          python3 pi/adapt.py /tmp/pi-phone /tmp/pi-phone/main.m
+          python3 pi-phone/adapt.py phone /tmp/pi-phone /tmp/pi-phone
+          export NODE_PATH="$RUNNER_TEMP/pi-test/node_modules"
+          PW_ENGINE=webkit PI_CAPTURE_DIR="$RUNNER_TEMP/pi-visuals" node pi-phone/smoke.cjs /tmp/pi-phone/Lite/index.html
       - uses: actions/upload-artifact@v4
         with:
-          name: PI-Build7-base-regression-fixtures
+          name: PI-iPhone-Build1-rendered-fixtures
           path: ${{ runner.temp }}/pi-visuals
           if-no-files-found: error
       - name: Exercise inherited playback policies with sanitizers

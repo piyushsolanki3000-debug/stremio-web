@@ -1,4 +1,8 @@
 document.documentElement.classList.add('piPhone');
+document.body.appendChild(el('liteMainNav'));
+var piPhoneBrand=el('brandHome');
+piPhoneBrand.lastChild.textContent=' Stremio Lite PI';
+piPhoneBrand.setAttribute('aria-label','Stremio Lite PI Home');
 window.piPhoneSetTMDB=function(key){piPhoneTMDB=key||'';configState();};
 piNativeAsync('tmdbGet',null).then(function(settings){
   if(settings.key){piPhoneSetTMDB(settings.key);if(!el('homePanel').hidden)el('homeNav').click();}
@@ -30,3 +34,4 @@ function piPhoneQualityMatch(quality){
   return String(quality).toLowerCase().replace(/^4k$/,'2160p')===pref('piPhoneQuality','1080p');
 }
 piButton(settingsMenu,'Downloads',function(){el('nativeDownloadsNav').click();});
+window.piPhoneForeground=function(){piCloudSchedule();};
