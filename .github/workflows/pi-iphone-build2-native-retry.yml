@@ -1,0 +1,69 @@
+name: PI iPhone Build 2 native packaging retry
+on:
+  push:
+    branches: [ci/pi-iphone-build2-native-retry]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: 4e5c634878edf5f74a480ae59fae6f7facf88a85
+      - name: Verify pinned source and SDK
+        run: |
+          test "$(git rev-parse HEAD)" = 4e5c634878edf5f74a480ae59fae6f7facf88a85
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+      - uses: actions/cache@v4
+        with:
+          path: .cache/vlckit
+          key: mobilevlckit-3.7.4-arm64-${{ hashFiles('Vendor/MobileVLCKit/provenance.json') }}
+      - name: Prepare verified MobileVLCKit 3.7.4
+        run: python3 Vendor/MobileVLCKit/fetch-vlckit.py
+      - name: Verify complete native thumbnail decoding
+        run: |
+          clang -fobjc-arc pi/artwork-test.m -framework Foundation -framework ImageIO -framework CoreGraphics -o /tmp/pi-artwork-test
+          /tmp/pi-artwork-test
+      - name: Verify encrypted configuration transfer
+        run: |
+          git show 1bd91a13349c81c5ab6137eac2345e5e747b1be5:pi-phone/PITransfer.m | sed 's/id PITransfer(/id LegacyPITransfer(/' > /tmp/pi-transfer-build8.m
+          clang -fobjc-arc -I pi-phone pi-phone/PITransfer.m /tmp/pi-transfer-build8.m pi-phone/transfer-test.m -framework Foundation -framework Security -o /tmp/pi-transfer-test
+          /tmp/pi-transfer-test
+      - name: Build and verify the native IPA
+        id: package
+        run: bash pi-phone/build.sh phone
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.artifact }}
+          path: |
+            ${{ steps.package.outputs.ipa }}
+            ${{ steps.package.outputs.ipa }}.sha256
+          if-no-files-found: error
+      - name: Download the uploaded IPA
+        id: fetch-ipa
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.artifact }}
+          path: downloaded-ipa
+      - name: Allow time for the artifact to become discoverable
+        if: steps.fetch-ipa.outcome == 'failure'
+        run: sleep 10
+      - name: Retry the artifact download
+        if: steps.fetch-ipa.outcome == 'failure'
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.artifact }}
+          path: downloaded-ipa
+      - name: Verify the downloaded IPA
+        env:
+          IPA: ${{ steps.package.outputs.ipa }}
+        run: |
+          cmp "$IPA" "downloaded-ipa/$IPA"
+          unzip -tq "downloaded-ipa/$IPA"
+          shasum -a 256 "downloaded-ipa/$IPA"
