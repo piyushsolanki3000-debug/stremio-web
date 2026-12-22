@@ -3,14 +3,14 @@ set -euxo pipefail
 
 VERSION=$(plutil -extract CFBundleShortVersionString raw pi/Info.plist)
 [[ "$VERSION" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]]
-IPA="Stremio-Lite-PI-v$VERSION-Build1-iPad.ipa"
+IPA="Stremio-Lite-PI-v$VERSION-Build2-iPad.ipa"
 APP="Payload/Stremio Lite PI.app"
 VLC=.cache/vlckit/arm64/MobileVLCKit.framework
 mkdir -p "$APP"
 mkdir -p .cache/pi
 python3 native/bundle-lite.py "$APP/Lite/index.html"
 python3 pi/adapt.py "$APP" .cache/pi/main.m
-cp native/trailer-player.html native/trailer-config.json pi/Info.plist native/account-bridge.js native/StremIOS-LICENSE.txt Resources/ThirdPartyNotices.txt "$APP/"
+cp native/trailer-config.json pi/Info.plist native/account-bridge.js native/StremIOS-LICENSE.txt Resources/ThirdPartyNotices.txt "$APP/"
 cp LICENSE.md "$APP/Stremio-Web-LICENSE.md"
 sips -z 76 76 pi/AppIcon.png --out "$APP/AppIcon76.png"
 sips -z 152 152 pi/AppIcon.png --out "$APP/AppIcon76@2x.png"
@@ -48,5 +48,5 @@ zip -qr "$IPA" Payload
 unzip -tq "$IPA"
 shasum -a 256 "$IPA" > "$IPA.sha256"
 if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
-  printf 'ipa=%s\nartifact=Stremio-Lite-PI-v%s-Build1-iPad\n' "$IPA" "$VERSION" >> "$GITHUB_OUTPUT"
+  printf 'ipa=%s\nartifact=Stremio-Lite-PI-v%s-Build2-iPad\n' "$IPA" "$VERSION" >> "$GITHUB_OUTPUT"
 fi

@@ -11,7 +11,7 @@ html = html.replace(marker, Path("pi/independence.js").read_text() + "\nvar save
 owner = "nativeOwner=localStorage.getItem('liteNativeOwner')||''"
 assert html.count(owner) == 1
 html = html.replace(owner, "nativeOwner=piProfile")
-html = html.replace('Native iPad edition', 'Project Independence · Build 1')
+html = html.replace('Native iPad edition', 'Project Independence · Build 2')
 html = html.replace('<h1>Stremio Lite</h1>', '<h1>Stremio Lite PI</h1>')
 html = html.replace("else alert('No IMDb identifier available');", "else piOriginalDetail(piTitle(title,kind));", 1)
 html = html.replace('Clear this saved playback position in Stremio?', 'Clear this saved playback position?')
@@ -19,16 +19,35 @@ html = html.replace("tile.setAttribute('data-name',m.name||'');", "tile.setAttri
 html = html.replace("node('p',list.length+' library records received',out);", "")
 html = html.replace("Sync progress to Stremio", "Save progress now").replace("Auto-sync progress to Stremio", "Automatically save progress")
 html = html.replace('</head>', """<style>
-#detail .heroActions .piWatched,#detail .heroActions .piLiked{
-  width:48px!important;min-width:48px!important;height:48px!important;min-height:48px!important;
-  flex:0 0 48px!important;padding:0!important;border-radius:50%!important;font-size:24px!important;
-  background:#252525!important;color:#888!important;order:8
+#detail .heroActions .libraryIcon,#detail .heroActions .heroDownload,#detail .heroActions .piWatched,#detail .heroActions .piLiked{
+  display:inline-flex!important;align-items:center;justify-content:center;
+  width:46px!important;min-width:46px!important;height:46px!important;min-height:46px!important;
+  flex:0 0 46px!important;margin:0!important;padding:0!important;border-radius:50%!important;font-size:24px!important;
+  border:1px solid #555!important;background:#202020!important;color:#aaa!important
 }
-#detail .heroActions .piLiked{order:9}
-#detail .heroActions .piWatched[aria-pressed=true],#detail .heroActions .piLiked[aria-pressed=true]{color:white!important}
+#detail .heroActions .heroResume{order:-3}
+#detail .heroActions .libraryIcon{order:1}
+#detail .heroActions .heroDownload{order:2}
+#detail .heroActions .piWatched{order:3}
+#detail .heroActions .piLiked{order:4}
+#detail .heroActions .piWatched[aria-pressed=true],#detail .heroActions .piLiked[aria-pressed=true]{color:#fff!important;font-weight:bold}
 #detail .heroActions .libraryIcon svg{display:none!important}
 #detail .heroActions .libraryIcon::before{content:'+';font-size:22px}
-#detail .heroActions .libraryIcon[aria-pressed=true]::before{content:'✓'}
+#detail .heroActions .libraryIcon[aria-pressed=true]::before{content:'✓';color:#ddd;font-size:18px}
+.piLibrarySegment,.piCollectionTabs{display:flex;margin:8px 0;overflow:auto}
+.piCollectionTabs button{flex:none}
+.piLibrarySegment button{flex:1}
+.piLibrarySegment button[aria-pressed=true]{background:#eee;color:#111}
+.piPosterGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(105px,1fr));gap:12px}
+.piPosterGrid .homeExtraTile{width:100%}
+.piArtFrame{display:flex;position:relative;align-items:center;justify-content:center;text-align:center;
+  width:100%;padding-bottom:150%;background:#191919;border-radius:6px;overflow:hidden}
+.piArtFrame>span{position:absolute;top:50%;left:6px;right:6px;transform:translateY(-50%)}
+.piArtFrame img{display:none;position:absolute;inset:0;top:0;left:0;width:100%!important;height:100%!important;object-fit:cover}
+.piArtFrame img.piArtReady{display:block}
+.piRecommendationTile{flex:0 0 126px}
+#searchTrending{max-height:none!important;overflow:visible!important}
+body.detailView #detail .relatedSection{padding:0!important;margin-left:0!important;margin-right:0!important}
 </style></head>""")
 shell.write_text(html)
 
@@ -73,6 +92,35 @@ native = native.replace(marker, '''    if ([action isEqual:@"piExport"]) {
         return;
     }
 ''' + marker)
+native = native.replace("WKNavigationDelegate,", "WKNavigationDelegate, WKUIDelegate,", 1)
+native = native.replace("    self.web.navigationDelegate = self;", "    self.web.navigationDelegate = self;\n    self.web.UIDelegate = self;", 1)
+native = native.replace("@implementation App", """@implementation App
+- (void)webView:(WKWebView *)webView runJavaScriptConfirmPanelWithMessage:(NSString *)message
+    initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(BOOL))completion {
+    UIViewController *root = self.window.rootViewController;
+    if (webView != self.web || !frame.isMainFrame || ![self isShell:webView.URL] || root.presentedViewController) {
+        completion(NO);
+        return;
+    }
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Stremio Lite PI" message:message
+        preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:^(UIAlertAction *action){completion(NO);}]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Continue" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){completion(YES);}]];
+    [root presentViewController:alert animated:YES completion:nil];
+}
+- (void)webView:(WKWebView *)webView runJavaScriptAlertPanelWithMessage:(NSString *)message
+    initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(void))completion {
+    UIViewController *root = self.window.rootViewController;
+    if (webView != self.web || !frame.isMainFrame || ![self isShell:webView.URL] || root.presentedViewController) {
+        completion();
+        return;
+    }
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Stremio Lite PI" message:message
+        preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){completion();}]];
+    [root presentViewController:alert animated:YES completion:nil];
+}
+""", 1)
 Path(sys.argv[2]).write_text(native)
 
 trailer = Path("native/SLTrailer.m").read_text()
@@ -103,4 +151,7 @@ trailer = trailer.replace("""    [NSLayoutConstraint activateConstraints:@[
         [self.web.heightAnchor constraintEqualToAnchor:self.web.widthAnchor multiplier:9.0/16.0]
     ]];""")
 trailer = trailer.replace("controller.modalPresentationStyle = UIModalPresentationFullScreen;", "controller.modalPresentationStyle = UIModalPresentationOverFullScreen;")
+trailer = trailer.replace("&playsinline=1&fs=1", "&playsinline=1&controls=1&fs=1")
 Path(sys.argv[2]).with_name("SLTrailer.m").write_text(trailer)
+player = Path("native/trailer-player.html").read_text()
+(output / "trailer-player.html").write_text(player.replace("&autoplay=1&fs=1", "&autoplay=1&controls=1&fs=1"))
