@@ -9,10 +9,11 @@ create table if not exists public.pi_records (
   check (length(profile) between 1 and 80 and length(record_id) between 1 and 180),
   check (jsonb_typeof(payload) = 'object' and octet_length(payload::text) <= 262144)
 );
+alter table public.pi_records add column if not exists updated_at timestamptz not null default now();
 create index if not exists pi_records_cursor on public.pi_records(owner,profile,revision);
 alter table public.pi_records enable row level security;
 revoke all on public.pi_records from anon, authenticated;
-grant select (owner,profile,record_id,revision,payload) on public.pi_records to authenticated;
+grant select (owner,profile,record_id,revision,payload,updated_at) on public.pi_records to authenticated;
 drop policy if exists pi_read_own on public.pi_records;
 create policy pi_read_own on public.pi_records for select to authenticated using (owner = (select auth.uid()));
 
@@ -52,3 +53,6 @@ begin
 end $$;
 revoke all on function public.pi_push(text,jsonb) from public, anon;
 grant execute on function public.pi_push(text,jsonb) to authenticated;
+
+-- Refresh PostgREST after applying the schema in an existing Supabase project.
+notify pgrst, 'reload schema';

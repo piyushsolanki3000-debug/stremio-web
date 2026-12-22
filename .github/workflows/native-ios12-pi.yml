@@ -61,7 +61,7 @@ jobs:
       - name: Set up Chromium fixture runner
         run: |
           npm install --prefix "$RUNNER_TEMP/pi-test" --no-save playwright-core@1.55.0
-          "$RUNNER_TEMP/pi-test/node_modules/.bin/playwright-core" install --with-deps chromium
+          "$RUNNER_TEMP/pi-test/node_modules/.bin/playwright-core" install --with-deps chromium webkit
       - name: Check packaged shell without legacy network services
         run: |
           python3 native/bundle-lite.py /tmp/pi-test/Lite/index.html
@@ -69,6 +69,15 @@ jobs:
           export NODE_PATH="$RUNNER_TEMP/pi-test/node_modules"
           export CHROMIUM_PATH="$(node -p "require('playwright-core').chromium.executablePath()")"
           node pi/smoke.cjs /tmp/pi-test/Lite/index.html
+      - name: Render and verify the PI shell in WebKit
+        run: |
+          export NODE_PATH="$RUNNER_TEMP/pi-test/node_modules"
+          PW_ENGINE=webkit PI_CAPTURE_DIR="$RUNNER_TEMP/pi-visuals" node pi/smoke.cjs /tmp/pi-test/Lite/index.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PI-Build4-WebKit-fixtures
+          path: ${{ runner.temp }}/pi-visuals
+          if-no-files-found: error
       - name: Exercise inherited playback policies with sanitizers
         run: |
           clang -fsanitize=address,undefined native/tests/playback-clock.c native/MSPlaybackPolicy.c -lm -o /tmp/pi-clock

@@ -3,7 +3,7 @@ set -euxo pipefail
 
 VERSION=$(plutil -extract CFBundleShortVersionString raw pi/Info.plist)
 [[ "$VERSION" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]]
-IPA="Stremio-Lite-PI-v$VERSION-Build3-iPad.ipa"
+IPA="Stremio-Lite-PI-v$VERSION-Build4-iPad.ipa"
 APP="Payload/Stremio Lite PI.app"
 VLC=.cache/vlckit/arm64/MobileVLCKit.framework
 mkdir -p "$APP"
@@ -48,5 +48,5 @@ zip -qr "$IPA" Payload
 unzip -tq "$IPA"
 shasum -a 256 "$IPA" > "$IPA.sha256"
 if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
-  printf 'ipa=%s\nartifact=Stremio-Lite-PI-v%s-Build3-iPad\n' "$IPA" "$VERSION" >> "$GITHUB_OUTPUT"
+  printf 'ipa=%s\nartifact=Stremio-Lite-PI-v%s-Build4-iPad\n' "$IPA" "$VERSION" >> "$GITHUB_OUTPUT"
 fi

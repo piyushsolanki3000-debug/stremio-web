@@ -17,6 +17,20 @@ function piSubConfiguration(key,done){
 piButton(piSubtitleCard,'Set OpenSubtitles API Key',piSecretEntry(piSubtitleCard,'Save key','OpenSubtitles.com API key',function(key){
   piSubConfiguration(key,function(e){piSubtitleMessage.textContent=e?e.message:'API key saved securely.';});
 }));
+var piSubUser=node('input','',node('label','Optional OpenSubtitles username',piSubtitleCard));
+piSubUser.autocomplete='off';
+var piSubPass=node('input','',node('label','OpenSubtitles password',piSubtitleCard));
+piSubPass.type='password';piSubPass.autocomplete='off';
+piButton(piSubtitleCard,'Sign in to OpenSubtitles',function(){
+  var username=piSubUser.value.trim(), password=piSubPass.value;
+  piSubPass.value='';
+  if(!username||!password){piSubtitleMessage.textContent='Enter your OpenSubtitles username and password.';return;}
+  piSubtitleMessage.textContent='Signing in…';
+  piData('osLogin',{username:username,password:password},function(error){
+    if(!error)piSubSearchCache=Object.create(null);
+    piSubtitleMessage.textContent=error?error.message:'Signed in. The session is saved securely.';
+  });
+});
 piButton(piSubtitleCard,'Test connection',function(){
   piSubtitleMessage.textContent='Testing OpenSubtitles…';
   piData('osTest',{},function(error){
@@ -56,7 +70,12 @@ function piSRTCues(text){
 function piSubtitleQuery(type,id,source){
   var query={languages:pref('piSubtitleLanguages','en'),type:type==='series'?'episode':'movie'};
   var match=/^(tt\d+|tmdb:(?:movie|tv):\d+)(?::(\d+):(\d+))?$/.exec(id||'');
-  if(!match)return null;
+  if(!match){
+    var name=String(source.behaviorHints&&source.behaviorHints.filename||'').replace(/\.(mkv|mp4|m4v)$/i,'');
+    if(!name)return null;
+    query.query=name.replace(/[._]+/g,' ').slice(0,140);
+    return query;
+  }
   var prefix=type==='series'?'parent_':'';
   if(/^tt/.test(match[1]))query[prefix+'imdb_id']=match[1].slice(2);else query[prefix+'tmdb_id']=match[1].split(':')[2];
   if(match[2]&&match[3]){query.season_number=match[2];query.episode_number=match[3];}
@@ -103,9 +122,18 @@ loadSubtitleSources=function(type,id,source){
     var all=Object.keys(piSubSearchCache);
     if(all.length>=16)delete piSubSearchCache[all[0]];
     var job={pending:[add]};piSubSearchCache[key]=job;
-    piData('osSearch',query,function(error,result){
+    function finish(error,result){
       if(error)delete piSubSearchCache[key];else piSubSearchCache[key]={result:result,at:Date.now()};
       job.pending.forEach(function(cb){cb(error,result);});
+    }
+    piData('osSearch',query,function(error,result){
+      var name=String((source.behaviorHints||{}).filename||'').replace(/\.(mkv|mp4|m4v)$/i,'');
+      if(error||piSubtitleRows(result,source).length||!name||query.query||generation!==subtitleGeneration){
+        finish(error,result);return;
+      }
+      var fallback={query:name.replace(/[._]+/g,' ').slice(0,140),languages:query.languages,type:query.type};
+      if(query.season_number){fallback.season_number=query.season_number;fallback.episode_number=query.episode_number;}
+      piData('osSearch',fallback,finish);
     });
   });
 };

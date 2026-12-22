@@ -29,9 +29,11 @@ static id Library(sqlite3 *db) {
     return step == SQLITE_DONE ? rows : nil;
 }
 
-static BOOL WriteLibrary(sqlite3 *db, NSArray *rows, BOOL replace) {
+static BOOL WriteLibrary(sqlite3 *db, NSArray *rows, BOOL replace, BOOL enqueue) {
     if (![rows isKindOfClass:NSArray.class] || rows.count > 12000 || !SQL(db, "BEGIN IMMEDIATE")) return NO;
-    BOOL ok = !replace || SQL(db, "DELETE FROM library");
+    BOOL ok = !replace || SQL(db, "DELETE FROM cloud_pending; DELETE FROM library");
+    sqlite3_stmt *mark = NULL;
+    if (enqueue && ok) ok=sqlite3_prepare_v2(db,"INSERT OR REPLACE INTO cloud_pending(id,stamp) VALUES(?,lower(hex(randomblob(16))))",-1,&mark,NULL)==SQLITE_OK;
     sqlite3_stmt *stmt = NULL;
     if (ok) ok = sqlite3_prepare_v2(db, "INSERT OR REPLACE INTO library(id,json) VALUES(?,?)", -1, &stmt, NULL) == SQLITE_OK;
     for (id row in rows) {
@@ -45,10 +47,66 @@ static BOOL WriteLibrary(sqlite3 *db, NSArray *rows, BOOL replace) {
         ok = sqlite3_step(stmt) == SQLITE_DONE;
         sqlite3_reset(stmt);
         sqlite3_clear_bindings(stmt);
+        if (ok && mark) {
+            sqlite3_bind_text(mark,1,[key UTF8String],-1,SQLITE_TRANSIENT);
+            ok=sqlite3_step(mark)==SQLITE_DONE;
+            sqlite3_reset(mark);
+            sqlite3_clear_bindings(mark);
+        }
     }
     sqlite3_finalize(stmt);
+    sqlite3_finalize(mark);
     if (ok && SQL(db, "COMMIT")) return YES;
     SQL(db, "ROLLBACK");
+    return NO;
+}
+
+static BOOL PrepareDatabase(sqlite3 *db) {
+    if (!SQL(db,"BEGIN IMMEDIATE")) return NO;
+    sqlite3_stmt *query = NULL;
+    int version = -1;
+    if (sqlite3_prepare_v2(db,"PRAGMA user_version",-1,&query,NULL)==SQLITE_OK && sqlite3_step(query)==SQLITE_ROW)
+        version=sqlite3_column_int(query,0);
+    sqlite3_finalize(query);
+    BOOL ok = version>=0 && version<=2 &&
+        SQL(db,"CREATE TABLE IF NOT EXISTS library (id TEXT PRIMARY KEY NOT NULL,json BLOB NOT NULL);"
+               "CREATE TABLE IF NOT EXISTS cloud_pending (id TEXT PRIMARY KEY NOT NULL,stamp TEXT NOT NULL)");
+    if (ok && version<2)
+        ok=SQL(db,"INSERT OR IGNORE INTO cloud_pending SELECT id, lower(hex(randomblob(16))) FROM library; PRAGMA user_version=2");
+    if (ok && SQL(db,"COMMIT")) return YES;
+    SQL(db,"ROLLBACK");
+    return NO;
+}
+
+static NSDictionary *Pending(sqlite3 *db) {
+    NSMutableDictionary *rows=[NSMutableDictionary dictionary];
+    sqlite3_stmt *stmt=NULL;
+    if(sqlite3_prepare_v2(db,"SELECT id,stamp FROM cloud_pending",-1,&stmt,NULL)!=SQLITE_OK)return nil;
+    int step;
+    while((step=sqlite3_step(stmt))==SQLITE_ROW){
+        NSString *key=@((const char *)sqlite3_column_text(stmt,0));
+        NSString *stamp=@((const char *)sqlite3_column_text(stmt,1));
+        rows[key]=stamp;
+    }
+    sqlite3_finalize(stmt);
+    return step==SQLITE_DONE?rows:nil;
+}
+
+static BOOL AckPending(sqlite3 *db,NSDictionary *rows){
+    if(![rows isKindOfClass:NSDictionary.class]||!SQL(db,"BEGIN IMMEDIATE"))return NO;
+    sqlite3_stmt *stmt=NULL;
+    BOOL ok=sqlite3_prepare_v2(db,"DELETE FROM cloud_pending WHERE id=? AND stamp=?",-1,&stmt,NULL)==SQLITE_OK;
+    for(NSString *key in rows){
+        NSString *stamp=rows[key];
+        if(!ok||![stamp isKindOfClass:NSString.class]){ok=NO;break;}
+        sqlite3_bind_text(stmt,1,key.UTF8String,-1,SQLITE_TRANSIENT);
+        sqlite3_bind_text(stmt,2,stamp.UTF8String,-1,SQLITE_TRANSIENT);
+        ok=sqlite3_step(stmt)==SQLITE_DONE;
+        sqlite3_reset(stmt);sqlite3_clear_bindings(stmt);
+    }
+    sqlite3_finalize(stmt);
+    if(ok&&SQL(db,"COMMIT"))return YES;
+    SQL(db,"ROLLBACK");
     return NO;
 }
 
@@ -101,13 +159,20 @@ void PIDataRequest(NSDictionary *message, void (^reply)(id, NSString *)) {
                     inDomain:NSUserDomainMask appropriateForURL:nil create:YES error:nil];
                 NSURL *file = [directory URLByAppendingPathComponent:@"Independence.sqlite3"];
                 if (!file || sqlite3_open_v2(file.fileSystemRepresentation, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, NULL) != SQLITE_OK ||
-                    !SQL(db, "CREATE TABLE IF NOT EXISTS library (id TEXT PRIMARY KEY NOT NULL,json BLOB NOT NULL); PRAGMA user_version=1")) {
+                    !PrepareDatabase(db)) {
                     if (db) sqlite3_close(db);
                     db = NULL;
                 }
             }
             if (!db) error = @"Could not open the personal database.";
             else if ([action isEqual:@"libraryGet"]) result = Library(db);
+            else if ([action isEqual:@"pendingGet"]) result = Pending(db);
+            else if ([action isEqual:@"pendingAck"]) {if(AckPending(db,message[@"value"]))result=@YES;}
+            else if ([action isEqual:@"libraryRemote"]) {
+                NSDictionary *patch=[message[@"value"] isKindOfClass:NSDictionary.class]?message[@"value"]:nil;
+                if(patch && [Library(db) isEqual:patch[@"expected"]] && WriteLibrary(db, patch[@"rows"], NO, NO))result=@YES;
+                else error=@"Personal data changed during sync. Retry.";
+            }
             else if ([action isEqual:@"libraryPut"] || [action isEqual:@"libraryRestore"]) {
                 BOOL replace = [action isEqual:@"libraryRestore"];
                 if (replace) {
@@ -119,7 +184,7 @@ void PIDataRequest(NSDictionary *message, void (^reply)(id, NSString *)) {
                     if (!snapshot || !file || ![backup writeToURL:file options:NSDataWritingAtomic error:nil])
                         error = @"Could not save the pre-restore snapshot.";
                 }
-                if (!error && WriteLibrary(db, message[@"value"], replace)) result = @YES;
+                if (!error && WriteLibrary(db, message[@"value"], replace, YES)) result = @YES;
             }
         }
         dispatch_async(dispatch_get_main_queue(), ^{ reply(result ?: NSNull.null, result ? @"" : error ?: @"Personal data operation failed."); });

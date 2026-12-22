@@ -11,7 +11,7 @@ html = html.replace(marker, Path("pi/independence.js").read_text() + "\n" + Path
 owner = "nativeOwner=localStorage.getItem('liteNativeOwner')||''"
 assert html.count(owner) == 1
 html = html.replace(owner, "nativeOwner=piProfile")
-html = html.replace('Native iPad edition', 'Project Independence · Build 3')
+html = html.replace('Native iPad edition', 'Project Independence · Build 4')
 html = html.replace('<h1>Stremio Lite</h1>', '<h1>Stremio Lite PI</h1>')
 html = html.replace("else alert('No IMDb identifier available');", "else piOriginalDetail(piTitle(title,kind));", 1)
 html = html.replace('Clear this saved playback position in Stremio?', 'Clear this saved playback position?')
@@ -36,30 +36,36 @@ catalog = catalog.replace("  more.onclick=loadPage;", """  more.onclick=loadPage
     root.piPagination.observe(more);
   }""",1)
 html=html[:catalog_start]+catalog+html[catalog_end:]
-html = html.replace("tmPoster(m,im);im.setAttribute('role','button');", "tmPoster(m,im);piAttachContext(im,Object.assign({},m,{id:m._id}),'library');im.setAttribute('role','button');",1)
 html = html.replace("choice('subtitleSelect','External track');","choice('subtitleSelect','External — OpenSubtitles / add-ons');",1)
 html = html.replace('</head>', """<style>
-#detail .heroActions .libraryIcon,#detail .heroActions .heroDownload,#detail .heroActions .piWatched,#detail .heroActions .piLiked{
-  display:inline-flex!important;align-items:center;justify-content:center;
-  width:46px!important;min-width:46px!important;height:46px!important;min-height:46px!important;
-  flex:0 0 46px!important;margin:0!important;padding:0!important;border-radius:50%!important;font-size:24px!important;
-  border:1px solid #555!important;background:#202020!important;color:#aaa!important
+html body.detailView.compactTitleActions #detail .heroActions button.libraryIcon,
+html body.detailView.compactTitleActions #detail .heroActions button.heroDownload,
+html body.detailView.compactTitleActions #detail .heroActions button.piCircle {
+  -webkit-appearance:none!important;appearance:none!important;
+  display:inline-flex!important;align-items:center!important;justify-content:center!important;
+  box-sizing:border-box!important;width:46px!important;height:46px!important;
+  min-width:46px!important;min-height:46px!important;max-width:46px!important;max-height:46px!important;
+  flex:0 0 46px!important;border:1px solid #555!important;border-radius:23px!important;
+  margin:0 8px 0 0!important;padding:0!important;background:#202020!important;
+  color:#aaa!important;line-height:1!important;box-shadow:none!important;transform:none!important;
+  overflow:hidden!important;align-self:center!important
 }
-#detail .heroActions .heroResume{order:-3}
-#detail .heroActions .libraryIcon{order:1}
-#detail .heroActions .heroDownload{order:2}
-#detail .heroActions .piWatched{order:3}
-#detail .heroActions .piLiked{order:4}
-#detail .heroActions .piWatched[aria-pressed=true],#detail .heroActions .piLiked[aria-pressed=true]{color:#fff!important;font-weight:bold}
-#detail .heroActions .libraryIcon svg{display:none!important}
-#detail .heroActions .libraryIcon::before{content:'+';font-size:22px}
-#detail .heroActions .libraryIcon[aria-pressed=true]::before{content:'✓';color:#ddd;font-size:18px}
-.piLibrarySegment,.piCollectionTabs{display:flex;margin:8px 0;overflow:auto}
-.piCollectionTabs button{flex:none}
+html body.detailView.compactTitleActions #detail .heroActions button.heroResume{order:-3!important}
+html body.detailView.compactTitleActions #detail .heroActions button.libraryIcon{order:-2!important}
+html body.detailView.compactTitleActions #detail .heroActions button.heroDownload{order:-1!important;color:#fff!important}
+html body.detailView.compactTitleActions #detail .heroActions button.piWatched{order:1!important}
+html body.detailView.compactTitleActions #detail .heroActions button.piPreference{order:2!important}
+html body.detailView.compactTitleActions #detail .heroActions button.piWatched[aria-pressed=true],
+html body.detailView.compactTitleActions #detail .heroActions button.piPreference:not([data-preference=neutral]){color:#fff!important}
+html body.detailView.compactTitleActions #detail .heroActions button.piCircle svg,
+html body.detailView.compactTitleActions #detail .heroActions button.heroDownload svg{display:block!important;width:22px!important;height:22px!important;margin:0!important;flex:none}
+html body.detailView.compactTitleActions #detail .heroActions button.libraryIcon svg{display:block!important;width:22px!important;height:22px!important;flex:none;margin:0!important;fill:none!important}
+html body.detailView.compactTitleActions #detail .heroActions button.libraryIcon::before,
+html body.detailView.compactTitleActions #detail .heroActions button.libraryIcon[aria-pressed=true]::before{content:none!important}
+.piLibrarySegment{display:flex;margin:8px 0}
 .piLibrarySegment button{flex:1}
-.piLibrarySegment button[aria-pressed=true]{background:#eee;color:#111}
-.piPosterGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(105px,1fr));gap:12px}
-.piPosterGrid .homeExtraTile{width:100%}
+.piLibrarySegment button[aria-pressed=true]{background:#eee!important;color:#111!important}
+.piCollectionSelect{display:block;min-height:44px;max-width:100%;margin:8px 0;border:1px solid #555;background:#202020;color:#fff}
 .piArtFrame{display:flex;position:relative;align-items:center;justify-content:center;text-align:center;
   width:100%;padding-bottom:150%;background:#191919;border-radius:6px;overflow:hidden}
 .piArtFrame>span{position:absolute;top:50%;left:6px;right:6px;transform:translateY(-50%)}
@@ -68,32 +74,26 @@ html = html.replace('</head>', """<style>
 .piRecommendationTile{flex:0 0 126px}
 #searchTrending{max-height:none!important;overflow:visible!important}
 body.detailView #detail .relatedSection{padding:0!important;margin-left:0!important;margin-right:0!important}
-/* PI Build 3 poster and action surfaces. Flex is the legacy WebKit fallback. */
+/* Flexbox keeps equal cells on iOS 12. Margin spacing avoids later flex-gap support. */
 #results,#serviceResults,#libraryresults,.piPosterGrid{
-  display:grid!important;grid-template-columns:repeat(auto-fill,minmax(106px,1fr));gap:10px;overflow:visible!important;
-  align-items:start;max-height:none!important;width:100%;box-sizing:border-box
+  display:flex!important;flex-wrap:wrap;align-items:flex-start;max-width:none!important;
+  overflow:visible!important;max-height:none!important;width:100%!important;box-sizing:border-box
 }
 #results[hidden],#serviceResults[hidden],#libraryresults[hidden],.piPosterGrid[hidden]{display:none!important}
-#results .tile,#serviceResults .tile,#libraryresults .tile{width:100%!important;min-width:0!important;max-width:none!important;margin:0!important;box-sizing:border-box}
+#results .tile,#serviceResults .tile,#libraryresults .tile,.piPosterGrid>div{
+  flex:0 0 calc(var(--pi-cell, 20%) - 10px)!important;width:calc(var(--pi-cell, 20%) - 10px)!important;
+  min-width:0!important;max-width:none!important;margin:5px!important;box-sizing:border-box
+}
+#serviceResults>button:not(.tile),#serviceResults>p{flex-basis:100%}
 #results .tile img,#serviceResults .tile img,#libraryresults .tile img{width:100%!important;height:auto!important;object-fit:cover}
+.piPosterGrid .homeExtraTile{width:100%}
 .piSharedTile{position:relative;background:#191919!important;border:0!important;min-height:130px}
 .piSharedTile img.piArtPending{opacity:0}
 .piTileFallback{position:absolute;top:32%;left:8px;right:8px;text-align:center;color:#eee;font-size:13px;pointer-events:none}
 .piArtFrame .piArtPending{opacity:0}
-.piTouchCard{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
-.piContextHost{position:relative;flex:0 0 auto;min-width:0}
-.piContextAccess{position:absolute;right:3px;top:3px;min-height:36px;min-width:36px;margin:0!important;padding:0!important;
-  border:0;border-radius:18px;background:rgba(0,0,0,.57)!important;color:white}
-.piContextOverlay{position:fixed;left:0;right:0;top:0;bottom:0;z-index:100010;background:rgba(0,0,0,.2)}
-.piContextMenu{position:fixed;width:230px;max-width:calc(100% - 20px);padding:9px;background:#202020;border:1px solid #454545;
-  border-radius:12px;box-shadow:0 12px 30px rgba(0,0,0,.45);box-sizing:border-box}
-.piContextMenu strong{display:block;padding:8px 10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.piContextMenu button{display:block;width:100%;min-height:44px;text-align:left;margin:0;color:#eee}
-.piLibrarySegment button[aria-pressed=true]{background:#eee!important;color:#111!important}
+#continueList .resumeInfo,.piContextAccess,.piContextOverlay{display:none!important}
 .piAddonRow{margin:8px 0;padding:10px;border-bottom:1px solid #383838}
 .piAddonRow small{display:block}
-#detail .heroActions button.libraryIcon,#detail .heroActions button.heroDownload,#detail .heroActions button.piWatched,#detail .heroActions button.piLiked{
-  border-radius:50%!important;box-sizing:border-box!important;overflow:hidden!important;margin:0 6px 0 0!important}
 #searchTrending,#homeSearchPanel,#homeSearchResults{max-height:none!important;overflow:visible!important}
 </style></head>""")
 shell.write_text(html)

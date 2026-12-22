@@ -79,91 +79,24 @@ tmPoster=function(media,image){
   var fallback=node('span',media.name||image.alt||'Artwork unavailable',tile);fallback.className='piTileFallback';
   piPosterImage(media,image,fallback);
 };
-var piContextOverlay=null;
-function piContextClose(){
-  if(piContextOverlay){piContextOverlay.remove();piContextOverlay=null;}
+// Size flex cells from each container's content width, then remeasure after rotation.
+function piSizeGrids(){
+  ['results','serviceResults','libraryresults'].forEach(function(id){piSizeGrid(el(id));});
+  if(typeof piLikedGrid!=='undefined')piSizeGrid(piLikedGrid);
 }
-function piAttachContext(card,media,mode){
-  card.classList.add('piTouchCard');
-  card.setAttribute('aria-haspopup','menu');
-  card.setAttribute('aria-description','Hold for actions, or use the context menu key.');
-  var timeout,start,held=false;
-  function cancel(){clearTimeout(timeout);start=null;}
-  function open(){
-    cancel();held=true;piOpenContext(card,media,mode);
-  }
-  card.addEventListener('touchstart',function(event){
-    cancel();held=false;
-    if(event.touches.length!==1)return;
-    start=event.touches[0];timeout=setTimeout(open,520);
-  },{passive:true});
-  card.addEventListener('touchmove',function(event){
-    if(start&&(event.touches.length!==1||Math.abs(event.touches[0].clientX-start.clientX)>10||
-        Math.abs(event.touches[0].clientY-start.clientY)>10))cancel();
-  },{passive:true});
-  card.addEventListener('touchend',cancel);
-  card.addEventListener('touchcancel',cancel);
-  card.addEventListener('contextmenu',function(event){event.preventDefault();open();});
-  card.addEventListener('keydown',function(event){
-    if(event.key==='ContextMenu'||event.shiftKey&&event.key==='F10'){event.preventDefault();open();}
-  });
-  card.addEventListener('click',function(event){
-    if(held){event.preventDefault();event.stopImmediatePropagation();held=false;}
-  },true);
-  var host=node('div','',card.parentNode);
-  host.className='piContextHost';
-  card.parentNode.insertBefore(host,card);host.appendChild(card);
-  var accessible=node('button','⋯',host);
-  accessible.type='button';accessible.className='piContextAccess';
-  accessible.setAttribute('aria-label','Actions for '+media.name);
-  accessible.onclick=function(){piOpenContext(card,media,mode);};
+function piSizeGrid(container){
+  if(!container||container.clientWidth<100)return;
+  var width=container.clientWidth;
+  var columns=Math.max(2,Math.floor(width/117));
+  container.style.setProperty('--pi-cell',Math.floor(width/columns*100)/100+'px');
 }
-function piOpenContext(card,media,mode){
-  piContextClose();
-  var record=libraryItems.find(function(row){return row._id===media.id||row._id===media._id||row.type===media.type&&row.piTMDB&&String(row.piTMDB)===piTMDBID(media);});
-  var member=record&&!record.removed&&!record.temp;
-  var overlay=node('div','',document.body);overlay.className='piContextOverlay';piContextOverlay=overlay;
-  var panel=node('div','',overlay);panel.className='piContextMenu';panel.setAttribute('role','menu');
-  node('strong',media.name,panel);
-  function action(label,handler){
-    var button=piButton(panel,label,function(){piContextClose();handler();});
-    button.setAttribute('role','menuitem');
-  }
-  function update(edit){
-    function save(m){piUpdateTitle(m,record||m,edit,function(error){if(error)alert(error.message);});}
-    if(record){save(Object.assign({},media,{id:record._id}));return;}
-    var tmdbId=piTMDBID(media);
-    if(!tmdbId){save(media);return;}
-    tmdb(piKind(media)+'/'+tmdbId+'/external_ids',function(error,result){
-      if(error){alert('Unable to verify the title ID. Try again.');return;}
-      var mapped=result&&/^tt\d+$/.test(result.imdb_id||'')?result.imdb_id:media.id;
-      save(Object.assign({},media,{id:mapped,tmdbId:Number(tmdbId)}));
-    });
-  }
-  if(mode==='recommend')action('×  Not Interested',function(){
-    var dismissed=pref('piDismissed',{});dismissed[media.id]=media.name;
-    putPref('piDismissed',dismissed);piRefreshPersonal();
-  });
-  if(mode==='resume')action('×  Remove from Continue Watching',function(){
-    update(function(row){
-      var st=row.state||{};
-      if(st.video_id)localStorage.removeItem('liteProgress:'+row._id+':'+st.video_id);
-      st.timeOffset=0;st.duration=0;row.state=st;
-    });
-  });
-  else{
-    action(record&&record.piLiked?'♥  Unlike':'♡  Like',function(){
-      update(function(row,now){row.piLiked=!row.piLiked;row.piLikedAt=row.piLiked?now:'';});
-    });
-    action(member?'✓  Remove from Library':'+  Add to Library',function(){
-      update(function(row){row.removed=!row.removed&&!row.temp;row.temp=false;});
-    });
-  }
-  action('Close',function(){card.focus();});
-  overlay.onclick=function(event){if(event.target===overlay){piContextClose();card.focus();}};
-  overlay.onkeydown=function(event){if(event.key==='Escape'){piContextClose();card.focus();}};
-  var bounds=card.getBoundingClientRect();
-  panel.style.left=Math.max(10,Math.min(bounds.left,window.innerWidth-panel.offsetWidth-10))+'px';
-  panel.style.top=Math.max(10,Math.min(bounds.bottom+6,window.innerHeight-panel.offsetHeight-10))+'px';
-  panel.querySelector('button').focus();
+var piGridFrame=0;
+function piRequestGrid(){
+  if(piGridFrame)return;
+  piGridFrame=requestAnimationFrame(function(){piGridFrame=0;piSizeGrids();});
 }
+window.addEventListener('resize',piRequestGrid);
+window.addEventListener('orientationchange',piRequestGrid);
+var piShowPage=show;
+show=function(id){piShowPage(id);piRequestGrid();};
+piRequestGrid();

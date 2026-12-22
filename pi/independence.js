@@ -31,7 +31,11 @@ function piClean(raw){
   item.piLikedAt=piDate(raw.piLikedAt);
   item.piWatchedAt=piDate(raw.piWatchedAt);
   item.piTMDB=Number.isInteger(raw.piTMDB)&&raw.piTMDB>0?raw.piTMDB:null;
-  if(typeof raw.piLiked==='boolean')item.piLiked=raw.piLiked;
+  item.piPreference=piPreference(raw);
+  item.piLiked=item.piPreference==='liked';
+  item.piPreferenceAt=piDate(raw.piPreferenceAt)||item.piLikedAt||item._mtime;
+  item.piMembershipAt=piDate(raw.piMembershipAt)||item._mtime;
+  item.piProgressAt=piDate(raw.piProgressAt)||item._mtime;
   if(typeof raw.piWatched==='boolean')item.piWatched=raw.piWatched;
   if(Number(raw.piRating)>=1&&Number(raw.piRating)<=10)item.piRating=Number(raw.piRating);
   if(Array.isArray(raw.piGenres))item.piGenres=raw.piGenres.slice(0,20).map(function(x){return piText(x,60);});
@@ -54,7 +58,10 @@ function piClean(raw){
   return item;
 }
 function piPut(rows,done){
-  piData('libraryPut',rows.map(piClean).filter(Boolean),done);
+  piData('libraryPut',rows.map(piClean).filter(Boolean),function(error,result){
+    if(!error&&typeof piCloudSchedule==='function')piCloudSchedule();
+    done(error,result);
+  });
 }
 api=function(path,body,done){
   if(path==='datastoreGet')return piData('libraryGet',null,done);
@@ -68,9 +75,15 @@ api=function(path,body,done){
       changes.forEach(function(item){
         var old=prior[item._id], state=item.state||{};
         if(old){
-          ['piLiked','piWatched','piGenres','piRating','piHistory','piEpisodes','piLikedAt','piWatchedAt','piTMDB'].forEach(function(key){
+          ['piMembershipAt','piProgressAt','piPreference','piPreferenceAt','piLiked','piWatched','piGenres','piRating','piHistory','piEpisodes','piLikedAt','piWatchedAt','piTMDB'].forEach(function(key){
             if(typeof item[key]==='undefined')item[key]=old[key];
           });
+        }
+        if(old){
+          if(old.removed!==item.removed||old.temp!==item.temp)item.piMembershipAt=piDate(item._mtime);
+          var previous=old.state||{};
+          if(previous.video_id!==state.video_id||previous.timeOffset!==state.timeOffset||previous.duration!==state.duration)
+            item.piProgressAt=piDate(item._mtime);
         }
         if(state.timesWatched>Number(old&&old.state&&old.state.timesWatched||0)&&piDate(state.lastWatched)){
           item.piWatched=true;
@@ -502,6 +515,19 @@ function piUpdateTitle(m,meta,edit,done){
     });
   });
 }
+function piPreference(row){
+  if(!row)return 'neutral';
+  return ['neutral','liked','disliked'].indexOf(row.piPreference)>=0?row.piPreference:row.piLiked?'liked':'neutral';
+}
+function piThumb(button,state){
+  var down=state==='disliked', neutral=state==='neutral';
+  var path='M8 10l4-6c.5-.8 2-.3 2 1l-.5 4H19c1.2 0 2 1 1.7 2.2l-1.6 7c-.2 1-1 1.8-2 1.8H8M4 10h4v10H4z';
+  button.innerHTML='<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path d="'+path+
+    '" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="'+(neutral?'none':'currentColor')+
+    '"'+(down?' transform="rotate(180 12 12)"':'')+'/></svg>';
+  button.dataset.preference=state;
+  button.setAttribute('aria-label',state==='neutral'?'Preference: neutral. Mark liked':down?'Preference: disliked. Clear preference':'Preference: liked. Mark disliked');
+}
 function piDecorateDetail(m,meta,preview){
   var actions=preview.querySelector('.heroActions');
   if(!actions||actions.querySelector('.piWatched'))return;
@@ -517,9 +543,9 @@ function piDecorateDetail(m,meta,preview){
     });
   }
   if(membership)membership.onclick=function(){
-    toggle(function(row){var remove=!row.removed&&!row.temp;row.removed=remove;row.temp=false;});
+    toggle(function(row,now){var remove=!row.removed&&!row.temp;row.removed=remove;row.temp=false;row.piMembershipAt=now;});
   };
-  var watched=piButton(actions,'✓',function(){
+  var watched=piButton(actions,'',function(){
     if(m.type==='series'){
       alert('Mark individual episodes from the Episodes section.');return;
     }
@@ -527,22 +553,26 @@ function piDecorateDetail(m,meta,preview){
       row.piWatched=!piIsWatched(row);row.piWatchedAt=row.piWatched?now:'';
     });
   });
-  var liked=piButton(actions,'♡',function(){toggle(function(row,now){
-    row.piLiked=!row.piLiked;row.piLikedAt=row.piLiked?now:'';
+  var liked=piButton(actions,'',function(){toggle(function(row,now){
+    var state=piPreference(row);
+    row.piPreference=state==='neutral'?'liked':state==='liked'?'disliked':'neutral';
+    row.piLiked=row.piPreference==='liked';row.piLikedAt=row.piLiked?now:'';row.piPreferenceAt=now;
   });});
-  watched.className='piWatched';liked.className='piLiked';
+  watched.className='piWatched piCircle';liked.className='piPreference piCircle';
+  watched.innerHTML='<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="m5 12 4 4L19 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   function paint(){
     var member=!item.removed&&!item.temp;
     if(membership){
       membership.setAttribute('aria-pressed',String(member));
       membership.setAttribute('aria-label',member?'Remove from library':'Add to library');
       membership.title=membership.getAttribute('aria-label');
+      membership.innerHTML='<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="'+
+        (member?'m5 12 4 4L19 6':'M5 12h14M12 5v14')+
+        '" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     }
     watched.setAttribute('aria-label',piIsWatched(item)?'Mark unwatched':'Mark watched');
     watched.setAttribute('aria-pressed',String(piIsWatched(item)));
-    liked.textContent=item.piLiked?'♥':'♡';
-    liked.setAttribute('aria-label',item.piLiked?'Unlike':'Like');
-    liked.setAttribute('aria-pressed',String(!!item.piLiked));
+    piThumb(liked,piPreference(item));
   }
   paint();
 }
@@ -564,10 +594,11 @@ tmdbCategoryOptions=function(){return piCategories().concat([['Recently Released
 function piRank(titles,signals){
   var total=0, weights=[40,30,20,10], counts=Object.create(null);
   signals.forEach(function(signal){
-    var traits=[signal.piLiked,piIsWatched(signal),Number(signal.state&&signal.state.timeOffset)>0,!signal.removed&&!signal.temp];
+    var traits=[piPreference(signal)==='liked',piIsWatched(signal),Number(signal.state&&signal.state.timeOffset)>0,!signal.removed&&!signal.temp];
     var weight=traits.reduce(function(sum,on,index){return sum+(on?weights[index]:0);},0);
+    if(piPreference(signal)==='disliked')weight=-18;
     if(!weight||!signal.piGenres||!signal.piGenres.length)return;
-    total+=weight;
+    total+=Math.abs(weight);
     signal.piGenres.forEach(function(genre){counts[genre]=(counts[genre]||0)+weight/signal.piGenres.length;});
   });
   return titles.map(function(title,index){
@@ -595,7 +626,6 @@ function piCard(rail,m,mode){
   var image=node('img','',frame);image.alt='';
   piPosterImage(m,image,label);
   card.onclick=function(){detail(Object.assign({},m));};
-  if(mode)piAttachContext(card,m,mode);
   return card;
 }
 function piFill(rail,kind,path,recommend,curated){
@@ -631,7 +661,7 @@ function piFill(rail,kind,path,recommend,curated){
     });
     if(recommend){
       var dismissed=pref('piDismissed',{}), seen=Object.create(null);
-      libraryItems.forEach(function(row){if(piIsWatched(row)&&row.piTMDB)seen[row.piTMDB]=true;});
+      libraryItems.forEach(function(row){if(row.type===(kind==='tv'?'series':'movie')&&(piIsWatched(row)||piPreference(row)==='disliked')&&row.piTMDB)seen[row.piTMDB]=true;});
       titles=titles.filter(function(title){return !dismissed[title.id]&&!seen[piTMDBID(title)]&&
         (!title.piDate||title.piDate<=new Date().toISOString().slice(0,10));});
     }
@@ -716,16 +746,21 @@ load=function(search,more){
 
 var piDiscoverPanel=node('div','',el('discoverHighlights'));
 piDiscoverPanel.className='homeShelf';
-node('h2','Curated Collections',piDiscoverPanel);
-var piCollectionTabs=node('div','',piDiscoverPanel);piCollectionTabs.className='piCollectionTabs';
-var piCollectionResults=node('div','',piDiscoverPanel);
+var piCollectionLabel=node('label','Curated Collections',piDiscoverPanel);
+var piCollectionSelect=node('select','',piCollectionLabel);
+piCollectionSelect.className='piCollectionSelect';
+node('option','Choose a collection',piCollectionSelect).value='';
+var piCollectionResults=node('div','',piDiscoverPanel),piCollectionActions=[];
+piCollectionSelect.onchange=function(){
+  var index=Number(piCollectionSelect.value)-1;
+  if(index>=0&&piCollectionActions[index])piCollectionActions[index]();
+  else piCollectionResults.textContent='';
+};
 function piCollection(name,kind,path,recommend){
-  piButton(piCollectionTabs,name,function(){
-    var rail=piRail(piCollectionResults,name);
-    Array.prototype.slice.call(piCollectionResults.children).forEach(function(other){
-      if(other!==rail.parentNode)other.remove();
-    });
-    piFill(rail,kind,path,recommend,true);
+  node('option',name,piCollectionSelect).value=String(piCollectionActions.length+1);
+  piCollectionActions.push(function(){
+    piCollectionResults.textContent='';
+    piFill(piRail(piCollectionResults,name),kind,path,recommend,true);
   });
 }
 piCollection('Classic Comedies','movie','discover/movie?with_genres=35&primary_release_date.lte=2000-12-31&sort_by=vote_average.desc&vote_count.gte=200',false);
@@ -818,8 +853,7 @@ function piRenderLibraryExtras(){
     return row.state&&row.state.video_id&&row.state.timeOffset>1000&&row.state.duration>row.state.timeOffset;
   }).sort(function(a,b){return String(b._mtime).localeCompare(String(a._mtime));}).slice(0,30).forEach(function(row){
     var item=Object.assign({},row,{id:row._id,resumeVideo:row.state.video_id,quickResume:true});
-    var card=piCard(rail,item,'resume');
-    var progress=node('progress','',card);progress.max=row.state.duration;progress.value=row.state.timeOffset;
+    piCard(rail,item);
   });
   if(!rail.children.length)node('p','No unfinished playback.',rail);
   node('h3','Added to Library',piContinueLibrary);
