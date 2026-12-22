@@ -54,9 +54,10 @@ function piPosterImage(media,image,label){
   var id=media.id||media._id, stored=piNormalizedPoster(piArtCache[id])||piNormalizedPoster(media.poster);
   image.classList.add('piArtPending');
   function run(done){
-    var tried=Object.create(null), lookedUp=false, total=0;
+    var tried=Object.create(null), lookedUp=false, total=0, completed=false;
     var timer;
     function complete(){
+      if(completed)return;completed=true;
       clearTimeout(timer);image.onload=image.onerror=null;done();
     }
     function resolve(){
@@ -70,22 +71,25 @@ function piPosterImage(media,image,label){
     }
     function set(url){
       if(!url||tried[url]||total>=3)return resolve();
-      tried[url]=true;total++;
+      tried[url]=true;var attempt=++total;
       image.onload=function(){
         function reveal(){
+          if(completed||attempt!==total)return;
           if(!image.naturalWidth||!image.naturalHeight){if(image.onerror)image.onerror();return;}
           image.classList.remove('piArtPending');image.classList.add('piArtReady');
           label.hidden=true;piRememberPoster(id,url);complete();
         }
-        if(typeof image.decode==='function')image.decode().then(reveal,function(){if(image.onerror)image.onerror();});
+        if(typeof image.decode==='function')image.decode().then(reveal,function(){if(attempt===total&&image.onerror)image.onerror();});
         else reveal();
       };
       image.onerror=function(){
+        if(completed||attempt!==total)return;
         clearTimeout(timer);
         if(/\/w(?:342|500)\//.test(url))set(url.replace(/\/w(?:342|500)\//,'/w185/'));
         else resolve();
       };
       piThumbnail(url,function(src){
+        if(completed||attempt!==total)return;
         if(!image.isConnected){complete();return;}
         timer=setTimeout(function(){if(image.onerror)image.onerror();},14000);
         image.src=src;

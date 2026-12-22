@@ -35,6 +35,15 @@ catalog = catalog.replace("  more.onclick=loadPage;", """  more.onclick=loadPage
     },{rootMargin:'180px'});
     root.piPagination.observe(more);
   }""",1)
+catalog_art_start=catalog.index("        var im=node('img','',card), url=")
+catalog_art_end=catalog.index("        if(dateField)",catalog_art_start)
+catalog=catalog[:catalog_art_start]+"""        var im=node('img','',card), url=tmdbImage(title.poster_path,'w342');
+        im.alt=title.title||title.name||'';
+        card.setAttribute('aria-label',im.alt||'View title');
+        card.classList.add('piSharedTile');
+        var fallback=node('span',im.alt,card);fallback.className='piTileFallback';
+        piPosterImage({id:'tmdb:'+kind+':'+title.id,type:kind==='tv'?'series':'movie',poster:url},im,fallback);
+"""+catalog[catalog_art_end:]
 html=html[:catalog_start]+catalog+html[catalog_end:]
 html = html.replace("choice('subtitleSelect','External track');","choice('subtitleSelect','External — OpenSubtitles / add-ons');",1)
 # The legacy title callback inserts membership *after* renderMeta. Replace that
@@ -113,6 +122,24 @@ resume_memory_end=html.index("function nativeUIKitCaptions(",resume_memory_start
 resume_memory=html[resume_memory_start:resume_memory_end].replace("  renderContinue();",
     "  requestAnimationFrame(function(){renderContinue();});",1)
 html=html[:resume_memory_start]+resume_memory+html[resume_memory_end:]
+related_start=html.index("var placeholder=node('span',name,card);placeholder.className='litePosterFallback';placeholder.hidden=true;")
+related_end=html.index("card.onclick=",related_start)
+html=html[:related_start]+"""var placeholder=node('span',name,card);placeholder.className='litePosterFallback';
+var im=node('img','',card);im.alt='';
+piPosterImage({id:'tmdb:'+kind+':'+t.id,type:kind==='tv'?'series':'movie',poster:tmdbImage(t.poster_path,'w342')},im,placeholder);"""+html[related_end:]
+collection_start=html.index("im.hidden=!poster;fallback.hidden=!!poster;")
+collection_end=html.index("b.onclick=",collection_start)
+html=html[:collection_start]+"""piPosterImage({id:'tmdb:movie:'+p.id,type:'movie',poster:poster},im,fallback);"""+html[collection_end:]
+cw_start=html.index("function renderContinue(){")
+cw_end=html.index("function renderCwVertical",cw_start)
+cw=html[cw_start:cw_end].replace("closeCwPopup();var out=el('continueList');out.textContent='';","var out=el('continueList');",1)
+cw=cw.replace("if(!items.length)node('p','No unfinished titles found.',out);", """var signature=JSON.stringify(items.map(function(item){
+  return [item._id,item.name,item.poster,item.removed,item.temp,item.state.video_id,item.state.timeOffset,item.state.duration];
+}));
+if(out.piCwSignature===signature&&out.children.length)return;
+out.piCwSignature=signature;closeCwPopup();out.textContent='';
+if(!items.length)node('p','No unfinished titles found.',out);""",1)
+html=html[:cw_start]+cw+html[cw_end:]
 html = html.replace('</head>', """<style>
 html body.detailView.compactTitleActions #detail .heroActions button.libraryIcon,
 html body.detailView.compactTitleActions #detail .heroActions button.heroDownload,
@@ -202,7 +229,7 @@ body.detailView #detail .relatedSection{padding:0!important;margin-left:0!import
 .piSharedTile{position:relative;background:#191919!important;border:0!important;min-height:130px}
 .piSharedTile img.piArtPending{opacity:0}
 .piTileFallback{position:absolute;top:32%;left:8px;right:8px;text-align:center;color:#eee;font-size:13px;pointer-events:none}
-.piArtFrame .piArtPending{opacity:0}
+.piArtFrame .piArtPending,.relatedCard img.piArtPending{opacity:0}
 .piContextAccess,.piContextOverlay{display:none!important}
 .piAddonRow{margin:8px 0;padding:10px;border-bottom:1px solid #383838}
 .piAddonRow small{display:block}
