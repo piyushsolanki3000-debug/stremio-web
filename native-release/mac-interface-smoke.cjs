@@ -13,6 +13,7 @@ const {webkit, chromium}=require('playwright-core');
     const document=fs.readFileSync(process.argv[2],'utf8').replace('var saved=piProfile;',
       'window.pixaFixture={show:show,content:function(){settingsPage(settingsCards.indexOf(pixaContent));}};var saved=piProfile;');
     const future=new Date(Date.now()+4*86400000).toISOString().slice(0,10);
+    const recent=new Date(Date.now()-4*86400000).toISOString().slice(0,10);
     await page.route('**/*',async route=>{
       const url=new URL(route.request().url());
       if(url.hostname==='fixture.test'){
@@ -39,6 +40,12 @@ const {webkit, chromium}=require('playwright-core');
       if(url.pathname.includes('/find/'))return route.fulfill({json:{movie_results:[{id:12,original_language:'hi'}],tv_results:[]}});
       if(url.pathname.endsWith('/movie/12'))return route.fulfill({json:{id:12,original_language:'hi',
         release_dates:{results:[{iso_3166_1:'US',release_dates:[{release_date:future}]}]}}});
+      if(url.searchParams.get('append_to_response')==='release_dates')return route.fulfill({json:{
+        release_dates:{results:[{iso_3166_1:'US',release_dates:[{release_date:recent,type:3}]}]}}});
+      if(/\/tv\/\d+$/.test(url.pathname))return route.fulfill({json:{
+        last_episode_to_air:{air_date:recent},next_episode_to_air:{air_date:future,season_number:1,episode_number:2}}});
+      if(url.pathname.endsWith('/movie/201'))return route.fulfill({json:{id:201,runtime:115}});
+      if(url.pathname.endsWith('/movie/310'))return route.fulfill({json:{id:310,runtime:88}});
       return route.fulfill({json:{total_pages:2,results:[
         {id:201,title:'Eligible English title',original_language:'en',poster_path:'/a.svg',release_date:url.searchParams.has('release_date.gte')?future:'2020-01-01',first_air_date:'2020-01-01'},
         {id:202,title:'Excluded Hindi title',original_language:'hi',poster_path:'/b.svg',release_date:url.searchParams.has('release_date.gte')?future:'2020-01-01',first_air_date:'2020-01-01'},
@@ -49,7 +56,8 @@ const {webkit, chromium}=require('playwright-core');
     await page.addInitScript(()=>{
       localStorage.setItem('liteTmdbKey','11111111111111111111111111111111');
       const library=[{_id:'tt0000123',type:'movie',name:'Personal Hindi film',piOriginalLanguage:'hi',piLiked:true,
-        poster:'https://image.tmdb.org/t/p/w342/a.svg',state:{video_id:'tt0000123',timeOffset:140000,duration:240000}}];
+        poster:'https://image.tmdb.org/t/p/w342/a.svg',piWatched:true,state:{video_id:'tt0000123',timeOffset:140000,duration:240000,lastWatched:'2025-07-03'}},
+        {_id:'tt0000124',type:'series',name:'Watched fixture series',piWatched:true,state:{lastWatched:'2025-07-04'}}];
       const settings={libraryGet:library,addonsGet:[],tmdbGet:{key:'11111111111111111111111111111111'}};
       Object.defineProperty(window,'webkit',{value:{messageHandlers:{
         piData:{postMessage({id,action,value}){setTimeout(()=>window.__piReply(id,action==='posterThumbnail'?value:settings[action]||{},''),0);}},
@@ -57,8 +65,11 @@ const {webkit, chromium}=require('playwright-core');
       }}});
     });
     await page.goto('https://fixture.test/');
-    const capture=async name=>{if(process.env.PI_CAPTURE_DIR)await page.screenshot({path:process.env.PI_CAPTURE_DIR+'/pixa71-'+name+'.png'});};
+    const capture=async name=>{if(process.env.PI_CAPTURE_DIR)await page.screenshot({path:process.env.PI_CAPTURE_DIR+'/pixa71-'+name+'.png',fullPage:name==='home'});};
     await page.locator('#homeCatalogs .piMediaCard').first().waitFor();
+    await page.locator('#homeCatalogs').getByRole('button',{name:'Netflix',exact:true}).waitFor();
+    assert.deepEqual(await page.locator('#homeCatalogs h2').allTextContents(),['Recommended Movies','Recommended TV Shows',
+      'Personalised Picks','Streaming Services','Recently Watched Movies','Recently Watched TV Shows']);
     await capture('home');
     const netflix=page.locator('#homeCatalogs').getByRole('button',{name:'Netflix',exact:true});
     await netflix.scrollIntoViewIfNeeded();
@@ -83,6 +94,10 @@ const {webkit, chromium}=require('playwright-core');
     await page.locator('#discoverCatalogButton').click();
     await page.locator('#discoverCatalog .homeShelf h2').filter({hasText:'Streaming Services'}).first().waitFor();
     await capture('categories');
+    const runtime=page.locator('#discoverCatalog .homeShelf[data-shelf="Movies Under 90 Minutes"]');
+    await runtime.scrollIntoViewIfNeeded();
+    await runtime.getByRole('button',{name:'English fixture 1',exact:true}).waitFor();
+    assert.equal(await runtime.getByRole('button',{name:'Eligible English title',exact:true}).count(),0);
     assert.equal(await page.getByRole('button',{name:'Streaming Services',exact:true}).count(),0);
     assert.equal(await page.locator('#discoverCatalog #results').isVisible(),false);
     assert.ok(urls.some(url=>url.searchParams.get('watch_region')==='US'&&url.searchParams.get('with_watch_providers')==='8'));

@@ -95,11 +95,15 @@
       previous={content:content,scroll:window.scrollY};
       while(destination.firstChild)content.appendChild(destination.firstChild);
     }
+    if(!nested)destination.textContent='';
     destination.hidden=false;tabs.hidden=true;discover.classList.add('pixaBrowsingDestination');
     catalog.hidden=true;highlights.hidden=true;
     var back=piButton(destination,'‹ Back',function(){
       if(previous){
         destination.textContent='';destination.appendChild(previous.content);
+        Array.prototype.forEach.call(destination.querySelectorAll('.shelfRow'),function(rail){
+          if(rail.pixaResume)rail.pixaResume();
+        });
         requestAnimationFrame(function(){window.scrollTo(0,previous.scroll);});
         return;
       }
@@ -116,7 +120,8 @@
     window.scrollTo(0,0);
   }
   function primaryEntry(entry,network,kind,sort){
-    return pixaDiscovery.query(kind,entry.region||pixaRegion(),entry.id,network,sort).replace(/&page=1$/,'');
+    return pixaDiscovery.query(kind,entry.region||pixaRegion(),entry.id,network,sort).replace(/&page=1$/,'')+
+      (network?'':'&with_watch_monetization_types=flatrate');
   }
   function remoteList(rail,collection,options){
     var page=1,busy=false,done=false,seen=Object.create(null), policy=pixaPolicy();
@@ -132,7 +137,7 @@
       if(/^discover\//.test(url)&&policy.languages.length===1&&!policy.unknown)
         url+='&with_original_language='+policy.languages[0];
       piCollectionFetch(url,function(error,data){
-        if(!rail.isConnected)return;
+        if(!rail.isConnected){busy=false;return;}
         if(error||!data||!Array.isArray(data.results)){
           busy=false;status.hidden=false;status.textContent='Could not load this collection.';
           retry.hidden=false;return;
@@ -145,22 +150,41 @@
              !(row.genre_ids||[]).some(function(id){return policy.excludedGenres.indexOf(String(id))>=0;})&&
              (row.release_date||row.first_air_date||'')<=new Date().toISOString().slice(0,10)));
         });
-        if(collection.runtime){
+        if(collection.runtime||collection.recent){
           var pending=entries.length, valid=[], index=0;
           if(!pending){append(valid);return;}
           function verify(){
             if(!rail.isConnected||index>=entries.length)return;
             var entry=entries[index++];
-            tmdb('movie/'+entry.id,function(failure,record){
-              if(!failure&&record&&Number(record.runtime)>0&&record.runtime<90)valid.push(entry);
+            var movie=collection.kind==='movie';
+            var path=collection.kind+'/'+entry.id+(movie&&collection.recent?'?append_to_response=release_dates':'');
+            tmdb(path,function(failure,record){
+              if(!failure&&record&&verified(record))valid.push(entry);
               if(--pending===0)append(valid);else verify();
             });
           }
+          function verified(record){
+            if(collection.runtime)return Number(record.runtime)>0&&record.runtime<90;
+            var now=new Date(), before=new Date(now.getTime()-30*86400000);
+            var newest=now.toISOString().slice(0,10), oldest=before.toISOString().slice(0,10);
+            function inRange(date){
+              return typeof date==='string'&&date.slice(0,10)>=oldest&&date.slice(0,10)<=newest;
+            }
+            if(!movieCollection())return record.last_episode_to_air&&inRange(record.last_episode_to_air.air_date);
+            var region=pixaSetting('releaseRegion',pixaRegion());
+            var releases=record.release_dates&&record.release_dates.results||[];
+            return releases.some(function(country){
+              return country.iso_3166_1===region&&(country.release_dates||[]).some(function(release){
+                return [2,3,4,5,6].indexOf(release.type)>=0&&inRange(release.release_date);
+              });
+            });
+          }
+          function movieCollection(){return collection.kind==='movie';}
           verify();verify();verify();return;
         }
         append(entries);
         function append(rows){
-          if(!rail.isConnected)return;
+          if(!rail.isConnected){busy=false;return;}
           var genres=tmdbGenreLists[collection.kind==='tv'?'series':'movie']||[];
           var cards=rows.map(function(row){
             var item=piTitle(row,collection.kind);
@@ -190,6 +214,9 @@
       if(entries[0].isIntersecting)load();
     },{root:options.expanded?null:rail,rootMargin:options.expanded?'160px 0px':'0px 160px'});
     if(observer)observer.observe(sentinel);
+    rail.pixaResume=function(){
+      if(!done&&observer){observer.unobserve(sentinel);observer.observe(sentinel);}
+    };
     if(!options.expanded)rail.addEventListener('scroll',function(){
       if(rail.scrollWidth-rail.scrollLeft-rail.clientWidth<150&&retry.hidden)load();
     },{passive:true});
@@ -240,7 +267,7 @@
             var field=kind==='movie'?'primary_release_date':'air_date';
             path+='&'+field+'.gte='+previous.toISOString().slice(0,10)+'&'+field+'.lte='+today.toISOString().slice(0,10);
           }else path+=spec[2];
-          catalogueRow(group,{name:spec[0]+' · '+suffix,kind:kind,path:path,subtitle:subtitle,genre:spec[0]==='Documentaries'?99:spec[0]==='Comedy'?35:null,recommend:spec[0]==='Recommended for You'});
+          catalogueRow(group,{name:spec[0]+' · '+suffix,kind:kind,path:path,subtitle:subtitle,genre:spec[0]==='Documentaries'?99:spec[0]==='Comedy'?35:null,recent:spec[2]==='recent',recommend:spec[0]==='Recommended for You'});
         });
       });
     });
@@ -282,7 +309,7 @@
     [el('discoverRecommendedMovies'),el('discoverRecommendedTV')].forEach(function(section){section.classList.add('pixaDiscard');});
     highlights.insertBefore(generalRows,el('discoverTrailers'));
     general.forEach(function(config){
-      catalogueRow(generalRows,{name:config[0],kind:config[1],path:config[0].indexOf('Recently')===0?piRecently(config[1]):config[2]});
+      catalogueRow(generalRows,{name:config[0],kind:config[1],recent:config[0].indexOf('Recently')===0,path:config[0].indexOf('Recently')===0?piRecently(config[1]):config[2]});
     });
   };
   buildHome=function(){
