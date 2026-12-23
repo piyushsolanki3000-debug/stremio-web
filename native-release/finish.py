@@ -22,6 +22,9 @@ html = shell.read_text()
 html = html.replace("watch_region=IN&", "watch_region='+pixaRegion()+'&")
 html = html.replace("JustWatch via TMDB · India", "JustWatch via TMDB · '+pixaRegion()+'")
 html = html.replace("movie?region=IN&", "movie?region='+pixaSetting('releaseRegion',pixaRegion())+'&")
+# The independently fetched provider page now owns discovery provider navigation.
+html = re.sub(r"if\(tmdbKey\(\)\)\{\n  var group=node\('optgroup','',pick\);\n  group.label='Streaming services · India';.*?\n\}", "", html, count=1, flags=re.S)
+
 html = html.replace("!title.poster_path||!title.title", "!title.poster_path||!title.title||!pixaDiscovery.eligible(title.original_language,pixaPolicy().languages,pixaPolicy().unknown)")
 html = html.replace("cacheKey='liteDiscoverWeeklyPicks'", "cacheKey='pixaWeeklyPicks:'+pixaPolicy().languages.join(',')+':'+pixaPolicy().unknown")
 if platform == "ipad":

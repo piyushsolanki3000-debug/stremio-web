@@ -35,3 +35,19 @@ The existing iOS artwork cache directory remains in use. The three targets share
 ## v0.7.1 baseline
 
 The completed v0.7.0 packages remain on Actions run 51283305084 (iPad artifact 17641194689, iPhone 17639949579, Mac 17641287434). Tag pixa-v0.7.0-build1 pins commit 884c50ff115804965dc2bdc3ba1ae96ea075e35e. Physical acceptance is still pending. The baseline audit found hard-coded India discovery queries, language filtering limited to candidates rather than seed records, and grids measured only when visible at the instant of a scheduled resize.
+
+## Personalised Discovery Edition
+
+The native-only release overlays shared discovery logic on the same pinned platform adapters. Provider availability uses region-specific TMDB/JustWatch metadata. Original network catalogue queries are separate. US is the explicit default. Recommendation candidates and learning seeds go through original-language eligibility, while user-owned records and manual search remain unrestricted. Legacy records with missing language are excluded until a bounded metadata lookup or detail visit classifies them. The calendar browses a bounded set of saved titles on demand and reports known dates. The selected provider catalogue includes a filter for already loaded titles. Provider addition dates and original-series availability are not inferred.
+
+New synchronised fields are timestamped entries under the existing settings payload. Missing entries are not treated as deletions. The same revision/acknowledgement path is used without a database or RPC migration. The legacy settings envelope keeps its existing merge semantics. A v0.7.0 device can still read and sync the personal records; it may strip newer preference extensions when it writes settings, so limit mixed-version edits and keep a backup.
+
+For either a direct v0.6.0 upgrade or a v0.7.0 upgrade, export a personal backup and an encrypted device configuration backup where available before installing. Do not uninstall to upgrade. Use the same Sideloadly signing identity and bundle ID. On Mac close the previous app, mount the ad-hoc-signed DMG, and replace the old bundle. Keep the previous installer and backup for rollback. No intentional change was made to download paths, SQLite migrations, Keychain identities or playback engines. The original privacy and build limitations apply.
+
+### Acceptance additions
+
+- Confirm default US catalogues on all three devices. Change region and allow an additional language from Settings. Confirm an English-language title from outside the US still ranks when eligible.
+- Play and like a Hindi title. Check that it remains in history, Library and Continue Watching while it is excluded from English recommendations. Verify manual search and undo controls.
+- Compare initial iPad landscape/portrait, rotate repeatedly and resize Mac. Browse Home, Categories, a provider and an original network, and exercise pagination. Check resume behavior from both Continue Watching surfaces.
+- Verify selected providers, networks, Home order and exclusions across devices after simultaneous edits and an offline reconnect. Verify calendar dates against known titles and check playback files, captions and upgrade credentials.
+- Physical-device timings, memory and battery, live provider availability, real cloud usage, and signed upgrade/rollback validation are outside the automated fixtures. No additional infrastructure is provisioned.
