@@ -1,14 +1,16 @@
 # CHANGELOG.md
 
-## Unreleased — `v0.7.1 Build 2` (branch `antigravity/v0.7.1-build2`)
+## Unreleased (CI build pending) — `v0.7.1 Build 2` — Interface Refinement Edition (`antigravity/v0.7.1-build2`)
 
-- **Phase 0–3 Recovery & Documentation** (Antigravity, `2026-12-23`):
-  - Verified remote Linux VM environment (no local Xcode/macOS SDK; GitHub Actions handles ARM64 packaging).
-  - Created local annotated checkpoint tag `pixa-pre-antigravity-20261223` at `c5353fd4f9624dd0d919c71a7d6c3911c0582a90`.
-  - Created branch `antigravity/v0.7.1-build2` from checkpoint.
-  - Added `AGENTS.md`, `PIXA_HANDOVER.md`, `PIXA_ARCHITECTURE.md`, `PLATFORM_FEATURE_MATRIX.md`, `BUILD_GUIDE.md`, and `CHANGELOG.md`.
-  - Verified shared unit tests pass (`sync-test.cjs`, `discovery-test.cjs`).
-- **Pending**: Original `v0.7.1 Build 2` requirements were not yet included in the handover prompt; awaiting requirements before making functional code changes.
+- Implementation commit: `ebfca5bacc8d280a3c6af5eee580947f64aec747` (branched from `pixa-pre-antigravity-20261223` / `c5353fd4f9624dd0d919c71a7d6c3911c0582a90`)
+- **macOS pilot changes**:
+  - Added shared ES5 search core (`pi/search-core.js`) with bounded TTL/LRU caching, stale-response/duplicate request cancellation, Movie/TV/Person classification, metadata formatting, relevance ranking/deduplication, and 2D keyboard grid navigation math (`native-release/search-test.cjs`).
+  - Added macOS-only visual polish (`native-release/mac-ui.css`): Pixa dark palette tokens, translucent sticky header, active nav indicator, consistent heading hierarchy, subtle horizontal scrollbars, hover/`focus-visible` states, refined Home/Discover/Library/Detail/Settings polish, spacious Search workspace, and narrow-window (`680px`) overflow protection while preserving exact 2:3 poster aspect ratios.
+  - Added macOS-only Search UX (`native-release/mac-ui.js`): cached/deduped/ranked search, Movie/TV/Person badges & year/rating metadata, loading spinner, empty state, Retry button, guarded recent-search history, and `Cmd+K`/`/`/Arrow/`Escape` keyboard navigation.
+  - Fixed **13px vertical overlap** in `macos/SLPlaybackChrome.m` between open Subtitle/Audio/Episode/Sources panels and timeline slider (`height-160` → `height-182`), widened panel max width (`324` → `340`), and added subtle translucent panel border.
+  - Updated `native-release/release.json`, `stage.py`, `finish.py`, and `.github/workflows/pixa-native.yml` for `v0.7.1 Build 2` with dynamic build-number checks and macOS-only pilot packaging on `antigravity/v0.7.1-build2`.
+- **Verification**: `sync-test.cjs`, `discovery-test.cjs`, `search-test.cjs`, C ASan/UBSan playback/battery policy tests, syntax checks, and 3-platform staging (`mac`, `ipad`, `iphone`) all **PASS** (`mac-ui` isolated strictly to `mac`).
+- **Pending**: GitHub push (HTTP 403 from remote agent proxy) to run `Pixa-v0.7.1-Build2-mac-ARM64` CI build, followed by physical MacBook Air M1 acceptance before tagging `pixa-v0.7.1-build2-antigravity-rc1`.
 
 ## `v0.7.1 Build 1` — Personalised Discovery Edition (`2026-12-23`)
 

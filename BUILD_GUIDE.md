@@ -24,6 +24,7 @@ From the repository root (on branch `antigravity/v0.7.1-build2` or `pixa-native-
 ```bash
 node native-release/sync-test.cjs
 node native-release/discovery-test.cjs
+node native-release/search-test.cjs
 ```
 
 ## 3. Staging a Platform Worktree (Same as CI)
@@ -55,18 +56,12 @@ Replace the adapt/smoke commands for `iphone` (`pi-phone/adapt.py phone`, `pi-ph
 
 ## 4. Packaging via GitHub Actions
 
-Primary unified native workflow: [`.github/workflows/pixa-native.yml`](.github/workflows/pixa-native.yml) (*Pixa Personalised Discovery Edition*).
+Primary unified native workflow: [`.github/workflows/pixa-native.yml`](.github/workflows/pixa-native.yml).
 
-- Currently triggers on push to `pixa-native-v0.7.1` (paths: `native-release/**`, `pi/**`, `.github/workflows/pixa-native.yml`) or manual `workflow_dispatch`.
-- Jobs:
-  - `baseline-fixtures (ipad | iphone | mac)` on `ubuntu-24.04`
-  - `package (ipad | iphone | mac)` on `macos-26-intel`
-- Output artifacts (with SHA-256 verification via `shasum -a 256 -c Pixa-*.sha256`):
-  - `Pixa-v0.7.1-Build1-ipad-ARM64` (`Pixa-*.ipa` + `.sha256`)
-  - `Pixa-v0.7.1-Build1-iphone-ARM64` (`Pixa-*.ipa` + `.sha256`)
-  - `Pixa-v0.7.1-Build1-mac-ARM64` (`Pixa-*.dmg` + `.sha256`)
-
-**To package `v0.7.1 Build 2`**: update `build` in `native-release/release.json`, the version display string in `native-release/finish.py`, and the artifact name in `.github/workflows/pixa-native.yml` (and add `antigravity/v0.7.1-build2` only when intentionally triggering CI).
+- Triggers on push to `pixa-native-v0.7.1` or `antigravity/v0.7.1-build2` (paths: `native-release/**`, `pi/**`, `.github/workflows/pixa-native.yml`), or manual `workflow_dispatch` with `target_platform` (`mac`, `ipad`, `iphone`, `all`; default `mac`).
+- On `antigravity/v0.7.1-build2`, `baseline-fixtures` runs for all 3 platforms (`ipad`, `iphone`, `mac`) to guard against shared overlay regressions, while `package` builds **only `mac`** as the Build 2 pilot.
+- Output artifact (with SHA-256 verification via `shasum -a 256 -c Pixa-*.sha256`):
+  - `Pixa-v0.7.1-Build2-mac-ARM64` (`Pixa-0.7.1-Build2-macOS-arm64.dmg` + `.sha256`)
 
 ## 5. Building Pixa Web Preview
 

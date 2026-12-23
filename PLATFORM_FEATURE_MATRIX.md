@@ -18,6 +18,7 @@ Legend: **Yes** = supported in code/CI | **Partial** = limited or platform-const
 | Regional discovery default (`US`), language eligibility, seed exclusions | Yes (v0.7.1+) | Yes (v0.7.1+) | Yes (v0.7.1+) | No (still v0.6.0 base) |
 | Provider vs. original network catalogue separation | Yes (v0.7.1+) | Yes (v0.7.1+) | Yes (v0.7.1+) | No (still v0.6.0 base) |
 | Bounded calendar & loaded-title provider filter | Yes (v0.7.1+) | Yes (v0.7.1+) | Yes (v0.7.1+) | No |
+| Shared search core (`pi/search-core.js`: cache, stale cancel, ranking, grid nav) | Staged (UI rollout pending) | Staged (UI rollout pending) | Yes (Build 2 pilot UI) | Pending |
 | Collections / playlists | Yes | Yes | Yes | Yes |
 | Personal data backup / restore | Yes | Yes | Yes | Yes |
 | Encrypted device config transfer | Export | Import & Export | Import & Export | Import |
