@@ -83,18 +83,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - platform: ipad
-            runner: macos-26-intel
-          - platform: iphone
-            runner: macos-26-intel
-          - platform: mac
-            runner: macos-26-intel
-    if: >-
-      (github.event_name == 'workflow_dispatch' && (inputs.target_platform == 'all' || inputs.target_platform == matrix.platform)) ||
-      (github.event_name == 'push' && github.ref_name == 'antigravity/v0.7.1-build2' && matrix.platform == 'mac') ||
-      (github.event_name == 'push' && github.ref_name == 'pixa-native-v0.7.1')
-    runs-on: ${{ matrix.runner }}
+        platform: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.target_platform != 'all' && format('["{0}"]', inputs.target_platform) || github.event_name == 'push' && github.ref_name == 'antigravity/v0.7.1-build2' && '["mac"]' || '["ipad","iphone","mac"]') }}
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v4
         with:
