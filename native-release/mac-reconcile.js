@@ -57,16 +57,25 @@
       inferred.forEach(function(episode){var season=episode.split(':')[1];counts[season]=(counts[season]||0)+1;});
       status.textContent=row.name+' · '+inferred.length+' earlier episodes can be inferred. Resume position and recorded dates will be kept.';
       Object.keys(counts).forEach(function(season){node('p','Season '+season+' · '+counts[season]+' episodes',preview);});
+      var selected=Object.create(null);
+      inferred.forEach(function(episode){
+        var parts=episode.split(':'), label=node('label','S'+parts[1]+' E'+parts[2]+' ',preview);
+        var box=node('input','',label);box.type='checkbox';box.checked=true;
+        box.setAttribute('aria-label','Infer Season '+parts[1]+' Episode '+parts[2]);
+        selected[episode]=box;
+      });
       piButton(preview,'Apply and Journal Changes',function(){
         if(busy||request!==generation)return;
+        var chosen=inferred.filter(function(id){return selected[id].checked;});
+        if(!chosen.length){status.textContent='No episodes selected.';return;}
         busy=true;
         var markers=Object.assign({},row.piInferredEpisodes||{});
         var episodeStates=Object.assign({},row.piEpisodes||{});
-        inferred.forEach(function(episode){bitmap[episode]=true;markers[episode]=true;episodeStates[episode]=true;});
+        chosen.forEach(function(episode){bitmap[episode]=true;markers[episode]=true;episodeStates[episode]=true;});
         var next=Object.assign({},row,{state:Object.assign({},row.state,{watched:encodeWatch(bitmap,ids)}),
           piEpisodes:episodeStates,piInferredEpisodes:markers,_mtime:new Date().toISOString()});
         piNativeAsync('libraryReconcile',{expected:row,row:next}).then(function(result){
-          preview.textContent='';status.textContent='Applied '+inferred.length+' inferred episode completions and saved a recovery journal.';
+          preview.textContent='';status.textContent='Applied '+chosen.length+' inferred episode completions and saved a recovery journal.';
           piCloudSchedule(true);piReload();
         }).catch(function(error){status.textContent=error.message;}).then(function(){busy=false;});
       });

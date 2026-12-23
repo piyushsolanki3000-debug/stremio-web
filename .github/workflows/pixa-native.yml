@@ -66,6 +66,20 @@ jobs:
           cd "$RUNNER_TEMP/native-stage"
           clang -fobjc-arc pi/artwork-test.m -framework Foundation -framework ImageIO -framework CoreGraphics -o "$RUNNER_TEMP/artwork"
           "$RUNNER_TEMP/artwork"
+          mkdir -p store-fixture/src "$RUNNER_TEMP/PixaStoreTest.app/Contents/MacOS"
+          python3 native/bundle-lite.py store-fixture/Lite/index.html
+          python3 macos/bundle.py store-fixture/Lite/index.html
+          python3 pi/adapt.py store-fixture --shell-only
+          python3 macos/adapt.py store-fixture/src
+          python3 pi-macos/adapt.py store-fixture store-fixture/src store-fixture
+          python3 pixa-finish.py mac store-fixture store-fixture store-fixture/src
+          test_app="$RUNNER_TEMP/PixaStoreTest.app"
+          plutil -create xml1 "$test_app/Contents/Info.plist"
+          plutil -insert CFBundleIdentifier -string "com.pixa.build3.test.$GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT" "$test_app/Contents/Info.plist"
+          plutil -insert CFBundleExecutable -string StoreTest "$test_app/Contents/Info.plist"
+          clang -fobjc-arc -I pi -I pi-macos store-fixture/src/PIStore.m "$GITHUB_WORKSPACE/native-release/mac-reconcile-store-test.m" \
+            -framework Foundation -framework Security -lsqlite3 -o "$test_app/Contents/MacOS/StoreTest"
+          "$test_app/Contents/MacOS/StoreTest"
           bash pi-macos/build.sh
           shasum -a 256 -c Pixa-*.sha256
           cat Pixa-*.sha256 | tee -a "$GITHUB_STEP_SUMMARY"

@@ -351,7 +351,11 @@
     if(record.type==='series'&&!record.piWatched&&!state.timesWatched&&!state.flaggedWatched&&
       !Object.keys(record.piEpisodes||{}).some(function(id){return record.piEpisodes[id]===true;}))date='';
     events.forEach(function(event){if(piDate(event.at)>date)date=piDate(event.at);});
-    return date;
+    if(date)return date;
+    var completed=record.type==='movie'?piIsWatched(record):(
+      Number(state.timesWatched)>0||Number(state.flaggedWatched)>0||
+      Object.keys(record.piEpisodes||{}).some(function(id){return record.piEpisodes[id]===true;}));
+    return completed?'0000-00-00':'';
   }
   function watchedShelf(root,name,kind){
     var ids=Object.create(null),records=[];

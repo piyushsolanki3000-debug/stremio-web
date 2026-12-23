@@ -37,6 +37,11 @@ const {webkit, chromium}=require('playwright-core');
           title:query,name:query,original_language:query==='3 Idiots'?'hi':query==='Parasite'?'ko':'en',poster_path:'/9.svg'}]}});
       }
       if(url.pathname.includes('watch/providers'))return route.fulfill({json:{results:[{provider_id:8,provider_name:'Netflix',logo_path:'/8.svg'},{provider_id:9,provider_name:'Amazon Prime Video',logo_path:'/9.svg'}]}});
+      if(url.pathname.endsWith('/find/tt0000124'))return route.fulfill({json:{tv_results:[{id:124,original_language:'en'}]}});
+      if(url.pathname.endsWith('/tv/124'))return route.fulfill({json:{id:124,name:'Watched fixture series',
+        original_language:'en',external_ids:{imdb_id:'tt0000124'},seasons:[{season_number:1}]}});
+      if(url.pathname.endsWith('/tv/124/season/1'))return route.fulfill({json:{episodes:[1,2,3,4,5].map(episode=>({
+        episode_number:episode,air_date:'2020-01-01',name:'Episode '+episode}))}});
       if(url.pathname.includes('/find/'))return route.fulfill({json:{movie_results:[{id:12,original_language:'hi'}],tv_results:[]}});
       if(url.pathname.endsWith('/movie/12'))return route.fulfill({json:{id:12,original_language:'hi',
         release_dates:{results:[{iso_3166_1:'US',release_dates:[{release_date:future}]}]}}});
@@ -57,10 +62,22 @@ const {webkit, chromium}=require('playwright-core');
       localStorage.setItem('liteTmdbKey','11111111111111111111111111111111');
       const library=[{_id:'tt0000123',type:'movie',name:'Personal Hindi film',piOriginalLanguage:'hi',piLiked:true,
         poster:'https://image.tmdb.org/t/p/w342/a.svg',piWatched:true,state:{video_id:'tt0000123',timeOffset:140000,duration:240000,lastWatched:'2025-07-03'}},
-        {_id:'tt0000124',type:'series',name:'Watched fixture series',piWatched:true,state:{lastWatched:'2025-07-04'}}];
+        {_id:'tt0000124',type:'series',name:'Watched fixture series',
+          piEpisodes:{'tt0000124:1:2':false},state:{video_id:'tt0000124:1:4',timeOffset:36000,duration:140000,lastWatched:'2025-07-04',timesWatched:1}},
+        ...Array.from({length:25},(_,index)=>({_id:'tt'+(30000+index),type:'movie',name:'Older watched title '+index,
+          removed:true,temp:true,piWatched:true,state:{lastWatched:'2012-03-03'}}))];
+      window.fixtureLibrary=library;
+      window.fixtureReconcileCalls=0;
       const settings={libraryGet:library,addonsGet:[],tmdbGet:{key:'11111111111111111111111111111111'}};
       Object.defineProperty(window,'webkit',{value:{messageHandlers:{
-        piData:{postMessage({id,action,value}){setTimeout(()=>window.__piReply(id,action==='posterThumbnail'?value:settings[action]||{},''),0);}},
+        piData:{postMessage({id,action,value}){setTimeout(()=>{
+          if(action==='libraryReconcile'){
+            const index=library.findIndex(row=>row._id===value.expected._id);
+            if(index<0||JSON.stringify(library[index])!==JSON.stringify(value.expected))return window.__piReply(id,null,'Changed after preview');
+            library[index]=value.row;window.fixtureReconcileCalls++;return window.__piReply(id,true,'');
+          }
+          window.__piReply(id,action==='posterThumbnail'?value:settings[action]||{},'');
+        },0);}},
         stremioMedia:{postMessage(){}},stremioAPI:{postMessage(){}}
       }}});
     });
@@ -75,6 +92,13 @@ const {webkit, chromium}=require('playwright-core');
     const cover=await page.locator('#continueList .resumeCover').first().boundingBox();
     assert.ok(cover.width>=334&&cover.width<=338);
     await capture('home');
+    const watchedRail=page.locator('[data-shelf="Watched Movies"] .shelfRow');
+    await watchedRail.scrollIntoViewIfNeeded();
+    await watchedRail.locator('button').first().waitFor();
+    assert.equal(await watchedRail.locator('button').count(),18);
+    await watchedRail.evaluate(rail=>{rail.scrollLeft=rail.scrollWidth;rail.dispatchEvent(new Event('scroll'));});
+    assert.equal(await watchedRail.locator('button').count(),26);
+    await page.evaluate(()=>window.scrollTo(0,0));
     const netflix=page.locator('#homeCatalogs').getByRole('button',{name:'Netflix',exact:true});
     await netflix.scrollIntoViewIfNeeded();
     await capture('provider-tiles');
@@ -127,6 +151,25 @@ const {webkit, chromium}=require('playwright-core');
     await page.getByLabel('Catalogue region').waitFor();
     assert.equal(await page.getByLabel('Catalogue region').inputValue(),'US');
     await capture('preferences');
+    await page.locator('#settingsNav').evaluate(button=>button.click());
+    await page.getByRole('button',{name:/Reconcile Episode History/}).click();
+    await page.getByLabel('Series to reconcile').selectOption('tt0000124');
+    await page.getByRole('button',{name:'Preview Earlier Episodes'}).click();
+    await page.getByLabel('Infer Season 1 Episode 1').waitFor();
+    assert.equal(await page.getByLabel('Infer Season 1 Episode 2').count(),0);
+    assert.equal(await page.getByLabel('Infer Season 1 Episode 4').count(),0);
+    await capture('reconciliation-preview');
+    await page.getByRole('button',{name:'Apply and Journal Changes'}).click();
+    await page.getByText(/Applied 2 inferred episode/).waitFor();
+    const applied=await page.evaluate(()=>window.fixtureLibrary.find(row=>row._id==='tt0000124'));
+    assert.equal(applied.state.timeOffset,36000);
+    assert.equal(applied.state.lastWatched,'2025-07-04');
+    assert.equal(applied.piEpisodes['tt0000124:1:2'],false);
+    assert.ok(applied.state.watched&&applied.piInferredEpisodes['tt0000124:1:1']);
+    await page.getByRole('button',{name:'Preview Earlier Episodes'}).click();
+    await page.getByText('No eligible earlier episodes were found.').waitFor();
+    assert.equal(await page.evaluate(()=>window.fixtureReconcileCalls),1);
+
     await page.locator('#homeSearchToggle').evaluate(button=>button.click());
     const input=page.locator('#homeSearch'), searchStatus=page.locator('#homeSearchStatus');
     for(const query of ['The Good Doctor','Breaking Bad','Interstellar','Friends','Tom Cruise','3 Idiots','Parasite','Inter']){

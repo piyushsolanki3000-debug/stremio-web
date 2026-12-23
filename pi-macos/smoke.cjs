@@ -58,6 +58,10 @@ const {webkit,chromium}=require('playwright-core');
             if(action.endsWith('Get'))result=window.fixtureStore[action.slice(0,-3)]||{};
             if(action==='osSearch')result={data:[]};
             if(action==='posterThumbnail')result=value;
+            if(action==='libraryPut'){
+              for(const row of value)window.fixtureStore.library=window.fixtureStore.library.map(old=>old._id===row._id?row:old);
+              result=true;
+            }
             if(action==='transferDecrypt')result=window.fixturePayload;
             if(action==='transferApply'){
               for(const [key,change] of Object.entries(value)){
@@ -94,6 +98,12 @@ const {webkit,chromium}=require('playwright-core');
     assert.equal(await page.evaluate(()=>window.fixtureMedia.some(event=>event.action==='play')),false);
     await page.waitForFunction(()=>document.querySelector('#detail .desktopRatings').textContent.includes('TMDB'));
     assert.equal((await page.locator('#detail .desktopRatings').textContent()).match(/TMDB/g).length,1);
+    assert.equal(await page.locator('#detail .pixaRecommendationControls').count(),0);
+    const preference=page.locator('#detail .piPreference');
+    for(const next of ['disliked','neutral','liked']){
+      await preference.click();
+      await page.waitForFunction(state=>document.querySelector('#detail .piPreference')?.dataset.preference===state,next);
+    }
     await capture('title-1100');
     await page.getByRole('button',{name:'Close title details'}).click();
     await click('discoverNav');
