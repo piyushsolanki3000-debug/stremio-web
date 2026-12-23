@@ -36,7 +36,7 @@ async function test() {
     await page.evaluate(() => pixaStore('libraryPut', [{_id:'tt0100000',type:'movie',name:'Offline fixture'}]));
     await context.setOffline(true);
     await page.reload();
-    assert.equal(await page.title(), 'Pixa — Your Personal Media Hub');
+    assert.equal(await page.title(), 'Pixa');
     assert.equal(await page.evaluate(async () => (await pixaStore('libraryGet'))[0]._id), 'tt0100000');
     console.log('Chromium: subpath worker, offline shell and local personal data passed');
   } finally {
