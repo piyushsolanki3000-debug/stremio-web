@@ -2,6 +2,7 @@
  * Preserves approved Pixa dark cinematic palette and exact 2:3 poster aspect geometry. */
 
 :root {
+  color-scheme: dark;
   --pixa-bg: #0B0B14;
   --pixa-bg-elevated: #11111D;
   --pixa-surface: #171726;
@@ -112,11 +113,16 @@ body.liteTopNavigation:not(.signInView):not(.cleanPlayer) > header button[aria-c
 
 /* Refined dark controls and selects */
 :is(#discover, #libPanel, #settings, #homeSearchPanel) select {
+  -webkit-appearance: none !important;
+  appearance: none !important;
   background-color: var(--pixa-surface) !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath fill='%23AAA7BC' d='M1.4 0L6 4.6 10.6 0 12 1.4 6 7.4 0 1.4z'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important;
+  background-position: right 10px center !important;
   color: var(--pixa-fg) !important;
   border: 1px solid var(--pixa-border-strong) !important;
   border-radius: var(--pixa-radius-sm) !important;
-  padding: 6px 10px !important;
+  padding: 6px 28px 6px 10px !important;
   font-size: 13px !important;
 }
 :is(#discover, #libPanel, #settings, #homeSearchPanel) select:hover {
@@ -277,6 +283,10 @@ body.detailView #detail .relatedCard .litePosterFallback {
 }
 #homeSearchPanel .liteSearchBar #homeSearch::placeholder {
   color: var(--pixa-muted);
+}
+#homeSearchPanel .liteSearchBar #homeSearch::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
 }
 #homeSearchPanel #homeSearchClose {
   width: 28px !important;
