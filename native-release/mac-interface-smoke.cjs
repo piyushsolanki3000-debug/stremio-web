@@ -13,14 +13,28 @@ const {webkit, chromium}=require('playwright-core');
     const document=fs.readFileSync(process.argv[2],'utf8').replace('var saved=piProfile;',
       'window.pixaFixture={show:show,content:function(){settingsPage(settingsCards.indexOf(pixaContent));}};var saved=piProfile;');
     const future=new Date(Date.now()+4*86400000).toISOString().slice(0,10);
-    await page.route('**/*',route=>{
+    await page.route('**/*',async route=>{
       const url=new URL(route.request().url());
-      if(url.hostname==='fixture.test')return route.fulfill({contentType:'text/html',body:document});
+      if(url.hostname==='fixture.test'){
+        if(url.pathname.endsWith('/PixaMacIcon.png'))return route.fulfill({contentType:'image/png',
+          path:require('node:path').join(require('node:path').dirname(process.argv[2]), 'PixaMacIcon.png')});
+        return route.fulfill({contentType:'text/html',body:document});
+      }
       if(url.hostname==='image.tmdb.org')return route.fulfill({contentType:'image/svg+xml',
         body:'<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300"><rect width="200" height="300" fill="hsl('+
           ((Number((url.pathname.match(/(\d+)\.svg$/)||[])[1])||0)*49+160)%360+',25%,26%)"/><circle cx="100" cy="120" r="65" fill="#879392"/></svg>'});
       if(url.hostname!=='api.themoviedb.org')return route.abort();
       urls.push(url);
+      if(url.pathname.includes('/search/')){
+        const query=url.searchParams.get('query');
+        if(query==='Disconnected')return route.abort('internetdisconnected');
+        if(query==='Invalid credential')return route.fulfill({status:401,json:{}});
+        if(query==='ZZ random')return route.fulfill({json:{results:[],total_pages:1}});
+        if(query==='Inter')await new Promise(resolve=>setTimeout(resolve,500));
+        const person=query==='Tom Cruise', tv=['The Good Doctor','Breaking Bad','Friends'].includes(query);
+        return route.fulfill({json:{total_pages:1,results:[{id:12,media_type:person?'person':tv?'tv':'movie',
+          title:query,name:query,original_language:query==='3 Idiots'?'hi':query==='Parasite'?'ko':'en',poster_path:'/9.svg'}]}});
+      }
       if(url.pathname.includes('watch/providers'))return route.fulfill({json:{results:[{provider_id:8,provider_name:'Netflix',logo_path:'/8.svg'},{provider_id:9,provider_name:'Amazon Prime Video',logo_path:'/9.svg'}]}});
       if(url.pathname.includes('/find/'))return route.fulfill({json:{movie_results:[{id:12,original_language:'hi'}],tv_results:[]}});
       if(url.pathname.endsWith('/movie/12'))return route.fulfill({json:{id:12,original_language:'hi',
@@ -89,6 +103,27 @@ const {webkit, chromium}=require('playwright-core');
     await page.getByLabel('Catalogue region').waitFor();
     assert.equal(await page.getByLabel('Catalogue region').inputValue(),'US');
     await capture('preferences');
+    await page.locator('#homeSearchToggle').evaluate(button=>button.click());
+    const input=page.locator('#homeSearch'), searchStatus=page.locator('#homeSearchStatus');
+    for(const query of ['The Good Doctor','Breaking Bad','Interstellar','Friends','Tom Cruise','3 Idiots','Parasite','Inter']){
+      await input.fill(query);
+      await page.locator('#homeSearchResults').getByRole('button',{name:query,exact:true}).waitFor();
+    }
+    await input.fill('Interstellar');
+    await page.locator('#homeSearchResults').getByRole('button',{name:'Interstellar',exact:true}).waitFor();
+    await capture('search-results');
+    await input.fill('ZZ random');
+    await page.waitForFunction(()=>document.getElementById('homeSearchStatus').textContent==='No matches');
+    await capture('search-no-results');
+    for(const [query,message] of [['Disconnected','Search could not connect'],['Invalid credential','TMDB authentication failed']]){
+      await input.fill(query);
+      await searchStatus.getByText(message,{exact:false}).waitFor();
+      await page.getByRole('button',{name:'Retry search'}).waitFor();
+    }
+    await capture('search-error');
+    await page.evaluate(()=>{window.XMLHttpRequest.prototype.send=function(){throw new Error('fixture send failure');};});
+    await input.fill('cannot start');
+    await searchStatus.getByText('Search could not start.',{exact:false}).waitFor();
     assert.deepEqual(errors,[]);
     console.log(process.env.PLATFORM+': native discovery shell, provider region and language filter, unrestricted personal library and release calendar passed.');
   }finally{await browser.close();}

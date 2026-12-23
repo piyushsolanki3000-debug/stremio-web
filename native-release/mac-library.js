@@ -44,6 +44,7 @@
   function row(name,items,action){
     if(!items.length)return;
     var rail=piRail(dashboard,name), cursor=0;
+    if(name==='Continue Watching')rail.classList.add('piMacContinue');
     function append(){
       items.slice(cursor,cursor+18).forEach(function(record){
         piCard(rail,Object.assign({},record,{id:record._id,quickResume:false,
