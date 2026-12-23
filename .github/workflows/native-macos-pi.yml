@@ -1,0 +1,47 @@
+name: Project Independence macOS DMG
+on:
+  push:
+    branches: [native-macos-pi]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dmg:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Test shared source policy
+        run: |
+          node tests/native-source-ranking.cjs
+          cc -fsanitize=address,undefined native/tests/playback-clock.c native/MSPlaybackPolicy.c -lm -o /tmp/stremio-clock
+          /tmp/stremio-clock
+          cc -fsanitize=address,undefined native/tests/battery-policy.c native/SLBatteryPolicy.c -lm -o /tmp/stremio-battery
+          /tmp/stremio-battery
+      - name: Build and verify the macOS DMG
+        run: bash pi-macos/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Stremio-Lite-PI-0.6.0-Build1-macOS-arm64
+          path: |
+            Stremio-Lite-PI-0.6.0-Build1-macOS-arm64.dmg
+            Stremio-Lite-PI-0.6.0-Build1-macOS-arm64.dmg.sha256
+          if-no-files-found: error
+      - name: Package VideoLAN source and build recipes
+        run: |
+          mkdir -p vlc-source
+          curl -fsSL --retry 3 https://codeload.github.com/videolan/vlckit/tar.gz/319ed2c0724e3d4c4d34889a62fef1ae269491bc -o vlc-source/VLCKit-319ed2c0.tar.gz
+          curl -fsSL --retry 3 https://codeload.github.com/videolan/vlc/tar.gz/79128878ddb2c280bbb6c89c76a46b31a80ade1c -o vlc-source/VLC-79128878.tar.gz
+          cp docs/macos-port.md vlc-source/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Stremio-Lite-macOS-VideoLAN-source
+          path: vlc-source
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Stremio-Lite-PI-macOS-native-screenshots
+          path: screenshots
+          if-no-files-found: warn

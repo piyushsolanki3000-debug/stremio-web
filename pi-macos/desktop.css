@@ -1,0 +1,39 @@
+:root{--mac-poster:clamp(112px, 13vw, 152px);--mac-art-gap:12px;--mac-art-radius:8px}
+body.liteTopNavigation:not(.cleanPlayer)>header{
+  width:calc(100% + 32px);max-width:none!important;margin-inline:-16px!important;
+  padding-inline:16px!important;background:#000!important;
+}
+body :is(.shelfRow,.discoverRail,.relatedList,.actorTitles){gap:var(--mac-art-gap)}
+body :is(.shelfRow>.piMediaCard,.shelfRow>.tile,.discoverRail>.piMediaCard,
+.discoverRail>.discoverCard:not(.discoverWide),.actorTitle),
+body.detailView #detail .relatedSection .relatedList .relatedCard{
+  flex:0 0 var(--mac-poster)!important;width:var(--mac-poster)!important;
+  min-width:0!important;max-width:none!important;min-height:0!important;height:auto!important;
+  margin:0!important;padding:0!important;
+}
+body :is(.shelfRow>.tile>img,.actorTitle .piArtFrame,.discoverCard:not(.discoverWide) .discoverArt),
+body.detailView #detail .relatedSection .relatedCard img{
+  width:var(--mac-poster)!important;height:calc(var(--mac-poster) * 1.5)!important;
+  min-height:0!important;max-width:none!important;max-height:none!important;object-fit:cover!important;
+  border-radius:var(--mac-art-radius)!important;margin:0!important;
+}
+body .actorTitle .piArtFrame{padding:0}
+body :is(#results,#serviceResults,#libraryresults,.piPosterGrid):not([hidden]),body #homeSearchResults .liteTrendingGrid{
+  display:grid!important;grid-template-columns:repeat(auto-fill,var(--mac-poster))!important;
+  gap:var(--mac-art-gap)!important;align-content:start;justify-content:start;
+}
+body :is(#results,#serviceResults,#libraryresults,.piPosterGrid)>div,body .piPosterGrid .piMediaCard{
+  width:100%!important;min-width:0!important;margin:0!important;padding:0!important;
+}
+body :is(#results,#serviceResults,#libraryresults) .tile img{
+  width:100%!important;height:calc(var(--mac-poster) * 1.5)!important;max-width:none!important;max-height:none!important;
+  object-fit:cover!important;border-radius:var(--mac-art-radius)!important;
+}
+.piArtFrame{border-radius:var(--mac-art-radius)}
+body #libPanel select[aria-label="Liked media type"]{margin-right:10px!important}
+body.detailView #detail .relatedSection{background:transparent!important;border:0;box-shadow:none;margin-block:16px 0!important}
+body.detailView #detail .relatedSection .relatedList{padding-block:0!important}
+body.detailView #detail .relatedCard{position:relative}
+body.detailView #detail .relatedCard .litePosterFallback{position:absolute;inset:0;min-height:0;overflow:hidden}
+body.detailView #detail .frontMetadata{min-width:0;overflow-wrap:anywhere}
+body #homeSearchResults .piSearchPerson img{object-fit:contain}
