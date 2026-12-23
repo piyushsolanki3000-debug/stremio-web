@@ -136,6 +136,10 @@ if platform == "mac":
       if(!retry&&rail.scrollWidth-rail.scrollLeft-rail.clientWidth<180)load();
     },{passive:true});""")
     html = html[:begin] + feed + html[end:]
+    html = html.replace("status.textContent='Search unavailable. Change the query to retry.';return",
+        "status.textContent=e.message;var retry=piButton(out,'Retry search',function(){retry.remove();status.textContent='Searching…';append();});retry.className='pixaExplore';return")
+    html = html.replace("if(err||!x||!x.imdb_id){status.textContent='No Stremio title identifier available';return}",
+        "if(err||!x||!x.imdb_id){detail(piTitle(t,kind));return}")
     (resources / "Lite/PixaMacIcon.png").write_bytes(Path("native/AppIcon.png").read_bytes())
     html = html.replace('<span>◆</span> Pixa', '<img src="PixaMacIcon.png" alt="" width="22" height="22"> Pixa')
     html = html.replace("node('p','Your Personal Media Hub',pixaAbout);",

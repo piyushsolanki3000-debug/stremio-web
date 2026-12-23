@@ -78,6 +78,11 @@
   var oldCategory=el('discoverCatalogButton'), categoryButton=oldCategory.cloneNode(true);
   oldCategory.replaceWith(categoryButton);categoryButton.onclick=function(){dashboard('categories');};
   el('discoverNav').onclick=function(){show('discover');dashboard(mode,true);};
+  var showPage=show;
+  show=function(page){
+    if(page!=='homeSearchPanel')piMacCancelSearch();
+    return showPage(page);
+  };
   function open(title,subtitle,render){
     var nested=!destination.hidden&&!discover.hidden;
     if(!nested){
@@ -283,11 +288,8 @@
   buildHome=function(){
     if(liteNativeIsolating()){liteHomeBuildPending=true;return;}
     liteHomeBuildPending=false;
-    var content=el('homeCatalogs'), offsets=Object.create(null);
-    Array.prototype.forEach.call(content.querySelectorAll('.homeShelf'),function(shelf){
-      var rail=shelf.querySelector('.shelfRow');
-      if(rail)offsets[shelf.getAttribute('data-shelf')]=rail.scrollLeft;
-    });
+    ['featuredHome','homeWatchHistory','watchlistHome'].forEach(function(id){el(id).hidden=true;});
+    var content=el('homeCatalogs');
     content.textContent='';
     var fragment=node('div','',content), tasks={
       'Recommended Movies':function(root){catalogueRow(root,{name:'Recommended Movies',kind:'movie',path:'discover/movie?sort_by=popularity.desc',recommend:true});},

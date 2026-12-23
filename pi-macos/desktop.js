@@ -39,24 +39,45 @@ window.piMacNotice=function(message){piToast(message);};
 var piMacSearch=null;
 function piMacCancelSearch(){
   if(!piMacSearch)return;
-  piMacSearch.abort();piMacSearch=null;
+  var current=piMacSearch;
+  piMacSearch=null;
+  current.cancel();
 }
 function piMacRequestSearch(path,page,done){
-  var xhr=new XMLHttpRequest();
-  piMacSearch=xhr;
-  xhr.open('GET','https://api.themoviedb.org/3/'+path+'&page='+page+'&api_key='+encodeURIComponent(tmdbKey()));
-  xhr.timeout=15000;
-  xhr.onload=function(){
-    if(piMacSearch!==xhr)return;
-    piMacSearch=null;
-    var response;
-    try{if(xhr.status===200)response=JSON.parse(xhr.responseText);}catch(error){}
-    if(!response||!Array.isArray(response.results))done(new Error('Search unavailable'));
-    else done(null,response);
+  var key=tmdbKey(), xhr, timer;
+  if(!key){done(new Error('Add your TMDB API key in Settings.'));return;}
+  piMacCancelSearch();
+  var current={
+    cancel:function(){
+      clearTimeout(timer);
+      if(xhr)try{xhr.abort();}catch(error){}
+    }
   };
-  xhr.onerror=xhr.ontimeout=function(){
-    if(piMacSearch!==xhr)return;
-    piMacSearch=null;done(new Error('Search unavailable'));
-  };
-  xhr.send();
+  piMacSearch=current;
+  function finish(error,response){
+    if(piMacSearch!==current)return;
+    piMacSearch=null;clearTimeout(timer);
+    done(error,response);
+  }
+  function fail(message){finish(new Error(message));}
+  try{
+    xhr=new XMLHttpRequest();
+    xhr.open('GET','https://api.themoviedb.org/3/'+path+(path.indexOf('?')<0?'?':'&')+
+      'page='+page+'&api_key='+encodeURIComponent(key),true);
+    xhr.timeout=10000;
+    xhr.onload=function(){
+      if(xhr.status===401||xhr.status===403){fail('TMDB authentication failed. Check your key in Settings.');return;}
+      if(xhr.status===429){fail('TMDB is rate limiting requests. Wait a moment and retry.');return;}
+      if(xhr.status<200||xhr.status>=300){fail('TMDB search failed. Try again.');return;}
+      var data;
+      try{data=JSON.parse(xhr.responseText);}catch(error){}
+      if(!data||!Array.isArray(data.results)){fail('TMDB returned an invalid search response.');return;}
+      finish(null,data);
+    };
+    xhr.onerror=function(){fail('Search could not connect. Check your internet connection.');};
+    xhr.onabort=function(){fail('Search was interrupted. Try again.');};
+    xhr.ontimeout=function(){fail('Search timed out. Try again.');};
+    timer=setTimeout(function(){fail('Search timed out. Try again.');current.cancel();},11000);
+    xhr.send();
+  }catch(error){fail('Search could not start. Try again.');}
 }
