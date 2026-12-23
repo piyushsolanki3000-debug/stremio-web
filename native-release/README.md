@@ -31,3 +31,7 @@ The existing iOS artwork cache directory remains in use. The three targets share
 - In an isolated account, pause, rewind, switch episodes, background, close and force terminate on one device. Check resume after foregrounding on a second device. Repeat offline and reconnect. Confirm removals remain removed and other fields survive concurrent edits.
 - Check Mac Discover sizing, window resize and fullscreen; iPhone portrait and landscape geometry; and legacy iPad scrolling, artwork persistence, MP4, MKV and subtitles.
 - Measure cold and warm launch, playback startup, memory, and per-hour battery consumption against the old package under the same conditions.
+
+## v0.7.1 baseline
+
+The completed v0.7.0 packages remain on Actions run 51283305084 (iPad artifact 17641194689, iPhone 17639949579, Mac 17641287434). Tag pixa-v0.7.0-build1 pins commit 884c50ff115804965dc2bdc3ba1ae96ea075e35e. Physical acceptance is still pending. The baseline audit found hard-coded India discovery queries, language filtering limited to candidates rather than seed records, and grids measured only when visible at the instant of a scheduled resize.
