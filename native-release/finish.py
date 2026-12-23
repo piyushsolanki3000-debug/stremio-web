@@ -31,7 +31,7 @@ if platform == "ipad":
     html = html.replace("resumeVideo:row.state.video_id,quickResume:true", "resumeVideo:row.state.video_id,quickResume:false")
 
 html = re.sub(r"Version 0\.\d+\.\d+ · Project Independence · [^<]{1,70}(?=</small>)",
-              'Version 0.7.1 · Personalised Interface Refinement Edition · Build 2', html)
+              'Version 0.7.1 · Mac Final Polish Edition · Build 3', html)
 html = html.replace("Stremio Lite PI", "Pixa").replace("Stremio Lite Home", "Pixa Home")
 html = html.replace("<h1>Stremio Lite</h1>", "<h1>Pixa</h1>").replace(" Stremio Lite</a>", " Pixa</a>")
 html = html.replace("<title>Stremio Lite</title>", "<title>Pixa</title>")
@@ -97,7 +97,7 @@ else:
                         "window.piMacForeground=function(){piCloudSchedule(true);};")
 about = """var pixaAbout=piSettingsCard('About Pixa');
 node('p','Your Personal Media Hub',pixaAbout);
-node('p','Version 0.7.1 · Personalised Interface Refinement Edition · Build 2',pixaAbout);
+node('p','Version 0.7.1 · Mac Final Polish Edition · Build 3',pixaAbout);
 """
 assert html.count("var saved=piProfile;") == 1
 html = html.replace("var saved=piProfile;", about + "var saved=piProfile;")
@@ -115,6 +115,23 @@ shell.write_text(shell.read_text().replace("</head>", """<style>
 </style></head>"""))
 if platform == "mac":
     html = shell.read_text()
+    bridge = generated / "PIStore.m"
+    store = bridge.read_text()
+    restore = '            else if ([action isEqual:@"libraryPut"] || [action isEqual:@"libraryRestore"]) {'
+    assert store.count(restore) == 1
+    bridge.write_text(store.replace(restore, Path("mac-reconcile-store.inc").read_text() + restore))
+    html = html.replace("meta.id=m.id;", "meta.id=m.id;meta.episodeIdentity=data.external_ids&&data.external_ids.imdb_id;", 1)
+    html = html.replace("  if(Array.isArray(raw.piHistory)){", """  if(raw.piInferredEpisodes&&typeof raw.piInferredEpisodes==='object'){
+    item.piInferredEpisodes={};
+    Object.keys(raw.piInferredEpisodes).filter(piIdentifier).slice(0,1500).forEach(function(id){
+      if(raw.piInferredEpisodes[id]&&(!item.piEpisodes||item.piEpisodes[id]!==false))item.piInferredEpisodes[id]=true;
+    });
+  }
+  if(Array.isArray(raw.piHistory)){""", 1)
+    html = html.replace("'piHistory','piEpisodes','piLikedAt'", "'piHistory','piEpisodes','piInferredEpisodes','piLikedAt'", 1)
+    html = html.replace("if(on)map[id]=true;else delete map[id]", """if(on)map[id]=true;else delete map[id];
+      item.piEpisodes=Object.assign({},item.piEpisodes);item.piEpisodes[id]=on;
+      if(item.piInferredEpisodes)delete item.piInferredEpisodes[id]""", 1)
     begin = html.index("  function feed(section,path,process,empty){")
     end = html.index("  function enrich(rows,lookup,done)", begin)
     feed = html[begin:end]
@@ -145,9 +162,9 @@ if platform == "mac":
     html = html.replace("node('p','Your Personal Media Hub',pixaAbout);",
                         "var pixaAboutIcon=node('img','',pixaAbout);pixaAboutIcon.src='PixaMacIcon.png';pixaAboutIcon.alt='Pixa';pixaAboutIcon.width=64;node('p','Your Personal Media Hub',pixaAbout);")
     html = re.sub(r"var defaultOrder=\['Popular Movies'.*?'Personalised Picks'\];",
-                  "var defaultOrder=['Recommended Movies','Recommended TV Shows','Personalised Picks','Streaming Services','Recently Watched Movies','Recently Watched TV Shows'];", html, count=1, flags=re.S)
+                  "var defaultOrder=['Recommended Movies','Recommended TV Shows','Personalised Picks','Streaming Services','Dynamic personalised collections','Watched Movies','Watched TV Shows'];", html, count=1, flags=re.S)
     css = Path("mac-interface.css").read_text()
-    js = "\n".join(Path(name).read_text() for name in ("mac-interface.js", "mac-library.js"))
+    js = "\n".join(Path(name).read_text() for name in ("mac-interface.js", "mac-library.js", "episode-reconcile-core.js", "mac-reconcile.js"))
     html = html.replace("</head>", "<style>" + css + "</style></head>")
     html = html.replace("var saved=piProfile;", js + "\nvar saved=piProfile;")
     shell.write_text(html)

@@ -112,7 +112,7 @@ edit("pi/independence.js", "if(!error&&typeof piCloudSchedule==='function')piClo
 if platform == "mac":
     shutil.copyfile(tree / "native/AppIcon.png", tree / "pi/AppIcon.png")
     shutil.copyfile(release.parent / "pi-macos/desktop.js", tree / "pi-macos/desktop.js")
-    for asset in ("mac-interface.js", "mac-interface.css", "mac-library.js"):
+    for asset in ("mac-interface.js", "mac-interface.css", "mac-library.js", "episode-reconcile-core.js", "mac-reconcile.js", "mac-reconcile-store.inc"):
         shutil.copyfile(release / asset, tree / asset)
     edit("macos/SLMacPlatform.m", 'initWithTitle:@"Stremio Lite"', 'initWithTitle:@"Pixa"')
     edit("macos/SLMacPlatform.m", 'addItemWithTitle:@"Quit Stremio Lite"', 'addItemWithTitle:@"Quit Pixa"')
@@ -123,7 +123,7 @@ if platform == "mac":
          'python3 pi-macos/adapt.py "$resources" "$work/src" "$app/Contents"\npython3 pixa-finish.py mac "$resources" "$app/Contents" "$work/src"')
     edit(script, 'Stremio Lite PI', 'Pixa')
     edit(script, '= 0.6.0', '= ' + manifest["version"])
-    edit(script, 'CFBundleVersion raw "$app/Contents/Info.plist")" = 1', 'CFBundleVersion raw "$app/Contents/Info.plist")" = 2')
+    edit(script, 'CFBundleVersion raw "$app/Contents/Info.plist")" = 1', 'CFBundleVersion raw "$app/Contents/Info.plist")" = 3')
     edit(script, 'Stremio-Lite-PI-0.6.0-Build1-macOS-arm64.dmg', f'Pixa-{manifest["version"]}-Build{manifest["build"]}-macOS-arm64.dmg')
 else:
     script = "pi-phone/build.sh"
