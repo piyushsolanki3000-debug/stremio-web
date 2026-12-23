@@ -1,0 +1,75 @@
+:root{
+  --pixa-background:#0B0B14;--pixa-secondary:#11111D;--pixa-elevated:#171726;
+  --pixa-violet:#743CF5;--pixa-blue:#315CF5;--pixa-cyan:#09BDF5;--pixa-magenta:#D63AF2;
+  --pixa-text:#F5F4FA;--pixa-muted:#AAA7BC;
+  --pixa-gradient:linear-gradient(100deg,var(--pixa-magenta),var(--pixa-violet),var(--pixa-blue),var(--pixa-cyan));
+  --pixa-poster:126px;--pixa-gap:10px;--pixa-radius:8px;
+  color-scheme:dark;
+}
+html,body,body #homePanel,body #discover,body #libPanel,body #homeSearchPanel,body #detail{
+  background:var(--pixa-background)!important;color:var(--pixa-text)
+}
+body.liteTopNavigation:not(.signInView):not(.cleanPlayer)>header{
+  background:var(--pixa-background)!important;
+}
+#brandHome{font-weight:750;letter-spacing:.025em;color:var(--pixa-text);text-decoration:none}
+#pixa-launch{
+  position:fixed;inset:0;top:0;left:0;right:0;bottom:0;z-index:999;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;background:var(--pixa-background);color:var(--pixa-text)
+}
+#pixa-launch[hidden]{display:none}
+#pixa-launch strong{font-size:44px;line-height:1.15}
+#pixa-launch p{color:var(--pixa-muted)}
+a{color:#a7a9ff}
+:focus{outline:2px solid var(--pixa-cyan);outline-offset:2px}
+body #liteMainNav button.active, body button[aria-pressed="true"],body .discoverSwitch button.selected{
+  background:#30205b!important;color:var(--pixa-text)!important;
+}
+body.detailView #detail .heroActions button.heroResume,body .primaryAction{
+  background:#6232d9!important;color:white!important;
+}
+body .resumeTrack>div,body .liteTrackFill,body .liteSeekProgress{background:var(--pixa-violet)!important}
+body input[type=range]{accent-color:var(--pixa-violet)}
+body #homeSearch,body .liteSearchBar,body select{background:var(--pixa-elevated);color:var(--pixa-text)}
+body :is(.settingsCard,.liteSettingsMenu button){background:var(--pixa-elevated)}
+.pixa-storage-warning{
+  position:fixed;z-index:300;left:12px;right:12px;bottom:70px;padding:12px;
+  color:var(--pixa-text);background:#38265f;border-radius:8px;
+}
+body .piArtFrame,body .discoverArt{border-radius:var(--pixa-radius)!important}
+body .liteTrendingGrid .piSearchPoster{margin:0!important;min-width:0!important}
+@media(min-width:981px){:root{--pixa-poster:clamp(126px,11vw,152px);--pixa-gap:12px}}
+@media(max-width:980px){
+  body #discover .discoverRail,body .shelfRow{gap:var(--pixa-gap)}
+  body #discover .discoverRail{--discover-card-width:var(--pixa-poster)}
+}
+@media(max-width:600px){
+  :root{--pixa-poster:108px}
+  body:not(.cleanPlayer){padding-bottom:90px!important}
+  body>header #liteMainNav{
+    position:fixed!important;z-index:110;top:auto!important;bottom:6px!important;
+    bottom:calc(6px + env(safe-area-inset-bottom))!important;
+    left:10px!important;right:10px!important;max-width:none!important;margin:0!important;
+    display:flex!important;justify-content:space-around;align-items:center;
+    padding:3px!important;background:var(--pixa-elevated)!important;
+    border-radius:26px!important;border:1px solid #342751!important;
+  }
+  body>header #liteMainNav button{margin:0!important;min-height:44px;min-width:44px;flex:1 1 0;justify-content:center}
+  body>header #liteMainNav button span,body #nativeDownloadsNav{display:none!important}
+  body>header #liteMainNav button svg{width:21px;height:21px;margin:0!important}
+  body.cleanPlayer>header #liteMainNav{display:none!important}
+  body #libPanel .libraryTop{gap:6px;flex-wrap:wrap}
+  body #libPanel .librarySwitch{margin-right:0;min-width:155px}
+  body.detailView #detail .heroActions{justify-content:flex-start!important}
+  body.detailView:not(.cleanPlayer){padding-bottom:88px!important}
+}
+@media(prefers-reduced-motion:reduce){#pixa-launch{animation:none}}
+#brandHome img{width:27px;height:27px;border-radius:7px;margin-right:8px}
+#pixa-launch img{width:96px;height:96px;border-radius:22px;margin-bottom:12px}
+:root{--mac-poster:var(--pixa-poster);--mac-art-gap:var(--pixa-gap);--mac-art-radius:var(--pixa-radius)}
+.liteTrailerDialog>a{display:inline-block;margin:8px 14px}
+@media(max-width:600px){
+  body.liteTopNavigation:not(.cleanPlayer)>header{position:static!important}
+  body>header #liteMainNav{display:flex!important}
+  body #homePanel .shelfRow .piMediaCard .piArtFrame{padding-bottom:150%}
+}

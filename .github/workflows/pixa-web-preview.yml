@@ -1,0 +1,45 @@
+name: Pixa Web Preview
+on:
+  push:
+    branches: [pixa-web-preview]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build isolated static site
+        run: python3 pixa/build.py "$RUNNER_TEMP/pixa-dist"
+      - name: Install browser test dependencies
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pixa-qa" --no-save playwright-core@1.55.0
+          "$RUNNER_TEMP/pixa-qa/node_modules/.bin/playwright-core" install --with-deps chromium webkit firefox
+          sudo apt-get install -y ffmpeg
+      - name: Test responsive PI features
+        run: |
+          cp -a "$RUNNER_TEMP/pixa-dist" "$RUNNER_TEMP/pixa-fixture"
+          ffmpeg -loglevel error -f lavfi -i color=c=0x253760:s=320x180:r=24 -t 4 -c:v libx264 -pix_fmt yuv420p -movflags +faststart "$RUNNER_TEMP/pixa-fixture/fixture.mp4"
+          mkdir -p "$RUNNER_TEMP/pixa-visuals"
+          export NODE_PATH="$RUNNER_TEMP/pixa-qa/node_modules"
+          for engine in chromium webkit firefox; do
+            PW_ENGINE="$engine" node pixa/smoke.cjs "$RUNNER_TEMP/pixa-fixture" "$RUNNER_TEMP/pixa-visuals"
+          done
+          node pixa/pwa-test.cjs "$RUNNER_TEMP/pixa-dist"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pixa-web-v0.6.0-build1
+          path: ${{ runner.temp }}/pixa-dist
+          include-hidden-files: true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pixa-web-visual-fixtures
+          path: ${{ runner.temp }}/pixa-visuals
