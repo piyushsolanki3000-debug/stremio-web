@@ -49,11 +49,14 @@ edit("native/SLPlayer.m", "[self.apple pause];\n    } else {\n        [self.vlc 
         }
     } else {
         [self.vlc play];""")
-edit("native/lite-native.js", "  if (event === 'ready') {", """  if(event==='checkpoint'){
+edit("native/lite-native.js", "  state.time = time;\n  state.duration = duration;", """  if(event==='checkpoint'){
+    state.time=time;
+    state.duration=duration;
     if(el('autoSync').checked)syncProgress(true);
     return;
   }
-  if (event === 'ready') {""")
+  state.time = time;
+  state.duration = duration;""")
 edit("native/lite-native.js", "if (el('autoSync').checked && now - (rec.lastCloudAttempt || rec.started) >= (rec.lastCloudAttempt ? 30000 : 5000))", "if (el('autoSync').checked && now - (rec.lastCloudAttempt || rec.started) >= 5000)")
 if platform == "mac":
     script = "pi-macos/build.sh"

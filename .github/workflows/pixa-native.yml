@@ -1,0 +1,114 @@
+name: Pixa Unified Native Edition
+on:
+  push:
+    branches: [pixa-native-v0.7.0]
+    paths: ['native-release/**', 'pi/cloud.js', '.github/workflows/pixa-native.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  baseline-fixtures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [ipad, iphone, mac]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Prepare native baseline and shared overlays
+        run: python3 native-release/stage.py "${{ matrix.platform }}" "$RUNNER_TEMP/native-stage"
+      - name: Install browser and database fixtures
+        run: |
+          npm install --prefix "$RUNNER_TEMP/fixtures" --no-save playwright-core@1.55.0 @electric-sql/pglite@0.3.14
+          "$RUNNER_TEMP/fixtures/node_modules/.bin/playwright-core" install --with-deps webkit
+      - name: Exercise current shell and isolated SQL contract
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          cd "$RUNNER_TEMP/native-stage"
+          export NODE_PATH="$RUNNER_TEMP/fixtures/node_modules" PW_ENGINE=webkit PI_CAPTURE_DIR="$RUNNER_TEMP/pixa-fixtures"
+          mkdir -p fixture/src "$PI_CAPTURE_DIR"
+          python3 native/bundle-lite.py fixture/Lite/index.html
+          case "$PLATFORM" in
+            mac)
+              python3 macos/bundle.py fixture/Lite/index.html
+              python3 pi/adapt.py fixture --shell-only
+              python3 macos/adapt.py fixture/src
+              python3 pi-macos/adapt.py fixture fixture/src fixture
+              test=pi-macos/smoke.cjs
+              ;;
+            iphone)
+              python3 pi/adapt.py fixture fixture/src/main.m
+              python3 pi-phone/adapt.py phone fixture fixture/src
+              test=pi-phone/smoke.cjs
+              ;;
+            ipad)
+              python3 pi/adapt.py fixture fixture/src/main.m
+              python3 pi-phone/adapt.py migration fixture fixture/src
+              test=pi/smoke.cjs
+              ;;
+          esac
+          python3 pixa-finish.py "$PLATFORM" fixture fixture fixture/src
+          node "$test" fixture/Lite/index.html
+          node pi/sync-sql.cjs
+          cc -fsanitize=address,undefined native/tests/playback-clock.c native/MSPlaybackPolicy.c -lm -o "$RUNNER_TEMP/clock"
+          "$RUNNER_TEMP/clock"
+          cc -fsanitize=address,undefined native/tests/battery-policy.c native/SLBatteryPolicy.c -lm -o "$RUNNER_TEMP/battery"
+          "$RUNNER_TEMP/battery"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Pixa-${{ matrix.platform }}-rendered-fixtures
+          path: ${{runner.temp}}/pixa-fixtures
+  package:
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: ipad
+            runner: macos-15-intel
+          - platform: iphone
+            runner: macos-26-intel
+          - platform: mac
+            runner: macos-26-intel
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Prepare native baseline and shared overlays
+        run: python3 native-release/stage.py "${{ matrix.platform }}" "$RUNNER_TEMP/native-stage"
+      - uses: actions/cache@v4
+        if: matrix.platform != 'mac'
+        with:
+          path: ${{runner.temp}}/native-stage/.cache/vlckit
+          key: unified-mobilevlckit-3.7.4-arm64
+      - name: Test artwork decoder and package native ARM64 bundle
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          cd "$RUNNER_TEMP/native-stage"
+          clang -fobjc-arc pi/artwork-test.m -framework Foundation -framework ImageIO -framework CoreGraphics -o "$RUNNER_TEMP/artwork"
+          "$RUNNER_TEMP/artwork"
+          case "$PLATFORM" in
+            mac) bash pi-macos/build.sh ;;
+            ipad) python3 Vendor/MobileVLCKit/fetch-vlckit.py; bash pi-phone/build.sh migration ;;
+            iphone) python3 Vendor/MobileVLCKit/fetch-vlckit.py; bash pi-phone/build.sh phone ;;
+          esac
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Pixa-v0.7.0-Build1-${{ matrix.platform }}-ARM64
+          path: |
+            ${{runner.temp}}/native-stage/Pixa-*.ipa
+            ${{runner.temp}}/native-stage/Pixa-*.dmg
+            ${{runner.temp}}/native-stage/Pixa-*.sha256
+          if-no-files-found: error
