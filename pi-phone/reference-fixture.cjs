@@ -19,7 +19,7 @@ function fixture(path,phone){
   try{
     const page=await browser.newPage({viewport:{width:812,height:831}});
     await page.setContent('<body style="margin:0;display:flex;background:#262626;gap:12px;padding:7px;color:white;font:16px system-ui"></body>');
-    for(const [name,path,phone] of [['Original Stremio Lite iPhone',original,false],['PI iPhone Build 4',current,true]]){
+    for(const [name,path,phone] of [['Original Stremio Lite iPhone',original,false],['PI iPhone Build 5',current,true]]){
       await page.evaluate(({name,html})=>{
         const panel=document.createElement('section'),label=document.createElement('div'),frame=document.createElement('iframe');
         label.textContent=name;label.style.padding='5px 0 10px';panel.append(label);

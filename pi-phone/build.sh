@@ -3,7 +3,7 @@ set -euxo pipefail
 
 MODE="${1:?Use phone or migration}"
 case "$MODE" in
-  phone) SUFFIX=Build4-iPhone; DEVICE=iphone; MINIMUM=16.0; BUNDLE=com.stremiolite.pi.iphone ;;
+  phone) SUFFIX=Build5-iPhone; DEVICE=iphone; MINIMUM=16.0; BUNDLE=com.stremiolite.pi.iphone ;;
   migration) SUFFIX=Build8-iPad-Migration; DEVICE=ipad; MINIMUM=12.0; BUNDLE=com.stremiolite.pi ;;
   *) exit 2 ;;
 esac

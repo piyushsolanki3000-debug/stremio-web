@@ -56,22 +56,3 @@ function piPhoneRatings(parent,meta,media){
     render();
   });
 }
-
-// Library shares the Home resume presentation without its contextual menu.
-function piPhoneResumeCard(rail,media){
-  var card=node('div','',rail);card.className='resumeTile';
-  var cover=node('div','',card);cover.className='resumeCover';
-  var image=node('img','',cover);image.alt='';
-  stableResumeArtwork(media,image,function(url){image.src=url;});
-  node('div','',cover).className='resumeShade';
-  var track=node('div','',cover);track.className='resumeTrack';
-  var state=media.state;
-  node('div','',track).style.width=(state.duration?Math.min(100,Math.max(0,100*state.timeOffset/state.duration)):0)+'%';
-  var play=node('button','',cover);play.className='resumePlay';
-  play.setAttribute('aria-label','Continue playing '+media.name);
-  node('span','',play).className='resumeTriangle';
-  play.onclick=function(){detail(Object.assign({},media));};
-  image.onclick=play.onclick;
-  node('strong',media.name,card);
-  node('small',liteContinueLabel(media),card);
-}

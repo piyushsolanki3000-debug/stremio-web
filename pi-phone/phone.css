@@ -167,3 +167,40 @@ html.piPhone body.detailView.compactTitleActions #detail .heroActions button:is(
 .piPhone body :is(.shelfRow,.piPosterGrid,.actorTitles,#homeSearchResults) .piArtFrame img{
   border-radius:var(--phone-radius)!important
 }
+
+/* PI recommendations use piCard rather than Discover's discoverCard. */
+.piPhone body #discover :is(#discoverRecommendedMovies,#discoverRecommendedTV) .discoverRail>.piMediaCard{
+  flex:0 0 var(--phone-poster)!important;width:var(--phone-poster)!important;
+  min-width:var(--phone-poster)!important;max-width:var(--phone-poster)!important;
+  height:auto!important;min-height:0!important;margin:0!important;padding:0!important;
+}
+.piPhone body #discover :is(#discoverRecommendedMovies,#discoverRecommendedTV) .piArtFrame{
+  height:var(--phone-poster-height);padding:0;
+}
+
+/* The header bleeds past the body gutter without moving its contents. */
+.piPhone body.liteTopNavigation:not(.signInView):not(.cleanPlayer)>header{
+  box-sizing:border-box;width:100vw!important;max-width:none!important;
+  margin-inline:calc(-1 * var(--phone-gutter))!important;
+  padding-inline:var(--phone-gutter)!important;background:#000!important;
+}
+
+/* Fallback artwork occupies the same rectangle, even before the image loads. */
+.piPhone body.detailView #detail .relatedSection{
+  background:transparent!important;box-shadow:none!important;border:0!important;
+  border-radius:0!important;margin-block:16px 0!important;
+}
+.piPhone body.detailView #detail .relatedSection>h3{margin:0 0 10px!important}
+.piPhone body.detailView #detail .relatedSection .relatedList{padding-block:0!important}
+.piPhone body.detailView #detail .relatedCard{position:relative}
+.piPhone body.detailView #detail .relatedCard .litePosterFallback{
+  position:absolute;inset:0;min-height:0;border-radius:var(--phone-radius);box-sizing:border-box;
+  overflow:hidden;
+}
+/* The sticky bottom capsule occupies 54 points plus the 4-point offset. */
+html.piPhone body.detailView:not(.cleanPlayer){padding-bottom:66px!important}
+/* Match the existing Added to Library grid's inherited -5pt outer margin. */
+.piPhone body #libPanel .piPhoneLibraryContinue{margin-inline:-5px!important}
+.piPhone body #libPanel .piPhoneLibraryContinue .piMediaCard{
+  display:block;margin:0!important;padding:0!important;border:0!important;
+}

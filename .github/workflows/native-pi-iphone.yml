@@ -106,10 +106,10 @@ jobs:
             python3 iphone/bundle.py /tmp/pi-phone-original/index.html
           )
           export NODE_PATH="$RUNNER_TEMP/pi-test/node_modules"
-          PW_ENGINE=webkit node pi-phone/reference-fixture.cjs /tmp/pi-phone-original/index.html /tmp/pi-phone/Lite/index.html "$RUNNER_TEMP/pi-visuals/original-vs-build4.png"
+          PW_ENGINE=webkit node pi-phone/reference-fixture.cjs /tmp/pi-phone-original/index.html /tmp/pi-phone/Lite/index.html "$RUNNER_TEMP/pi-visuals/original-vs-build5.png"
       - name: Verify native player sources are unchanged
         run: |
-          git diff --exit-code pi-iphone-v0.6.0-build3-rollback -- native/ pi/ pi-phone/player-layout.py pi-phone/PIPhoneGeometry.h pi-phone/transfer.js pi-phone/PITransfer.m pi-phone/PITransferStore.inc
+          git diff --exit-code pi-iphone-v0.6.0-build4-rollback -- native/ pi/ pi-phone/player-layout.py pi-phone/PIPhoneGeometry.h pi-phone/transfer.js pi-phone/PITransfer.m pi-phone/PITransferStore.inc
       - name: Render landscape geometry fixtures
         run: |
           clang -std=c11 -Wall -Wextra -Werror pi-phone/geometry-test.c -lm -o /tmp/pi-phone-geometry
@@ -117,7 +117,7 @@ jobs:
           /tmp/pi-phone-geometry hidden > "$RUNNER_TEMP/pi-visuals/landscape-geometry-controls-hidden.svg"
       - uses: actions/upload-artifact@v4
         with:
-          name: PI-iPhone-Build4-rendered-fixtures
+          name: PI-iPhone-Build5-rendered-fixtures
           path: ${{ runner.temp }}/pi-visuals
           if-no-files-found: error
       - name: Exercise inherited playback policies with sanitizers

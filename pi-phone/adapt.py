@@ -16,7 +16,7 @@ def change(source, marker, replacement):
     return source.replace(marker, replacement, 1)
 
 info = plistlib.loads(Path("pi/Info.plist").read_bytes())
-phone_build = "4"
+phone_build = "5"
 label = f"iPhone Build {phone_build}" if mode == "phone" else "iPad Build 8 · Configuration Transfer"
 html = change(html, "Project Independence · Build 7", "Project Independence · " + label)
 transfer = Path("pi-phone/transfer.js").read_text()
@@ -125,8 +125,14 @@ int main''')
     html = change(html, old_ratings, "piPhoneRatings(body,meta,m);")
     html = change(html, "synopsis.className='desktopSynopsis';synopsis.open=true;",
         "synopsis.className='desktopSynopsis';")
+    # Reuse the existing PI poster renderer without Home's quick-resume flag.
+    html = change(html, "  var rail=piRail(piContinueLibrary,'Continue Watching');",
+        "  var rail=piRail(piContinueLibrary,'Continue Watching');\n"
+        "  rail.className='piPosterGrid piPhoneLibraryContinue';")
     html = change(html, "    piCard(rail,item);\n  });\n  if(!rail.children.length)",
-        "    piPhoneResumeCard(rail,item);\n  });\n  if(!rail.children.length)")
+        "    var cell=node('div','',rail);\n"
+        "    piCard(cell,Object.assign({},item,{quickResume:false}));\n"
+        "  });\n  if(!rail.children.length)")
     html = change(html, "function detail(m){\n",
         "function detail(m){\n  browseScroll.detail=0;\n")
     html = change(html, 'var saved=piProfile;', Path("pi-phone/phone.js").read_text() + '\nvar saved=piProfile;')
