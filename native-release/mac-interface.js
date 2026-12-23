@@ -1,0 +1,253 @@
+(function(){
+  function putHeading(shelf,action){
+    var heading=shelf.querySelector('h2');
+    if(!heading)return;
+    var line=node('div','');
+    line.className='pixaSectionHeading';
+    heading.replaceWith(line);line.appendChild(heading);
+    if(action){
+      var button=piButton(line,'Explore ›',action);
+      button.className='pixaExplore';button.setAttribute('aria-label','Explore '+heading.textContent);
+    }
+  }
+  var originalRail=piRail;
+  piRail=function(root,title){
+    var rail=originalRail(root,title);
+    putHeading(rail.parentNode);
+    return rail;
+  };
+  var originalButton=piButton;
+  piButton=function(parent,title,action){
+    if(title==='See All'&&parent&&parent.tagName==='H2'&&parent.parentNode.classList.contains('pixaSectionHeading')){
+      var entry=originalButton(parent.parentNode,'Explore ›',action);
+      entry.className='pixaExplore';entry.setAttribute('aria-label','Explore '+parent.textContent);
+      return entry;
+    }
+    return originalButton(parent,title,action);
+  };
+  function quiet(parent,message){
+    var status=node('p',message,parent);status.className='pixaQuiet';status.setAttribute('role','status');return status;
+  }
+  function lazy(target,run){
+    if(!window.IntersectionObserver){run();return;}
+    var observer=new IntersectionObserver(function(entries){
+      if(!target.isConnected){observer.disconnect();return;}
+      if(entries[0].isIntersecting){observer.disconnect();run();}
+    },{rootMargin:'180px 0px'});
+    observer.observe(target);
+  }
+  var discover=el('discover'), catalog=el('discoverCatalog'), highlights=el('discoverHighlights');
+  var categoryRows=node('div','',catalog), categoryKey='';
+  catalog.classList.add('pixaCategories');
+  var tabs=el('discoverCatalogButton').parentNode;tabs.classList.add('pixaTabs');
+  el('discoverCatalogButton').textContent='Categories';
+  pixaDynamicPanel.classList.add('pixaDiscard');
+  pixaServicePanel.classList.add('pixaDiscard');
+  Array.prototype.forEach.call(tabs.querySelectorAll('button'),function(button){
+    if(button!==el('discoverCatalogButton')&&button!==el('discoverHighlightsButton'))button.remove();
+  });
+  var searchShortcut=piButton(tabs,'Search',function(){el('homeSearchToggle').click();});
+  searchShortcut.setAttribute('aria-label','Search from Discover');
+  Array.prototype.forEach.call(catalog.children,function(child){
+    if(child!==categoryRows)child.classList.add('pixaDiscard');
+  });
+  if(typeof piCollectionSelect!=='undefined'){
+    var collections=piCollectionSelect.parentNode;
+    if(collections&&collections!==discover&&collections!==highlights)collections.classList.add('pixaDiscard');
+    else piCollectionSelect.classList.add('pixaDiscard');
+    if(typeof piCollectionResults!=='undefined')piCollectionResults.classList.add('pixaDiscard');
+  }
+  var destination=node('section','',discover);destination.id='pixaMacDestination';destination.hidden=true;
+  var origin=null, mode='highlights';
+  function dashboard(next,restore){
+    destination.hidden=true;tabs.hidden=false;mode=next;
+    catalog.hidden=next!=='categories';highlights.hidden=next!=='highlights';
+    el('discoverCatalogButton').setAttribute('aria-pressed',String(!catalog.hidden));
+    el('discoverHighlightsButton').setAttribute('aria-pressed',String(!highlights.hidden));
+    if(!catalog.hidden)categories();
+    else loadDiscoverHighlights();
+    if(!restore)window.scrollTo(0,0);
+  }
+  toggleDiscoverCatalog=function(open){dashboard(open?'categories':'highlights');};
+  el('discoverCatalogButton').onclick=function(){dashboard('categories');};
+  el('discoverHighlightsButton').onclick=function(){dashboard('highlights');};
+  // The legacy category listener is attached to the original button and would
+  // fetch a second set of hidden rows. Replace it while keeping its DOM ID.
+  var oldCategory=el('discoverCatalogButton'), categoryButton=oldCategory.cloneNode(true);
+  oldCategory.replaceWith(categoryButton);categoryButton.onclick=function(){dashboard('categories');};
+  el('discoverNav').onclick=function(){show('discover');dashboard(mode,true);};
+  function open(title,subtitle,render){
+    if(destination.hidden||el('discover').hidden){
+      origin={page:lastBrowse,scroll:window.scrollY,mode:mode};
+    }
+    show('discover');
+    destination.textContent='';destination.hidden=false;tabs.hidden=true;
+    catalog.hidden=true;highlights.hidden=true;
+    var back=piButton(destination,'‹ Back',function(){
+      var target=origin;
+      origin=null;destination.hidden=true;tabs.hidden=false;
+      if(!target||target.page==='discover')dashboard(target?target.mode:mode,true);
+      else show(target.page);
+      if(target)requestAnimationFrame(function(){window.scrollTo(0,target.scroll);});
+    });
+    back.className='pixaBack';
+    node('h1',title,destination).className='pixaDestinationTitle';
+    if(subtitle)quiet(destination,subtitle);
+    render(destination);
+    window.scrollTo(0,0);
+  }
+  function primaryEntry(entry,network,kind,sort){
+    return pixaDiscovery.query(kind,entry.region||pixaRegion(),entry.id,network,sort).replace(/&page=1$/,'');
+  }
+  function remoteList(rail,collection,options){
+    var page=1,busy=false,done=false,seen=Object.create(null), policy=pixaPolicy();
+    var status=quiet(rail.parentNode,'Loading…');
+    status.classList.add('pixaRailStatus');
+    var retry=piButton(rail.parentNode,'Retry',load);retry.hidden=true;retry.className='pixaExplore';
+    var sentinel=node('span','',rail);sentinel.className='pixaRailEnd';
+    function stop(){if(observer)observer.disconnect();sentinel.remove();}
+    function load(){
+      if(busy||done||!rail.isConnected||!rail.getClientRects().length||liteNativeIsolating())return;
+      busy=true;retry.hidden=true;
+      var url=collection.path+(collection.path.indexOf('?')<0?'?':'&')+'page='+page;
+      if(/^discover\//.test(url)&&policy.languages.length===1&&!policy.unknown)
+        url+='&with_original_language='+policy.languages[0];
+      piCollectionFetch(url,function(error,data){
+        if(!rail.isConnected)return;
+        if(error||!data||!Array.isArray(data.results)){
+          busy=false;status.hidden=false;status.textContent='Could not load this collection.';
+          retry.hidden=false;return;
+        }
+        var entries=data.results.filter(function(row){
+          return row.id&&!row.adult&&!seen[row.id]&&pixaDiscovery.eligible(row.original_language,policy.languages,policy.unknown)&&
+            (!collection.genre||(row.genre_ids||[]).indexOf(collection.genre)>=0)&&
+            (!collection.recommend||!pixaSetting('dismissed:tmdb:'+collection.kind+':'+row.id,false));
+        });
+        if(collection.runtime){
+          var pending=entries.length, valid=[], index=0;
+          if(!pending){append(valid);return;}
+          function verify(){
+            if(!rail.isConnected||index>=entries.length)return;
+            var entry=entries[index++];
+            tmdb('movie/'+entry.id,function(failure,record){
+              if(!failure&&record&&Number(record.runtime)>0&&record.runtime<90)valid.push(entry);
+              if(--pending===0)append(valid);else verify();
+            });
+          }
+          verify();verify();verify();return;
+        }
+        append(entries);
+        function append(rows){
+          if(!rail.isConnected)return;
+          var genres=tmdbGenreLists[collection.kind==='tv'?'series':'movie']||[];
+          var cards=rows.map(function(row){
+            var item=piTitle(row,collection.kind);
+            item.genres=genres.filter(function(genre){return (row.genre_ids||[]).indexOf(genre.id)>=0;})
+              .map(function(genre){return genre.name;});return item;
+          });
+          if(collection.recommend)cards=piRank(cards.filter(function(item){
+            return !libraryItems.some(function(record){
+              return (record._id===item.id||String(record.piTMDB)===piTMDBID(item))&&
+                (pixaHiddenWatched(record)||piPreference(record)==='disliked');
+            });
+          }),libraryItems.filter(function(row){return piKind(row)===collection.kind;}));
+          cards.forEach(function(title){
+            if(seen[piTMDBID(title)])return;
+            seen[piTMDBID(title)]=true;rail.insertBefore(piCard(rail,title),sentinel);
+          });
+          done=page>=Math.min(Number(data.total_pages)||1,500);page++;
+          busy=false;status.hidden=Object.keys(seen).length>0;
+          status.textContent=done?'No matching titles.':'Loading…';
+          if(done){stop();if(status.hidden===false&&!options.expanded)rail.parentNode.hidden=true;}
+          else if(rail.scrollWidth<=rail.clientWidth||options.expanded&&sentinel.getBoundingClientRect().top<innerHeight+150)
+            setTimeout(load,0);
+        }
+      });
+    }
+    var observer=window.IntersectionObserver&&new IntersectionObserver(function(entries){
+      if(entries[0].isIntersecting)load();
+    },{root:options.expanded?null:rail,rootMargin:options.expanded?'160px 0px':'0px 160px'});
+    if(observer)observer.observe(sentinel);
+    if(!options.expanded)rail.addEventListener('scroll',function(){
+      if(rail.scrollWidth-rail.scrollLeft-rail.clientWidth<150&&retry.hidden)load();
+    },{passive:true});
+    lazy(rail,load);
+  }
+  function expand(collection){
+    open(collection.name,collection.subtitle||'Catalogue from TMDB',function(parent){
+      var grid=node('div','',parent);grid.className='pixaExpandedGrid';
+      remoteList(grid,collection,{expanded:true});
+    });
+  }
+  function catalogueRow(root,collection,action){
+    var rail=piRail(root,collection.name);
+    piButton(rail.parentNode.querySelector('h2'),'See All',action||function(){expand(collection);});
+    remoteList(rail,collection,{expanded:false});
+  }
+  function provider(entry,network){
+    var subtitle=network?'Original television network · TMDB':'Availability via TMDB and JustWatch · '+(entry.region||pixaRegion());
+    open(entry.name,subtitle,function(parent){
+      (network?['tv']:['movie','tv']).forEach(function(kind){
+        [
+          ['Popular','popularity.desc',''],
+          [kind==='movie'?'Recently Released':'Recently Aired','popularity.desc','recent'],
+          ['Top Rated','vote_average.desc','&vote_count.gte=100'],
+          ['Recommended for You','popularity.desc','']
+        ].forEach(function(spec){
+          var path=primaryEntry(entry,network,kind,spec[1]), suffix=kind==='movie'?'Movies':'TV Shows';
+          if(spec[2]==='recent'){
+            var today=new Date(), previous=new Date(today.getTime()-30*86400000);
+            var field=kind==='movie'?'primary_release_date':'air_date';
+            path+='&'+field+'.gte='+previous.toISOString().slice(0,10)+'&'+field+'.lte='+today.toISOString().slice(0,10);
+          }else path+=spec[2];
+          catalogueRow(parent,{name:spec[0]+' · '+suffix,kind:kind,path:path,subtitle:subtitle,recommend:spec[0]==='Recommended for You'});
+        });
+      });
+    });
+  }
+  pixaOpenHub=function(entry,network){
+    if(entry.rule)expand({name:entry.name,kind:entry.rule[1],path:'discover/'+entry.rule[1]+'?'+entry.rule[2]});
+    else provider(entry,network);
+  };
+  function categories(){
+    var policy=pixaPolicy(), week=Math.floor(Date.now()/604800000);
+    var key=[week,pixaRegion(),JSON.stringify(pixaSettings()),policy.languages.join(','),
+      libraryItems.map(function(row){return row._mtime;}).join(',')].join('|');
+    if(categoryKey===key)return;
+    categoryKey=key;categoryRows.textContent='';
+    if(!tmdbKey()){quiet(categoryRows,'Add a TMDB API key in Settings to browse collections.');return;}
+    var status=quiet(categoryRows,'Loading collections…');
+    var rules=[
+      ['Critically Acclaimed Thrillers','movie','with_genres=53&vote_average.gte=7&vote_count.gte=250'],
+      ['Science Fiction Essentials','movie','with_genres=878&vote_count.gte=300'],
+      ['British Crime and Mystery','tv','with_origin_country=GB&with_genres=80,9648'],
+      ['Movies Under 90 Minutes','movie','with_runtime.lte=89&vote_count.gte=100'],
+      ['Documentaries','tv','with_genres=99&vote_count.gte=50'],
+      ['Hollywood Classics','movie','with_origin_country=US&primary_release_date.lte=1979-12-31']
+    ];
+    var offset=week%rules.length;
+    var curated=piPersonalCollections().concat(piSeasonalCollections(new Date()),rules.slice(offset).concat(rules.slice(0,offset)).map(function(rule){
+      return {name:rule[0],kind:rule[1],path:'discover/'+rule[1]+'?sort_by=popularity.desc&'+rule[2],runtime:rule[0]==='Movies Under 90 Minutes'};
+    }),piTrendingDefinitions);
+    pixaProviders(function(rows){
+      if(categoryKey!==key)return;
+      status.remove();
+      var services=pixaSelectedProviders(rows).map(function(entry){return {entry:entry,network:false};});
+      pixaNetworks.filter(function(entry){return pixaSetting('networks',[]).indexOf(entry.id)>=0;})
+        .forEach(function(entry){services.push({entry:entry,network:true});});
+      curated.forEach(function(collection,index){
+        catalogueRow(categoryRows,collection);
+        if(services[index])service(services[index]);
+      });
+      services.slice(curated.length).forEach(service);
+      function service(item){
+        var kind=item.network?'tv':'movie', entry=item.entry;
+        catalogueRow(categoryRows,{name:entry.name,kind:kind,path:primaryEntry(entry,item.network,kind,'popularity.desc')},
+          function(){provider(entry,item.network);});
+      }
+    });
+  }
+  var oldInvalidate=pixaInvalidateDiscovery;
+  pixaInvalidateDiscovery=function(){oldInvalidate();categoryKey='';if(!catalog.hidden&&!discover.hidden)categories();};
+  window.pixaMacPresentation={open:open,expand:expand,putHeading:putHeading,lazy:lazy};
+})();
