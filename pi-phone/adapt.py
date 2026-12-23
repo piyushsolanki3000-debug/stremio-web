@@ -16,7 +16,7 @@ def change(source, marker, replacement):
     return source.replace(marker, replacement, 1)
 
 info = plistlib.loads(Path("pi/Info.plist").read_bytes())
-phone_build = "3"
+phone_build = "4"
 label = f"iPhone Build {phone_build}" if mode == "phone" else "iPad Build 8 · Configuration Transfer"
 html = change(html, "Project Independence · Build 7", "Project Independence · " + label)
 transfer = Path("pi-phone/transfer.js").read_text()
@@ -117,6 +117,18 @@ int main''')
         "piCloudEnabled=!!config.refresh;if(config.key&&!piCloudEnabled&&!piCloudURL.value){piCloudURL.value=config.origin;piCloudKey.value=config.key;piCloudEmail.value=config.email||'';}")
     html = change(html, "return piNativeAsync('syncPut',config);\n      });\n    }).then(function(){return 'Connected. Choose Sync Now to reconcile personal records.';});",
         "return piNativeAsync('syncPut',config).then(function(){return piSync(config,session);});\n      });\n    });")
+    # The iPad marker also opened a fixed, scroll-locked desktop title sheet.
+    # Keep it for header/compact action styling and opt out of the sheet on iPhone.
+    html = change(html, "function liteCenteredTitle(){\n",
+        "function liteCenteredTitle(){\n  if(document.documentElement.classList.contains('piPhone'))return false;\n")
+    old_ratings = """var ratings=node('p',meta.imdbRating?'IMDb '+meta.imdbRating+'/10':meta.tmdbRating!=null?'TMDB '+Number(meta.tmdbRating).toFixed(1)+'/10':'Rating unavailable',body);ratings.className='desktopRatings';if(tmdbKey())tmdbFind(m,function(e,t){if(!e&&t.vote_count>0&&document.documentElement.contains(ratings))ratings.textContent+=' · TMDB '+Number(t.vote_average).toFixed(1)+'/10'});"""
+    html = change(html, old_ratings, "piPhoneRatings(body,meta,m);")
+    html = change(html, "synopsis.className='desktopSynopsis';synopsis.open=true;",
+        "synopsis.className='desktopSynopsis';")
+    html = change(html, "    piCard(rail,item);\n  });\n  if(!rail.children.length)",
+        "    piPhoneResumeCard(rail,item);\n  });\n  if(!rail.children.length)")
+    html = change(html, "function detail(m){\n",
+        "function detail(m){\n  browseScroll.detail=0;\n")
     html = change(html, 'var saved=piProfile;', Path("pi-phone/phone.js").read_text() + '\nvar saved=piProfile;')
     html = change(html, '</head>', '<style>'+Path("pi-phone/phone.css").read_text()+'</style></head>')
 else:

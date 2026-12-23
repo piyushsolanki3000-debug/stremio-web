@@ -23,9 +23,10 @@ const {chromium,webkit}=require('playwright-core');
         if(path.endsWith('/find/tt0000011'))return route.fulfill({json:{tv_results:[{id:9}]}});
         if(path.endsWith('/find/tt0000022'))return route.fulfill({json:{movie_results:[{id:8}]}});
         const title='Fixture title with a long name for mobile wrapping';
-        if(path.endsWith('/movie/8'))return route.fulfill({json:{id:8,title,overview:'A synthetic movie detail fixture.',genres:[],poster_path:'/fixture.svg',backdrop_path:'/backdrop.svg'}});
-        if(path.endsWith('/tv/9'))return route.fulfill({json:{id:9,name:title,overview:'A synthetic series detail fixture.',genres:[],seasons:[{season_number:1}],poster_path:'/fixture.svg',backdrop_path:'/backdrop.svg'}});
-        if(path.includes('/tv/9/season/'))return route.fulfill({json:{episodes:[{episode_number:1,name:'Fixture episode',air_date:'2023-01-01'}]}});
+        if(path.endsWith('/movie/8'))return route.fulfill({json:{id:8,title,overview:'A synthetic movie detail fixture. '.repeat(40),tagline:'A full width tagline',vote_count:1200,vote_average:7.4,genres:[],poster_path:'/fixture.svg',backdrop_path:'/backdrop.svg'}});
+        if(path.endsWith('/tv/9'))return route.fulfill({json:{id:9,name:title,overview:'A synthetic series detail fixture.',vote_count:1200,vote_average:7.4,genres:[],seasons:[{season_number:1}],poster_path:'/fixture.svg',backdrop_path:'/backdrop.svg'}});
+        if(path.includes('/tv/9/season/'))return route.fulfill({json:{episodes:Array.from({length:24},(_,i)=>({episode_number:i+1,name:'Fixture episode '+(i+1),air_date:'2023-01-01',still_path:'/fixture.svg'}))}});
+        if(path.endsWith('/credits'))return route.fulfill({json:{cast:Array.from({length:7},(_,i)=>({id:i+1,name:'Cast '+(i+1),character:'Character '+(i+1),profile_path:'/fixture.svg'}))}});
         const people=path.includes('/person/');
         return route.fulfill({json:{total_pages:1,results:Array.from({length:5},(_,index)=>({
           id:index+100,name:(people?'Person ':'Fixture ')+(index+1),title:people?undefined:'Fixture '+(index+1),
@@ -81,7 +82,7 @@ const {chromium,webkit}=require('playwright-core');
       await page.getByRole('button',{name:label,exact:true}).click();
       await page.getByText('Service configuration saved and verified.',{exact:false}).waitFor();
     }
-    assert.match(await page.locator('#liteHeaderInfo').textContent(),/Version 0.6.0 · Project Independence · iPhone Build 3/);
+    assert.match(await page.locator('#liteHeaderInfo').textContent(),/Version 0.6.0 · Project Independence · iPhone Build 4/);
     await preview(payload);
     assert.deepEqual(await page.evaluate(()=>window.fixtureStore),{});
     await apply();
@@ -115,10 +116,10 @@ const {chromium,webkit}=require('playwright-core');
     await page.reload({waitUntil:'load'});
     await page.waitForFunction(()=>window.fixtureState().addons.length===2);
     assert.deepEqual((await page.evaluate(()=>window.fixtureStore)).addons,merged.addons);
-    async function capture(name){
+    async function capture(name,reset=true){
       if(!process.env.PI_CAPTURE_DIR)return;
       fs.mkdirSync(process.env.PI_CAPTURE_DIR,{recursive:true});
-      await page.evaluate(()=>window.scrollTo(0,0));
+      if(reset)await page.evaluate(()=>window.scrollTo(0,0));
       await page.screenshot({path:process.env.PI_CAPTURE_DIR+'/iphone-'+name+'.png'});
     }
     async function tap(id){await page.locator('#'+id).evaluate(button=>button.click());}
@@ -131,7 +132,9 @@ const {chromium,webkit}=require('playwright-core');
     }
     await tap('homeNav');
     const posterWidth=await cardWidth('#homePanel .shelfRow>.piMediaCard:visible');
-    assert.ok(posterWidth>105&&posterWidth<120,posterWidth);
+    assert.equal(posterWidth,108);
+    const poster=await page.locator('#homePanel .shelfRow>.piMediaCard .piArtFrame').first().boundingBox();
+    assert.equal(poster.height,162);
     await capture('home');
     await tap('discoverNav');
     await tap('discoverHighlightsButton');
@@ -144,21 +147,64 @@ const {chromium,webkit}=require('playwright-core');
       const store=window.fixtureStore;
       store.library=Array.from({length:5},(_,index)=>({
         _id:'tt00000'+(22+index),name:'Library title '+(index+1),type:'movie',
-        poster:'https://image.tmdb.org/t/p/w342/fixture.svg',piLiked:true,piPreference:'liked',state:{}
+        poster:'https://image.tmdb.org/t/p/w342/fixture.svg',piLiked:true,piPreference:'liked',
+        state:index<2?{video_id:'tt00000'+(22+index),timeOffset:120000,duration:4200000}:{}
       }));
       sessionStorage.setItem('fixture-store',JSON.stringify(store));
     });
     await page.reload({waitUntil:'load'});
+    const resume=page.locator('#continueList .resumeCover').first();
+    await resume.waitFor();
+    assert.equal((await resume.boundingBox()).width,270);
+    assert.equal((await resume.boundingBox()).height,152);
+    assert.equal((await resume.locator('.resumePlay').boundingBox()).width,48);
+    assert.equal((await resume.locator('.resumeTrack').boundingBox()).height,3);
+    await capture('home-continue-watching');
     await tap('libNav');
+    assert.equal((await page.locator('#libPanel .resumeCover').first().boundingBox()).width,270);
+    assert.equal(await page.locator('#libPanel .resumeInfo').count(),0);
     assert.ok(Math.abs(await cardWidth('#libraryresults .tile:visible')-posterWidth)<2);
     await capture('library');
     await page.getByRole('button',{name:'Liked',exact:true}).click();
     assert.ok(Math.abs(await cardWidth('.piPosterGrid .piMediaCard:visible')-posterWidth)<2);
+    const likedType=await page.getByLabel('Liked media type').boundingBox();
+    const likedSort=await page.getByLabel('Sort likes').boundingBox();
+    assert.ok(likedSort.x-likedType.x-likedType.width>=8);
     await capture('liked');
     for(const [kind,id] of [['movie','tt0000022'],['series','tt0000011']]){
       await page.evaluate(([kind,id])=>window.fixtureDetail({id,type:kind,name:'Fixture title'}),[kind,id]);
       await page.locator('#detail .heroActions .piPreference').waitFor();
+      const bounds=await page.locator('#detail .frontMetadata').boundingBox();
+      assert.ok(bounds.width>=350);
+      assert.equal(await page.evaluate(()=>document.body.classList.contains('desktopDetail')),false);
+      await page.waitForFunction(()=>document.querySelector('#detail .desktopRatings').textContent.includes('TMDB'));
+      assert.equal((await page.locator('#detail .desktopRatings').textContent()).match(/TMDB/g).length,1);
       await capture(kind+'-title');
+      if(kind==='movie'){
+        await page.getByText('About this title',{exact:true}).click();
+        const description=await page.locator('#detail .desktopSynopsis p').boundingBox();
+        assert.ok(description.width>=330);
+        await capture('movie-about-expanded');
+        await page.mouse.move(185,470);
+        await page.mouse.wheel(0,2000);
+        await page.waitForFunction(()=>window.scrollY>400);
+        await page.locator('#detail .relatedSection').last().scrollIntoViewIfNeeded();
+        await capture('movie-cast-and-related',false);
+      }else{
+        const episodes=page.locator('#detail .episodeList');
+        await episodes.waitFor();
+        const extent=await episodes.evaluate(el=>el.scrollWidth-el.clientWidth);
+        assert.ok(extent>100);
+        await episodes.evaluate(el=>{el.scrollLeft=160;});
+        await page.waitForFunction(()=>document.querySelector('#detail .episodeList').scrollLeft>0);
+        const actions=page.locator('#detail .heroActions');
+        await actions.locator('.heroResume span').evaluate(el=>{el.textContent='Resume S6 E23';});
+        for(const button of await actions.locator('button:visible').all()){
+          const area=await button.boundingBox();
+          assert.ok(area.x>=0&&area.x+area.width<=393);
+        }
+        await capture('series-title-episodes');
+      }
     }
     await tap('homeSearchToggle');
     await page.locator('#liteSearchSegments').getByRole('button',{name:'All',exact:true}).click();
@@ -168,7 +214,7 @@ const {chromium,webkit}=require('playwright-core');
     await page.waitForFunction(()=>document.querySelectorAll('.piSearchPerson').length===5);
     const widths=await page.locator('.piSearchPerson .piArtFrame').evaluateAll(frames=>
       frames.map(frame=>frame.getBoundingClientRect().toJSON()));
-    assert.ok(widths[0].width>90&&widths[0].width<140);
+    assert.equal(widths[0].width,108);
     assert.ok(Math.abs(widths[3].x-widths[0].x)<1);
     assert.ok(widths[3].y>widths[0].bottom);
     const nav=page.locator('nav').filter({has:page.locator('#homeNav')});
@@ -181,7 +227,7 @@ const {chromium,webkit}=require('playwright-core');
     await page.setViewportSize({width:320,height:568});
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),320);
     const compact=await cardWidth('.piSearchPerson .piArtFrame:visible');
-    assert.ok(compact>85&&compact<100,compact);
+    assert.equal(compact,108);
     await capture('people-compact');
     console.log('Phone onboarding, configuration handoff without session tokens, five-tab navigation and People grid passed.');
   }finally{await browser.close();}

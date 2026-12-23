@@ -70,6 +70,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -95,6 +97,19 @@ jobs:
           python3 pi-phone/adapt.py phone /tmp/pi-phone /tmp/pi-phone
           export NODE_PATH="$RUNNER_TEMP/pi-test/node_modules"
           PW_ENGINE=webkit PI_CAPTURE_DIR="$RUNNER_TEMP/pi-visuals" node pi-phone/smoke.cjs /tmp/pi-phone/Lite/index.html
+      - name: Compare against the original iPhone artwork proportions
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/original-phone" f1b4a0f22710ba08c15c3271f08c20ac56cdaaab
+          (
+            cd "$RUNNER_TEMP/original-phone"
+            python3 native/bundle-lite.py /tmp/pi-phone-original/index.html
+            python3 iphone/bundle.py /tmp/pi-phone-original/index.html
+          )
+          export NODE_PATH="$RUNNER_TEMP/pi-test/node_modules"
+          PW_ENGINE=webkit node pi-phone/reference-fixture.cjs /tmp/pi-phone-original/index.html /tmp/pi-phone/Lite/index.html "$RUNNER_TEMP/pi-visuals/original-vs-build4.png"
+      - name: Verify native player sources are unchanged
+        run: |
+          git diff --exit-code pi-iphone-v0.6.0-build3-rollback -- native/ pi/ pi-phone/player-layout.py pi-phone/PIPhoneGeometry.h pi-phone/transfer.js pi-phone/PITransfer.m pi-phone/PITransferStore.inc
       - name: Render landscape geometry fixtures
         run: |
           clang -std=c11 -Wall -Wextra -Werror pi-phone/geometry-test.c -lm -o /tmp/pi-phone-geometry
@@ -102,7 +117,7 @@ jobs:
           /tmp/pi-phone-geometry hidden > "$RUNNER_TEMP/pi-visuals/landscape-geometry-controls-hidden.svg"
       - uses: actions/upload-artifact@v4
         with:
-          name: PI-iPhone-Build3-rendered-fixtures
+          name: PI-iPhone-Build4-rendered-fixtures
           path: ${{ runner.temp }}/pi-visuals
           if-no-files-found: error
       - name: Exercise inherited playback policies with sanitizers
