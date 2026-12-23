@@ -98,4 +98,4 @@ if platform != "mac":
     native = native.replace(marker, """        else if ([String(body[@"action"]) isEqual:@"artworkStats"] ||
                  [String(body[@"action"]) isEqual:@"artworkClear"]) PIMacArtworkControl(String(body[@"action"]), reply);
 """ + marker)
-main.write_text(native.replace('@"Stremio Lite PI"', '@"Pixa"'))
+main.write_text(native.replace('Stremio Lite PI', 'Pixa'))
