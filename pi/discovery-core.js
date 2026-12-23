@@ -11,12 +11,15 @@ var pixaDiscovery = (function(){
   }
   function signal(row, language, policy) {
     if(!eligible(language,policy.languages,policy.unknown)||policy.excluded[row._id])return 0;
-    if(policy.baseline && String(row._mtime||'')<=policy.baseline)return 0;
     var progress=row.state||{};
-    if(row.piPreference==='disliked')return -18;
-    return (row.piLiked||row.piPreference==='liked'?40:0)+
-      (row.piWatched===true||(row.piWatched!==false&&progress.timesWatched>0)?30:0)+
-      (progress.timeOffset>=120000?15:0)+(!row.removed&&!row.temp?10:0);
+    function after(date){return !policy.baseline||String(date||'')>policy.baseline;}
+    var vote=after(row.piPreferenceAt||row.piLikedAt);
+    if(vote&&row.piPreference==='disliked')return -18;
+    var watched=row.piWatched===true||(row.piWatched!==false&&progress.timesWatched>0);
+    return (vote&&(row.piLiked||row.piPreference==='liked')?40:0)+
+      (watched&&after(row.piWatchedAt||progress.lastWatched)?30:0)+
+      (progress.timeOffset>=120000&&after(row.piProgressAt)?15:0)+
+      (!row.removed&&!row.temp&&after(row.piMembershipAt||row._ctime)?10:0);
   }
   function query(kind, region, id, network, sort, genre, page){
     if(!/^(movie|tv)$/.test(kind)||!/^[A-Z]{2}$/.test(region)||!/^\d+$/.test(String(id)))return '';

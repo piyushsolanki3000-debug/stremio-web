@@ -20,7 +20,33 @@ function pixaPolicy(){
     unknown:pixaSetting('unknownLanguage',false),baseline:pixaSetting('baseline',''),
     excludedGenres:pixaDiscovery.codes(pixaSetting('excludedGenres',''),/^\d+$/)};
 }
-function pixaLanguageCache(){return pref('pixaOriginalLanguages',{})||{};}
+var pixaLanguageMemo;
+function pixaLanguageCache(){
+  return pixaLanguageMemo||(pixaLanguageMemo=pref('pixaOriginalLanguages',{})||{});
+}
+var pixaSeedLookups=Object.create(null),pixaSeedLookupCount=0,pixaSeedRefresh;
+function pixaRecoverSeedLanguages(){
+  if(!tmdbKey()||liteNativeIsolating())return;
+  var known=pixaLanguageCache();
+  libraryItems.filter(function(row){
+    return !row.piOriginalLanguage&&!known[row._id]&&!pixaSeedLookups[row._id]&&
+      (row.piLiked||piIsWatched(row)||!row.removed&&!row.temp||row.state&&row.state.timeOffset>=120000);
+  }).slice(0,Math.max(0,4-pixaSeedLookupCount)).forEach(function(row){
+    pixaSeedLookups[row._id]=true;pixaSeedLookupCount++;
+    var media={id:row._id,type:row.type};
+    tmdbFind(media,function(error,result){
+      if(!error&&result&&result.original_language)remember(result);
+      else if(!error&&result&&result.id)tmdb(piKind(media)+'/'+result.id,function(failure,record){
+        if(!failure&&record)remember(record);
+      });
+    });
+    function remember(record){
+      pixaRememberLanguage(row._id,record.original_language);
+      clearTimeout(pixaSeedRefresh);
+      pixaSeedRefresh=setTimeout(piRefreshPersonal,250);
+    }
+  });
+}
 function pixaRememberLanguage(id,language){
   if(!piIdentifier(id)||!/^[a-z]{2}$/.test(language||''))return;
   var saved=pixaLanguageCache();
@@ -35,7 +61,7 @@ function pixaSeedWeight(row,policy){
 }
 function pixaHiddenWatched(row){
   // A series can have newly available episodes even after its last session completed.
-  return row.type==='movie'&&pref('hideCompleted',true)&&piIsWatched(row);
+  return row.type==='movie'&&pixaSetting('hideWatched',pref('hideCompleted',true))&&piIsWatched(row);
 }
 function pixaCatalogue(kind,id,network){
   var selected=typeof pixaHub!=='undefined'&&pixaHub;
@@ -135,7 +161,7 @@ function pixaHomeShelves(root){
     pixaSelectedProviders(rows).forEach(function(entry){
       var rail=piRail(root,entry.name);
       piButton(rail.parentNode.querySelector('h2'),'See All',function(){pixaOpenHub(entry,false);});
-      piFill(rail,'movie',pixaDiscovery.query('movie',pixaRegion(),entry.id,false),false,true);
+      piFill(rail,'movie',pixaDiscovery.query('movie',pixaRegion(),entry.id,false).replace(/&page=1$/,''),false,true);
     });
     order();
   });
@@ -241,13 +267,13 @@ pixaInput(pixaContent,'Release region',pixaSetting('releaseRegion',pixaRegion())
 pixaInput(pixaContent,'Recommendation languages',pref('piLanguages','en'),function(value){
   pixaSet('languages',pixaDiscovery.codes(value.toLowerCase(),/^[a-z]{2}$/).join(',')||'en');
 });
-pixaInput(pixaContent,'Preferred genres',pref('piGenres',''),function(value){putPref('piGenres',value.slice(0,200));piRefreshPersonal();});
+pixaInput(pixaContent,'Preferred genres',pref('piGenres',''),function(value){pixaSet('genres',value.slice(0,200));});
 pixaInput(pixaContent,'Excluded TMDB genre IDs',pixaSetting('excludedGenres',''),function(value){
   pixaSet('excludedGenres',pixaDiscovery.codes(value,/^\d+$/).join(','));
 });
 pixaCheck(pixaContent,'Allow unknown original languages',pixaSetting('unknownLanguage',false),function(value){pixaSet('unknownLanguage',value);});
 pixaCheck(pixaContent,'Hide completed movies in recommendations',pref('hideCompleted',true),function(value){
-  putPref('hideCompleted',value);piRefreshPersonal();
+  pixaSet('hideWatched',value);
 });
 pixaCheck(pixaContent,'Show Indian services in provider browser',pixaSetting('indiaProviders',false),function(value){pixaSet('indiaProviders',value);});
 pixaCheck(pixaContent,'Show personalised Home collections',pixaSetting('homeCollections',true),function(value){pixaSet('homeCollections',value);});

@@ -24,7 +24,7 @@ jobs:
         with:
           node-version: 22
       - name: Test shared sync scheduler
-        run: node native-release/sync-test.cjs
+        run: node native-release/sync-test.cjs && node native-release/discovery-test.cjs
       - name: Prepare native baseline and shared overlays
         run: python3 native-release/stage.py "${{ matrix.platform }}" "$RUNNER_TEMP/native-stage"
       - name: Install browser and database fixtures
@@ -88,7 +88,7 @@ jobs:
         with:
           fetch-depth: 0
       - name: Test shared sync scheduler
-        run: node native-release/sync-test.cjs
+        run: node native-release/sync-test.cjs && node native-release/discovery-test.cjs
       - name: Prepare native baseline and shared overlays
         run: python3 native-release/stage.py "${{ matrix.platform }}" "$RUNNER_TEMP/native-stage"
       - uses: actions/cache@v4

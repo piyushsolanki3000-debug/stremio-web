@@ -613,7 +613,7 @@ function piRank(titles,signals){
     signal.piGenres.forEach(function(genre){counts[genre]=(counts[genre]||0)+weight/signal.piGenres.length;});
   });
   return titles.map(function(title,index){
-    var preferred=String(pref('piGenres','')).toLowerCase().split(/\s*,\s*/);
+    var preferred=String(pixaSetting('genres',pref('piGenres',''))).toLowerCase().split(/\s*,\s*/);
     var score=(title.genres||[]).reduce(function(sum,g){return sum+(counts[g]||0)+(preferred.indexOf(String(g).toLowerCase())>=0?(total||1)*.2:0);},0)/(total||1);
     title.piExplanation=score>0?'Matches eligible viewing or genre preferences.':'Popular in this catalogue.';
     return {title:title,score:score,index:index};
@@ -667,7 +667,7 @@ function piFill(rail,kind,path,recommend,curated,genre){
     page++;
     var genreList=tmdbGenreLists[kind==='tv'?'series':'movie']||[];
     var titles=(data.results||[]).filter(function(row){
-      return (!genre||(row.genre_ids||[]).indexOf(genre)>=0)&&(!(recommend||curated)||pixaDiscovery.eligible(row.original_language,languages,policy.unknown))&&
+      return (!genre||(row.genre_ids||[]).indexOf(genre)>=0)&&(!/^(discover|trending)\//.test(path)||pixaDiscovery.eligible(row.original_language,languages,policy.unknown))&&
         !(recommend&&(row.genre_ids||[]).some(function(id){return policy.excludedGenres.indexOf(String(id))>=0;}));
     }).map(function(row){
       var title=piTitle(row,kind);
@@ -705,8 +705,8 @@ buildHome=function(){
   el('featuredHome').hidden=true;
   el('homeWatchHistory').hidden=true;
   el('watchlistHome').hidden=true;
-  [['Popular Movies','movie','movie/popular'],['Top Rated Movies','movie','discover/movie?sort_by=vote_average.desc&vote_count.gte=300'],
-   ['Popular TV Shows','tv','tv/popular'],['Top Rated TV Shows','tv','discover/tv?sort_by=vote_average.desc&vote_count.gte=200'],
+  [['Popular Movies','movie','discover/movie?sort_by=popularity.desc'],['Top Rated Movies','movie','discover/movie?sort_by=vote_average.desc&vote_count.gte=300'],
+   ['Popular TV Shows','tv','discover/tv?sort_by=popularity.desc'],['Top Rated TV Shows','tv','discover/tv?sort_by=vote_average.desc&vote_count.gte=200'],
    ['Recently Released Movies','movie',piRecently('movie')],['Recently Aired TV Shows','tv',piRecently('tv')]]
     .forEach(function(config){piFill(piRail(root,config[0]),config[1],config[2],false);});
   ['movie','series'].forEach(function(type){
@@ -814,6 +814,7 @@ function piRefreshPersonal(){
   if(typeof piRenderCollectionOptions==='function'&&!el('discover').hidden)piRenderCollectionOptions();
 }
 function piDiscoverRecommendations(){
+  pixaRecoverSeedLanguages();
   [['discoverRecommendedMovies','movie'],['discoverRecommendedTV','tv']].forEach(function(config){
     var root=el(config[0]);
     if(!root)return;

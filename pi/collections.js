@@ -37,7 +37,7 @@ function piSeasonalCollections(date){
   return result;
 }
 function piPersonalCollections(){
-  var genres=String(pref('piGenres','')).toLowerCase().split(/\s*,\s*/), rows=[];
+  var genres=String(pixaSetting('genres',pref('piGenres',''))).toLowerCase().split(/\s*,\s*/), rows=[];
   ['movie','tv'].forEach(function(kind){
     var signals=libraryItems.filter(function(row){return row.type===(kind==='tv'?'series':'movie');});
     if(!signals.some(function(row){return pixaSeedWeight(row,pixaPolicy())>0;})&&!genres[0])return;
