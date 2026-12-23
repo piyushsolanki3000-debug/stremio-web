@@ -198,8 +198,12 @@
             });
           }),libraryItems.filter(function(row){return piKind(row)===collection.kind;}));
           cards.forEach(function(title){
-            if(seen[piTMDBID(title)])return;
-            seen[piTMDBID(title)]=true;rail.insertBefore(piCard(rail,title),sentinel);
+            if(seen[piTMDBID(title)]||collection.neighbor&&
+              (collection.neighbor.pixaLeadingIds||[]).indexOf(title.id)>=0)return;
+            seen[piTMDBID(title)]=true;
+            if(!rail.pixaLeadingIds)rail.pixaLeadingIds=[];
+            if(rail.pixaLeadingIds.length<4)rail.pixaLeadingIds.push(title.id);
+            rail.insertBefore(piCard(rail,title),sentinel);
           });
           done=page>=Math.min(Number(data.total_pages)||1,500);page++;
           busy=false;status.hidden=Object.keys(seen).length>0;
@@ -237,6 +241,8 @@
   function catalogueRow(root,collection,action){
     var rail=piRail(root,collection.name);
     if(action)piButton(rail.parentNode.querySelector('h2'),'See All',action);
+    if(collection.recommend)collection.neighbor=root.pixaLastRecommendation;
+    root.pixaLastRecommendation=collection.recommend?rail:null;
     remoteList(rail,collection,{expanded:false});
   }
   function provider(entry,network){

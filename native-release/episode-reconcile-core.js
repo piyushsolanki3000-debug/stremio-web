@@ -3,7 +3,9 @@ function pixaEpisodePlan(row, videos, watched, protectedIds, today) {
   if(row.type!=='series'||!/^tt[0-9]+$/.test(row._id))return [];
   var valid=Object.create(null), positions=Object.create(null), anchors=[];
   function regular(video){
-    return video&&Number.isInteger(video.season)&&Number.isInteger(video.episode)&&video.season>0&&video.episode>0&&
+    var date=video&&video.released;
+    var parsed=typeof date==='string'?Date.parse(date+'T00:00:00Z'):NaN;
+    return isFinite(parsed)&&new Date(parsed).toISOString().slice(0,10)===date&&video&&Number.isInteger(video.season)&&Number.isInteger(video.episode)&&video.season>0&&video.episode>0&&
       video.id===row._id+':'+video.season+':'+video.episode&&
       /^\d{4}-\d\d-\d\d$/.test(video.released||'')&&video.released<=today;
   }
