@@ -20,7 +20,7 @@
                         format.timeZone = [NSTimeZone timeZoneForSecondsFromGMT:0];
                         format.dateFormat = @"yyyy-MM-dd'T'HH:mm:ss.SSS'Z'";
                         restored[@"_mtime"] = [format stringFromDate:[NSDate date]];
-                        NSDictionary *undoJournal = @{@"expected":expected,@"row":restored};
+                        NSDictionary *undoJournal = @{@"undone":@YES,@"original":payload};
                         if ([JSONData(undoJournal) writeToURL:journal options:NSDataWritingAtomic error:NULL] &&
                             WriteLibrary(db,@[restored],NO,YES)) result=@YES;
                         else if (oldJournal) [oldJournal writeToURL:journal options:NSDataWritingAtomic error:NULL];

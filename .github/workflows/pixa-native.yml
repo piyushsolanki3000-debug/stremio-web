@@ -1,7 +1,7 @@
-name: Pixa Mac Interface Refinement
+name: Pixa Mac Final Polish
 on:
   push:
-    branches: [pixa-mac-interface-build2]
+    branches: [pixa-mac-final-build3]
   workflow_dispatch:
 
 permissions:
@@ -22,6 +22,7 @@ jobs:
         run: |
           node native-release/sync-test.cjs
           node native-release/discovery-test.cjs
+          node native-release/episode-reconcile-test.cjs
           python3 native-release/stage.py mac "$RUNNER_TEMP/native-stage"
           npm install --prefix "$RUNNER_TEMP/fixtures" --no-save playwright-core@1.55.0 @electric-sql/pglite@0.3.14
           "$RUNNER_TEMP/fixtures/node_modules/.bin/playwright-core" install --with-deps webkit
@@ -49,7 +50,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Pixa-Mac-Build2-rendered-fixtures
+          name: Pixa-Mac-Build3-rendered-fixtures
           path: ${{runner.temp}}/pixa-fixtures
   package:
     timeout-minutes: 25
@@ -70,7 +71,7 @@ jobs:
           cat Pixa-*.sha256 | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
-          name: Pixa-v0.7.1-Build2-mac-ARM64
+          name: Pixa-v0.7.1-Build3-mac-ARM64
           path: |
             ${{runner.temp}}/native-stage/Pixa-*.dmg
             ${{runner.temp}}/native-stage/Pixa-*.sha256

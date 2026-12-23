@@ -14,7 +14,8 @@ function pixaEpisodePlan(row, videos, watched, protectedIds, today) {
   function anchor(id,complete){
     if(valid[id]&&explicit[id]!==false&&protectedIds.indexOf(id)<0)anchors.push(positions[id]+(complete?1:0));
   }
-  if(state.timeOffset>1000&&state.duration>state.timeOffset)anchor(state.video_id,false);
+  var active=state.timeOffset>1000&&state.duration>state.timeOffset;
+  if(active)anchor(state.video_id,false);
   (row.piHistory||[]).forEach(function(event){
     if(event&&/^\d{4}-\d\d-\d\d/.test(event.at||'')&&event.at.slice(0,10)<=today&&
        valid[event.video]&&event.at.slice(0,10)>=valid[event.video].released)anchor(event.video,true);
@@ -22,7 +23,7 @@ function pixaEpisodePlan(row, videos, watched, protectedIds, today) {
   if(!anchors.length)return [];
   var cutoff=Math.max.apply(null,anchors);
   return Object.keys(valid).filter(function(id){
-    return positions[id]<cutoff&&id!==state.video_id&&!watched[id]&&explicit[id]!==false&&
+    return positions[id]<cutoff&&(!active||id!==state.video_id)&&!watched[id]&&explicit[id]!==false&&
       protectedIds.indexOf(id)<0;
   });
 }
