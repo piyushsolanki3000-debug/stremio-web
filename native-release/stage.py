@@ -125,6 +125,7 @@ else:
     edit(script, 'APP="Payload/Stremio Lite PI.app"', 'APP="Payload/Pixa.app"')
     edit(script, 'Stremio-Lite-PI-v', 'Pixa-v')
     if platform == "ipad":
+        edit("pi/smoke.cjs", "piLiked:true,piGenres:['Comedy']", "piLiked:true,piOriginalLanguage:'en',piGenres:['Comedy']")
         edit(script, "Build8-iPad-Migration", "Build1-iPad")
     else:
         edit(script, "Build5-iPhone", "Build1-iPhone")

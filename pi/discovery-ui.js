@@ -11,7 +11,7 @@ function pixaSet(key,value,refresh){
 }
 function pixaRegion(){return pixaSetting('region','US');}
 function pixaPolicy(){
-  var languages=pixaDiscovery.codes(pref('piLanguages','en'),/^[a-z]{2}$/);
+  var languages=pixaDiscovery.codes(pixaSetting('languages',pref('piLanguages','en')),/^[a-z]{2}$/);
   var settings=pixaSettings(), excluded=Object.create(null);
   Object.keys(settings).forEach(function(key){
     if(key.indexOf('seed:')===0&&settings[key].value)excluded[key.slice(5)]=true;
@@ -45,7 +45,7 @@ function pixaCatalogue(kind,id,network){
   function load(){
     if(busy)return;
     busy=true;selected.more.disabled=true;
-    var base=pixaDiscovery.query(kind,pixaRegion(),id,network,selected.sort.value,selected.genre.value,page);
+    var base=pixaDiscovery.query(kind,selected.region||pixaRegion(),id,network,selected.sort.value,selected.genre.value,page);
     if(selected.sort.value==='vote_average.desc')base+='&vote_count.gte=100';
     if(selected.recents.checked){
       var dates=new Date(), monthAgo=new Date(dates.getTime()-30*86400000);
@@ -75,16 +75,18 @@ function pixaOpenHub(entry,network){
   if(!pixaHub)return;
   show('discover');
   pixaHub.panel.hidden=false;
+  pixaHub.region=entry.region||pixaRegion();
   pixaHub.title.textContent=entry.name;
-  pixaHub.status.textContent=network?'Original network catalogue · TMDB':'Availability via TMDB and JustWatch · '+pixaRegion();
+  el('discoverHighlights').hidden=true;el('discoverCatalog').hidden=true;
+  pixaHub.status.textContent=network?'Original network catalogue · TMDB':'Availability via TMDB and JustWatch · '+pixaHub.region;
   pixaHub.kind.hidden=network;pixaHub.kind.value=network?'tv':'movie';
   pixaHub.reload=function(){pixaCatalogue(pixaHub.kind.value,entry.id,network);};
   pixaHub.reload();
   pixaHub.panel.scrollIntoView();
 }
 var pixaProviderCache=Object.create(null);
-function pixaProviders(done){
-  var region=pixaRegion(), key=tmdbKey();
+function pixaProviders(done,requestedRegion){
+  var region=requestedRegion||pixaRegion(), key=tmdbKey();
   if(!key)return done([]);
   var cached=pixaProviderCache[region];
   if(cached){if(cached.rows)done(cached.rows);else cached.wait.push(done);return;}
@@ -95,7 +97,7 @@ function pixaProviders(done){
       if(error)failed=true;
       (data&&data.results||[]).forEach(function(row){
         if(!rows.some(function(entry){return entry.id===row.provider_id;}))
-          rows.push({id:row.provider_id,name:row.provider_name});
+          rows.push({id:row.provider_id,name:row.provider_name,region:region});
       });
       if(--pending)return;
       if(rows.length||!failed)cached.rows=rows;
@@ -184,10 +186,19 @@ function pixaCalendar(){
   function next(){
     if(page.hidden||!holder.isConnected||cursor>=tasks.length)return;
     var row=tasks[cursor++];
-    tmdbFind({id:row._id,type:row.type},function(error,record){
+    var media={id:row._id,type:row.type};
+    tmdbFind(media,function(error,match){
+      if(error||!match||!match.id)return complete(error);
+      tmdb(piKind(media)+'/'+match.id+(row.type==='movie'?'?append_to_response=release_dates':''),complete);
+    });
+    function complete(error,record){
       if(!error&&record&&record.id){
+        var region=pixaSetting('releaseRegion',pixaRegion());
+        var dates=record.release_dates&&record.release_dates.results||[];
+        var local=dates.filter(function(item){return item.iso_3166_1===region;})[0];
         var fields=row.type==='series'?[record.next_episode_to_air&&record.next_episode_to_air.air_date]:
-          [record.release_date];
+          (local?local.release_dates.map(function(item){return String(item.release_date).slice(0,10);}):[]);
+        fields=fields.filter(function(date){return typeof date==='string'&&date>=today;}).sort().slice(0,1);
         fields.forEach(function(date){
           if(typeof date==='string'&&date>=today)results.push({date:date,row:row});
         });
@@ -204,7 +215,7 @@ function pixaCalendar(){
         if(!results.length)node('p','No scheduled releases found in the saved titles checked.',holder);
       }
       next();
-    });
+    }
   }
   next();next();
 }
@@ -228,7 +239,7 @@ pixaInput(pixaContent,'Release region',pixaSetting('releaseRegion',pixaRegion())
   value=value.toUpperCase();if(/^[A-Z]{2}$/.test(value))pixaSet('releaseRegion',value);
 });
 pixaInput(pixaContent,'Recommendation languages',pref('piLanguages','en'),function(value){
-  putPref('piLanguages',pixaDiscovery.codes(value.toLowerCase(),/^[a-z]{2}$/).join(',')||'en');piRefreshPersonal();
+  pixaSet('languages',pixaDiscovery.codes(value.toLowerCase(),/^[a-z]{2}$/).join(',')||'en');
 });
 pixaInput(pixaContent,'Preferred genres',pref('piGenres',''),function(value){putPref('piGenres',value.slice(0,200));piRefreshPersonal();});
 pixaInput(pixaContent,'Excluded TMDB genre IDs',pixaSetting('excludedGenres',''),function(value){
@@ -269,7 +280,22 @@ function pixaRenderHomeSettings(){
     pixaSet('homeOrder',defaultOrder,false);pixaSet('homeHidden',[]);pixaRenderHomeSettings();
   });
 }
-pixaContent.piRender=pixaRenderHomeSettings;
+var pixaProviderSettings=node('div','',pixaContent);
+pixaContent.piRender=function(){
+  pixaRenderHomeSettings();pixaProviderSettings.textContent='';
+  node('h4','Preferred streaming services',pixaProviderSettings);
+  var group=node('div','',pixaProviderSettings);
+  pixaProviders(function(rows){
+    if(!group.isConnected)return;
+    var selected=pixaSelectedProviders(rows).map(function(row){return String(row.id);});
+    rows.slice(0,60).forEach(function(entry){
+      pixaCheck(group,entry.name,selected.indexOf(String(entry.id))>=0,function(on){
+        selected=selected.filter(function(id){return id!==String(entry.id);});
+        if(on)selected.push(String(entry.id));pixaSet('providers',selected);
+      });
+    });
+  });
+};
 
 var pixaDiscoverSwitch=el('discoverCatalogButton').parentNode;
 var pixaServicePanel=node('section','',el('discover'));
@@ -296,6 +322,7 @@ var pixaNetworks=[{id:49,name:'HBO'},{id:4,name:'BBC One'},{id:88,name:'FX'},{id
   {id:6,name:'NBC'},{id:16,name:'CBS'},{id:19,name:'FOX'},{id:174,name:'AMC'}];
 function pixaOpenServices(){
   pixaServicePanel.hidden=false;pixaServiceButtons.textContent='';
+  el('discoverHighlights').hidden=true;el('discoverCatalog').hidden=true;
   node('h3','Streaming services · '+pixaRegion(),pixaServiceButtons);
   var target=node('div','',pixaServiceButtons);
   pixaProviders(function(rows){
@@ -306,6 +333,14 @@ function pixaOpenServices(){
       piButton(target,entry.name,function(){pixaOpenHub(entry,false);});
     });
   });
+  if(pixaSetting('indiaProviders',false)&&pixaRegion()!=='IN'){
+    node('h3','Streaming services · IN',pixaServiceButtons);
+    var india=node('div','',pixaServiceButtons);
+    pixaProviders(function(rows){
+      if(!india.isConnected)return;
+      rows.slice(0,60).forEach(function(entry){piButton(india,entry.name,function(){pixaOpenHub(entry,false);});});
+    },'IN');
+  }
   node('h3','Original television networks',pixaServiceButtons);
   pixaNetworks.forEach(function(entry){piButton(pixaServiceButtons,entry.name,function(){pixaOpenHub(entry,true);});});
   pixaServicePanel.scrollIntoView();
@@ -335,3 +370,23 @@ el('discoverCatalogButton').addEventListener('click',function(){
 piButton(piLibraryHeader,'Release Calendar',pixaCalendar);
 var pixaCalendarPanel=node('section','',piLibraryPanel);pixaCalendarPanel.id='pixaCalendar';pixaCalendarPanel.hidden=true;
 piLibraryPanel.insertBefore(pixaCalendarPanel,piContinueLibrary);
+
+var pixaOldDecorateDetail=piDecorateDetail;
+piDecorateDetail=function(m,meta,preview){
+  pixaOldDecorateDetail(m,meta,preview);
+  var root=preview||el('detail');
+  if(!root||root.querySelector('.pixaRecommendationControls'))return;
+  var panel=node('div','',root);panel.className='pixaRecommendationControls';
+  node('h3','Recommendations',panel);
+  var id=m.id||m._id, tmdbId=meta.tmdbId||m.tmdbId;
+  var candidate=tmdbId?'tmdb:'+piKind(m)+':'+tmdbId:id;
+  function toggle(key,yes,no){
+    var button=piButton(panel,pixaSetting(key,false)?no:yes,function(){
+      var current=pixaSetting(key,false);pixaSet(key,!current);
+      button.textContent=current?yes:no;
+    });
+  }
+  toggle('dismissed:'+candidate,'Not Interested','Undo Not Interested');
+  toggle('seed:'+id,'Don’t Use for Recommendations','Use for Recommendations');
+  if(m.piExplanation)node('p',m.piExplanation,panel);
+};

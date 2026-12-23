@@ -18,6 +18,15 @@ info.update(CFBundleName=manifest["name"], CFBundleDisplayName=manifest["name"],
 plist.write_bytes(plistlib.dumps(info))
 shell = resources / "Lite/index.html"
 html = shell.read_text()
+# These legacy queries are bundled into native apps only.
+html = html.replace("watch_region=IN&", "watch_region='+pixaRegion()+'&")
+html = html.replace("JustWatch via TMDB · India", "JustWatch via TMDB · '+pixaRegion()+'")
+html = html.replace("movie?region=IN&", "movie?region='+pixaSetting('releaseRegion',pixaRegion())+'&")
+html = html.replace("!title.poster_path||!title.title", "!title.poster_path||!title.title||!pixaDiscovery.eligible(title.original_language,pixaPolicy().languages,pixaPolicy().unknown)")
+html = html.replace("cacheKey='liteDiscoverWeeklyPicks'", "cacheKey='pixaWeeklyPicks:'+pixaPolicy().languages.join(',')+':'+pixaPolicy().unknown")
+if platform == "ipad":
+    html = html.replace("resumeVideo:row.state.video_id,quickResume:true", "resumeVideo:row.state.video_id,quickResume:false")
+
 html = re.sub(r"Version 0\.\d+\.\d+ · Project Independence · [^<]{1,70}(?=</small>)",
               'Version 0.7.1 · Personalised Discovery Edition · Build 1', html)
 html = html.replace("Stremio Lite PI", "Pixa").replace("Stremio Lite Home", "Pixa Home")
