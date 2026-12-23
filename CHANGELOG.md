@@ -1,16 +1,18 @@
 # CHANGELOG.md
 
-## Unreleased (CI build pending) — `v0.7.1 Build 2` — Interface Refinement Edition (`antigravity/v0.7.1-build2`)
+## RC1 (macOS Pilot — Pending Physical M1 Testing) — `v0.7.1 Build 2` — Interface Refinement Edition (`antigravity/v0.7.1-build2`)
 
-- Implementation commit: `ebfca5bacc8d280a3c6af5eee580947f64aec747` (branched from `pixa-pre-antigravity-20261223` / `c5353fd4f9624dd0d919c71a7d6c3911c0582a90`)
+- Tag: `pixa-v0.7.1-build2-antigravity-rc1` (branched from `pixa-pre-antigravity-20261223` / `c5353fd4f9624dd0d919c71a7d6c3911c0582a90`; `pixa-native-v0.7.1` untouched)
+- CI run `51329305726` (all 4 jobs passed on code commit `1ec934d760c600f8453edcc7c4a8024954b63274`):
+  - `package (mac)`: Artifact `17661796450` (`Pixa-0.7.1-Build2-macOS-arm64.dmg`, `20,504,208` bytes, SHA-256 `f95cac3a9f49adb457896e131eded06b952b798d5965a512f69f03fd6ca682a3`)
+  - `baseline-fixtures (mac)`, `baseline-fixtures (ipad)`, `baseline-fixtures (iphone)`: all **PASS**
 - **macOS pilot changes**:
   - Added shared ES5 search core (`pi/search-core.js`) with bounded TTL/LRU caching, stale-response/duplicate request cancellation, Movie/TV/Person classification, metadata formatting, relevance ranking/deduplication, and 2D keyboard grid navigation math (`native-release/search-test.cjs`).
-  - Added macOS-only visual polish (`native-release/mac-ui.css`): Pixa dark palette tokens, translucent sticky header, active nav indicator, consistent heading hierarchy, subtle horizontal scrollbars, hover/`focus-visible` states, refined Home/Discover/Library/Detail/Settings polish, spacious Search workspace, and narrow-window (`680px`) overflow protection while preserving exact 2:3 poster aspect ratios.
-  - Added macOS-only Search UX (`native-release/mac-ui.js`): cached/deduped/ranked search, Movie/TV/Person badges & year/rating metadata, loading spinner, empty state, Retry button, guarded recent-search history, and `Cmd+K`/`/`/Arrow/`Escape` keyboard navigation.
+  - Added macOS-only visual polish (`native-release/mac-ui.css`): Pixa dark palette tokens (`color-scheme: dark`), translucent sticky header, active nav indicator, consistent heading hierarchy, dark `<select>` controls with chevron, subtle horizontal scrollbars, zero-layout-footprint `box-shadow` poster rings preserving exact `2:3` aspect ratios (`pi-macos/smoke.cjs:83` & `:110`), hover/`focus-visible` states, refined Home/Discover/Library/Detail/Settings polish, spacious Search workspace, and narrow-window (`680px`) overflow protection.
+  - Added macOS-only Search UX (`native-release/mac-ui.js`): rebinds both local and `window.runHomeSearch` to cached/deduped/ranked search, Movie/TV/Person badges & year/rating metadata, loading spinner, empty state, Retry button, guarded recent-search history, and `Cmd+K`/`/`/Arrow/`Escape` keyboard navigation.
   - Fixed **13px vertical overlap** in `macos/SLPlaybackChrome.m` between open Subtitle/Audio/Episode/Sources panels and timeline slider (`height-160` → `height-182`), widened panel max width (`324` → `340`), and added subtle translucent panel border.
   - Updated `native-release/release.json`, `stage.py`, `finish.py`, and `.github/workflows/pixa-native.yml` for `v0.7.1 Build 2` with dynamic build-number checks and macOS-only pilot packaging on `antigravity/v0.7.1-build2`.
-- **Verification**: `sync-test.cjs`, `discovery-test.cjs`, `search-test.cjs`, C ASan/UBSan playback/battery policy tests, syntax checks, and 3-platform staging (`mac`, `ipad`, `iphone`) all **PASS** (`mac-ui` isolated strictly to `mac`).
-- **Pending**: GitHub push (HTTP 403 from remote agent proxy) to run `Pixa-v0.7.1-Build2-mac-ARM64` CI build, followed by physical MacBook Air M1 acceptance before tagging `pixa-v0.7.1-build2-antigravity-rc1`.
+- **Verification**: Unit tests (`sync-test.cjs`, `discovery-test.cjs`, `search-test.cjs`), C ASan/UBSan tests, WebKit rendered fixtures across `mac`/`ipad`/`iphone`, `Info.plist` (`0.7.1`, build `2`, `com.stremiolite.pi.macos`, minOS `13.0`), `arm64` binary/codesign/`hdiutil verify`, and SHA-256 verification all **PASS**. Physical MacBook Air M1 testing pending.
 
 ## `v0.7.1 Build 1` — Personalised Discovery Edition (`2026-12-23`)
 
