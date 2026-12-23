@@ -42,3 +42,5 @@ body button.pixaProviderTile{flex:0 0 151px;min-height:84px;border:1px solid #33
 body button.pixaProviderTile:hover{background:#2b2b2b!important;border-color:#555}
 body .pixaProviderTile img{width:32px;height:32px;object-fit:contain;border-radius:5px}
 body #brandHome img{object-fit:contain;vertical-align:middle}
+body.detailView .pixaRecommendationControls{margin:18px 0;background:transparent}
+body.detailView .pixaRecommendationControls summary{color:#bbb;font-size:13px;cursor:pointer}

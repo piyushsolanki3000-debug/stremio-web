@@ -140,6 +140,8 @@ if platform == "mac":
     html = html.replace('<span>◆</span> Pixa', '<img src="PixaMacIcon.png" alt="" width="22" height="22"> Pixa')
     html = html.replace("node('p','Your Personal Media Hub',pixaAbout);",
                         "var pixaAboutIcon=node('img','',pixaAbout);pixaAboutIcon.src='PixaMacIcon.png';pixaAboutIcon.alt='Pixa';pixaAboutIcon.width=64;node('p','Your Personal Media Hub',pixaAbout);")
+    html = re.sub(r"var defaultOrder=\['Popular Movies'.*?'Personalised Picks'\];",
+                  "var defaultOrder=['Recommended Movies','Recommended TV Shows','Personalised Picks','Streaming Services','Recently Watched Movies','Recently Watched TV Shows'];", html, count=1, flags=re.S)
     css = Path("mac-interface.css").read_text()
     js = "\n".join(Path(name).read_text() for name in ("mac-interface.js", "mac-library.js"))
     html = html.replace("</head>", "<style>" + css + "</style></head>")

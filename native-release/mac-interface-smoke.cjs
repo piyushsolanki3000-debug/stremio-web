@@ -21,15 +21,15 @@ const {webkit, chromium}=require('playwright-core');
           ((Number((url.pathname.match(/(\d+)\.svg$/)||[])[1])||0)*49+160)%360+',25%,26%)"/><circle cx="100" cy="120" r="65" fill="#879392"/></svg>'});
       if(url.hostname!=='api.themoviedb.org')return route.abort();
       urls.push(url);
-      if(url.pathname.includes('watch/providers'))return route.fulfill({json:{results:[{provider_id:8,provider_name:'Netflix'}]}});
+      if(url.pathname.includes('watch/providers'))return route.fulfill({json:{results:[{provider_id:8,provider_name:'Netflix',logo_path:'/8.svg'},{provider_id:9,provider_name:'Amazon Prime Video',logo_path:'/9.svg'}]}});
       if(url.pathname.includes('/find/'))return route.fulfill({json:{movie_results:[{id:12,original_language:'hi'}],tv_results:[]}});
       if(url.pathname.endsWith('/movie/12'))return route.fulfill({json:{id:12,original_language:'hi',
         release_dates:{results:[{iso_3166_1:'US',release_dates:[{release_date:future}]}]}}});
       return route.fulfill({json:{total_pages:2,results:[
-        {id:201,title:'Eligible English title',original_language:'en',poster_path:'/a.svg',release_date:future},
-        {id:202,title:'Excluded Hindi title',original_language:'hi',poster_path:'/b.svg',release_date:future},
+        {id:201,title:'Eligible English title',original_language:'en',poster_path:'/a.svg',release_date:url.searchParams.has('release_date.gte')?future:'2020-01-01',first_air_date:'2020-01-01'},
+        {id:202,title:'Excluded Hindi title',original_language:'hi',poster_path:'/b.svg',release_date:url.searchParams.has('release_date.gte')?future:'2020-01-01',first_air_date:'2020-01-01'},
         ...Array.from({length:9},(_,index)=>({id:310+index,title:'English fixture '+(index+1),name:'English fixture '+(index+1),
-          original_language:'en',poster_path:'/'+index+'.svg',release_date:future}))
+          original_language:'en',poster_path:'/'+index+'.svg',release_date:url.searchParams.has('release_date.gte')?future:'2020-01-01',first_air_date:'2020-01-01'}))
       ]}});
     });
     await page.addInitScript(()=>{
@@ -46,7 +46,10 @@ const {webkit, chromium}=require('playwright-core');
     const capture=async name=>{if(process.env.PI_CAPTURE_DIR)await page.screenshot({path:process.env.PI_CAPTURE_DIR+'/pixa71-'+name+'.png'});};
     await page.locator('#homeCatalogs .piMediaCard').first().waitFor();
     await capture('home');
-    await page.getByRole('button',{name:'Explore Netflix',exact:true}).click();
+    const netflix=page.locator('#homeCatalogs').getByRole('button',{name:'Netflix',exact:true});
+    await netflix.scrollIntoViewIfNeeded();
+    await capture('provider-tiles');
+    await netflix.click();
     await page.locator('#pixaMacDestination h1').getByText('Netflix',{exact:true}).waitFor();
     await page.locator('#pixaMacDestination .piMediaCard').first().waitFor();
     await capture('provider');
@@ -56,10 +59,15 @@ const {webkit, chromium}=require('playwright-core');
     await page.getByRole('button',{name:'‹ Back',exact:true}).click();
     await page.locator('#pixaMacDestination h1').getByText('Netflix',{exact:true}).waitFor();
     await page.getByRole('button',{name:'‹ Back',exact:true}).click();
+    await page.locator('#homeCatalogs').getByRole('button',{name:'Amazon Prime Video',exact:true}).click();
+    await page.locator('#pixaMacDestination h1').getByText('Amazon Prime Video',{exact:true}).waitFor();
+    await page.locator('#pixaMacDestination .piMediaCard').first().waitFor();
+    await capture('prime-video');
+    await page.getByRole('button',{name:'‹ Back',exact:true}).click();
     await page.locator('#discoverNav').evaluate(button=>button.click());
     await capture('highlights');
     await page.locator('#discoverCatalogButton').click();
-    await page.locator('#discoverCatalog .homeShelf h2').first().waitFor();
+    await page.locator('#discoverCatalog .homeShelf h2').filter({hasText:'Streaming Services'}).first().waitFor();
     await capture('categories');
     assert.equal(await page.getByRole('button',{name:'Streaming Services',exact:true}).count(),0);
     assert.equal(await page.locator('#discoverCatalog #results').isVisible(),false);

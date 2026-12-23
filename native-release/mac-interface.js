@@ -79,12 +79,13 @@
   oldCategory.replaceWith(categoryButton);categoryButton.onclick=function(){dashboard('categories');};
   el('discoverNav').onclick=function(){show('discover');dashboard(mode,true);};
   function open(title,subtitle,render){
-    if(destination.hidden||el('discover').hidden){
+    var nested=!destination.hidden&&!discover.hidden;
+    if(!nested){
       origin={page:lastBrowse,scroll:window.scrollY,mode:mode};
     }
     show('discover');
     var previous=null;
-    if(!destination.hidden&&!discover.hidden&&destination.firstChild&&origin&&lastBrowse==='discover'){
+    if(nested&&destination.firstChild){
       var content=document.createDocumentFragment();
       previous={content:content,scroll:window.scrollY};
       while(destination.firstChild)content.appendChild(destination.firstChild);
@@ -209,12 +210,24 @@
   function provider(entry,network){
     var subtitle=network?'Original television network · TMDB':'Availability via TMDB and JustWatch · '+(entry.region||pixaRegion());
     open(entry.name,subtitle,function(parent){
+      var selection=node('div','',parent);selection.className='pixaTabs';
+      var rows=[];
+      if(!network)[['all','All'],['movie','Movies'],['tv','TV Shows']].forEach(function(choice){
+        var tab=piButton(selection,choice[1],function(){
+          Array.prototype.forEach.call(selection.children,function(button){button.setAttribute('aria-pressed',String(button===tab));});
+          rows.forEach(function(row){row.panel.hidden=choice[0]!=='all'&&row.kind!==choice[0];});
+        });
+        tab.setAttribute('aria-pressed',String(choice[0]==='all'));
+      });
       (network?['tv']:['movie','tv']).forEach(function(kind){
+        var group=node('div','',parent);rows.push({panel:group,kind:kind});
         [
           ['Popular','popularity.desc',''],
           [kind==='movie'?'Recently Released':'Recently Aired','popularity.desc','recent'],
           ['Top Rated','vote_average.desc','&vote_count.gte=100'],
-          ['Recommended for You','popularity.desc','']
+          ['Recommended for You','popularity.desc',''],
+          ['Documentaries','popularity.desc','&with_genres=99'],
+          ['Comedy','popularity.desc','&with_genres=35']
         ].forEach(function(spec){
           var path=primaryEntry(entry,network,kind,spec[1]), suffix=kind==='movie'?'Movies':'TV Shows';
           if(spec[2]==='recent'){
@@ -222,7 +235,7 @@
             var field=kind==='movie'?'primary_release_date':'air_date';
             path+='&'+field+'.gte='+previous.toISOString().slice(0,10)+'&'+field+'.lte='+today.toISOString().slice(0,10);
           }else path+=spec[2];
-          catalogueRow(parent,{name:spec[0]+' · '+suffix,kind:kind,path:path,subtitle:subtitle,recommend:spec[0]==='Recommended for You'});
+          catalogueRow(group,{name:spec[0]+' · '+suffix,kind:kind,path:path,subtitle:subtitle,genre:spec[0]==='Documentaries'?99:spec[0]==='Comedy'?35:null,recommend:spec[0]==='Recommended for You'});
         });
       });
     });
@@ -335,6 +348,18 @@
       });
     });
   }
+  var decorate=piDecorateDetail;
+  piDecorateDetail=function(media,meta,preview){
+    decorate(media,meta,preview);
+    var panel=preview.querySelector('.pixaRecommendationControls');
+    if(!panel||panel.querySelector('details'))return;
+    var options=document.createElement('details');
+    var heading=panel.querySelector('h3');
+    if(heading)heading.remove();
+    node('summary','Recommendation options',options);
+    while(panel.firstChild)options.appendChild(panel.firstChild);
+    panel.appendChild(options);
+  };
   var oldInvalidate=pixaInvalidateDiscovery;
   pixaInvalidateDiscovery=function(){oldInvalidate();categoryKey='';if(!catalog.hidden&&!discover.hidden)categories();};
   window.pixaMacPresentation={open:open,expand:expand,putHeading:putHeading,lazy:lazy};
