@@ -52,7 +52,7 @@ Last updated: `2026-12-23` (Antigravity session — Build 2 macOS pilot CI green
   - Binary architecture: `arm64` (`lipo -archs` verified)
   - Signing & DMG checks: `codesign --verify --deep --strict` OK, `hdiutil verify` VALID
 - **GitHub Actions Artifact**: `Pixa-v0.7.1-Build2-mac-ARM64` (Artifact ID `17661796450`)
-- **Direct Pre-release Download**: `https://github.com/piyushsolanki3000-debug/stremio-web/releases/download/pixa-v0.7.1-build2-antigravity-rc1/Pixa-0.7.1-Build2-macOS-arm64.dmg`
+- **Direct Artifact Download**: `https://github.com/piyushsolanki3000-debug/stremio-web/actions/runs/51329305726/artifacts/17661796450` (CI Run: `https://github.com/piyushsolanki3000-debug/stremio-web/actions/runs/51329305726`)
 
 ## Verification Results (Exact Distinction)
 
