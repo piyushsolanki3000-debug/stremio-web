@@ -110,6 +110,8 @@ edit("pi/independence.js", "if(!error&&typeof piCloudSchedule==='function')piClo
       piCloudSchedule(urgent===true);
     }""")
 if platform == "mac":
+    for asset in ("mac-interface.js", "mac-interface.css", "mac-library.js"):
+        shutil.copyfile(release / asset, tree / asset)
     edit("macos/SLMacPlatform.m", 'initWithTitle:@"Stremio Lite"', 'initWithTitle:@"Pixa"')
     edit("macos/SLMacPlatform.m", 'addItemWithTitle:@"Quit Stremio Lite"', 'addItemWithTitle:@"Quit Pixa"')
     script = "pi-macos/build.sh"

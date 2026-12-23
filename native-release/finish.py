@@ -113,6 +113,35 @@ shell.write_text(shell.read_text().replace("</head>", """<style>
 .pixaRecommendationControls button,#pixaCalendar button{margin:4px;}
 .pixaRecommendationControls{clear:both;}
 </style></head>"""))
+if platform == "mac":
+    html = shell.read_text()
+    begin = html.index("  function feed(section,path,process,empty){")
+    end = html.index("  function enrich(rows,lookup,done)", begin)
+    feed = html[begin:end]
+    feed = feed.replace("var page=1, shown=0", "var page=1, busy=false, finished=false, retry=false, shown=0")
+    feed = feed.replace("      more.disabled=true;", "      if(busy||finished||!fresh()||!rail.isConnected)return;\n      busy=true;retry=false;more.disabled=true;")
+    feed = feed.replace("          more.hidden=false;", "          busy=false;retry=true;more.hidden=false;")
+    feed = feed.replace("if(!title.id||title.adult||seen[id])", "if(!title.id||title.adult||seen[id]||!pixaDiscovery.eligible(title.original_language,pixaPolicy().languages,pixaPolicy().unknown))")
+    start = feed.index("          if(page>1")
+    stop = feed.index("          more.disabled=false;", start)
+    feed = feed[:start] + """          shown+=count;
+          finished=page>=Math.min(Number(data.total_pages)||1,500);
+          busy=false;more.hidden=true;
+""" + feed[stop:]
+    feed = feed.replace("more.hidden?(shown?'':empty)", "finished?(shown?'':empty)")
+    feed = feed.replace("          page++;", "          page++;\n          if(!finished&&rail.scrollWidth<=rail.clientWidth&&rail.clientWidth>0)setTimeout(load,0);")
+    feed = feed.replace("    more.onclick=load;", """    more.onclick=load;
+    more.textContent='Retry';
+    rail.addEventListener('scroll',function(){
+      if(!retry&&rail.scrollWidth-rail.scrollLeft-rail.clientWidth<180)load();
+    },{passive:true});""")
+    html = html[:begin] + feed + html[end:]
+    css = Path("mac-interface.css").read_text()
+    js = "\n".join(Path(name).read_text() for name in ("mac-interface.js", "mac-library.js"))
+    html = html.replace("</head>", "<style>" + css + "</style></head>")
+    html = html.replace("</body>", "<script>" + js + "</script></body>")
+    shell.write_text(html)
+
 main = generated / "main.m"
 native = main.read_text()
 if platform != "mac":
