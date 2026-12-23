@@ -1,9 +1,16 @@
 name: Pixa Personalised Discovery Edition
 on:
   push:
-    branches: [pixa-native-v0.7.1]
+    branches: [pixa-native-v0.7.1, antigravity/v0.7.1-build2]
     paths: ['native-release/**', 'pi/**', '.github/workflows/pixa-native.yml']
   workflow_dispatch:
+    inputs:
+      target_platform:
+        description: 'Platform to package (mac for Build 2 pilot, or all)'
+        required: false
+        default: 'mac'
+        type: choice
+        options: [mac, ipad, iphone, all]
 
 permissions:
   contents: read
@@ -23,8 +30,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Test shared sync scheduler
-        run: node native-release/sync-test.cjs && node native-release/discovery-test.cjs
+      - name: Test shared sync, discovery and search modules
+        run: node native-release/sync-test.cjs && node native-release/discovery-test.cjs && node native-release/search-test.cjs
       - name: Prepare native baseline and shared overlays
         run: python3 native-release/stage.py "${{ matrix.platform }}" "$RUNNER_TEMP/native-stage"
       - name: Install browser and database fixtures
@@ -83,13 +90,17 @@ jobs:
             runner: macos-26-intel
           - platform: mac
             runner: macos-26-intel
+    if: >-
+      (github.event_name == 'workflow_dispatch' && (inputs.target_platform == 'all' || inputs.target_platform == matrix.platform)) ||
+      (github.event_name == 'push' && github.ref_name == 'antigravity/v0.7.1-build2' && matrix.platform == 'mac') ||
+      (github.event_name == 'push' && github.ref_name == 'pixa-native-v0.7.1')
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Test shared sync scheduler
-        run: node native-release/sync-test.cjs && node native-release/discovery-test.cjs
+      - name: Test shared sync, discovery and search modules
+        run: node native-release/sync-test.cjs && node native-release/discovery-test.cjs && node native-release/search-test.cjs
       - name: Prepare native baseline and shared overlays
         run: python3 native-release/stage.py "${{ matrix.platform }}" "$RUNNER_TEMP/native-stage"
       - uses: actions/cache@v4
@@ -113,7 +124,7 @@ jobs:
           cat Pixa-*.sha256 | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
-          name: Pixa-v0.7.1-Build1-${{ matrix.platform }}-ARM64
+          name: Pixa-v0.7.1-Build2-${{ matrix.platform }}-ARM64
           path: |
             ${{runner.temp}}/native-stage/Pixa-*.ipa
             ${{runner.temp}}/native-stage/Pixa-*.dmg

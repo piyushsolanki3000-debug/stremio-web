@@ -1,0 +1,523 @@
+/* Pixa v0.7.1 Build 2 — macOS Interface Refinement Edition (Category B: macOS only).
+ * Preserves approved Pixa dark cinematic palette and exact 2:3 poster aspect geometry. */
+
+:root {
+  --pixa-bg: #0B0B14;
+  --pixa-bg-elevated: #11111D;
+  --pixa-surface: #171726;
+  --pixa-surface-hover: #202036;
+  --pixa-border: rgba(245, 244, 250, 0.09);
+  --pixa-border-strong: rgba(245, 244, 250, 0.18);
+  --pixa-violet: #743CF5;
+  --pixa-blue: #315CF5;
+  --pixa-cyan: #09BDF5;
+  --pixa-magenta: #D63AF2;
+  --pixa-fg: #F5F4FA;
+  --pixa-muted: #AAA7BC;
+  --pixa-radius-sm: 7px;
+  --pixa-radius-md: 10px;
+  --pixa-radius-lg: 14px;
+  --mac-poster: clamp(118px, 13.5vw, 158px);
+  --mac-art-gap: 14px;
+  --mac-art-radius: 9px;
+}
+
+/* Global canvas and typography polish */
+html,
+body {
+  background-color: var(--pixa-bg);
+  color: var(--pixa-fg);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+/* Subtle macOS-style scrollbars on horizontal shelves and panels */
+.shelfRow,
+.discoverRail,
+.relatedList,
+.actorTitles,
+#libPanel .piMacContinue {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(170, 167, 188, 0.28) transparent;
+}
+.shelfRow::-webkit-scrollbar,
+.discoverRail::-webkit-scrollbar,
+.relatedList::-webkit-scrollbar,
+.actorTitles::-webkit-scrollbar,
+#libPanel .piMacContinue::-webkit-scrollbar {
+  height: 6px;
+}
+.shelfRow::-webkit-scrollbar-thumb,
+.discoverRail::-webkit-scrollbar-thumb,
+.relatedList::-webkit-scrollbar-thumb,
+.actorTitles::-webkit-scrollbar-thumb,
+#libPanel .piMacContinue::-webkit-scrollbar-thumb {
+  background: rgba(170, 167, 188, 0.28);
+  border-radius: 999px;
+}
+.shelfRow::-webkit-scrollbar-thumb:hover,
+.discoverRail::-webkit-scrollbar-thumb:hover {
+  background: rgba(170, 167, 188, 0.45);
+}
+
+/* Keyboard focus ring consistency */
+:is(button, a, select, input, [tabindex]):focus-visible {
+  outline: 2px solid var(--pixa-cyan) !important;
+  outline-offset: 2px !important;
+}
+
+/* Sticky native translucent header */
+body.liteTopNavigation:not(.signInView):not(.cleanPlayer) > header {
+  background: rgba(11, 11, 20, 0.88) !important;
+  -webkit-backdrop-filter: saturate(140%) blur(18px);
+  backdrop-filter: saturate(140%) blur(18px);
+  border-bottom: 1px solid var(--pixa-border) !important;
+  padding-block: 10px !important;
+  gap: 8px;
+}
+body.liteTopNavigation:not(.signInView):not(.cleanPlayer) > header a,
+body.liteTopNavigation:not(.signInView):not(.cleanPlayer) > header button {
+  border-radius: var(--pixa-radius-sm);
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+body.liteTopNavigation:not(.signInView):not(.cleanPlayer) > header button:hover,
+body.liteTopNavigation:not(.signInView):not(.cleanPlayer) > header a:hover {
+  background: rgba(245, 244, 250, 0.08);
+}
+body.liteTopNavigation:not(.signInView):not(.cleanPlayer) > header button.active,
+body.liteTopNavigation:not(.signInView):not(.cleanPlayer) > header button[aria-current="page"] {
+  background: rgba(116, 60, 245, 0.22) !important;
+  color: var(--pixa-fg) !important;
+  box-shadow: inset 0 -2px 0 var(--pixa-violet);
+}
+
+/* Consistent section heading hierarchy across views */
+:is(#homePanel, #libPanel, #homeSearchPanel, #settings, #cwPanel) > h2,
+#discover .discoverHeader h1 {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, sans-serif;
+  font-size: 28px !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.025em !important;
+  line-height: 1.18 !important;
+  color: var(--pixa-fg) !important;
+  margin: 0 0 14px !important;
+}
+:is(#homePanel, #discover, #libPanel, #settings) h3 {
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.012em;
+  color: var(--pixa-fg);
+}
+
+/* Refined dark controls and selects */
+:is(#discover, #libPanel, #settings, #homeSearchPanel) select {
+  background-color: var(--pixa-surface) !important;
+  color: var(--pixa-fg) !important;
+  border: 1px solid var(--pixa-border-strong) !important;
+  border-radius: var(--pixa-radius-sm) !important;
+  padding: 6px 10px !important;
+  font-size: 13px !important;
+}
+:is(#discover, #libPanel, #settings, #homeSearchPanel) select:hover {
+  border-color: rgba(9, 189, 245, 0.45) !important;
+}
+
+/* Card hover elevation & subtle framing without changing 2:3 aspect geometry */
+body :is(.piMediaCard, .discoverCard, .tile, .relatedCard, .actorTitle) {
+  transition: transform 160ms ease;
+}
+body :is(.piMediaCard, .discoverCard, .tile, .relatedCard, .actorTitle):hover {
+  transform: translateY(-2px);
+}
+body :is(.piArtFrame, .discoverArt, .relatedCard img, .shelfRow > .tile > img) {
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.34);
+  border: 1px solid var(--pixa-border);
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+body :is(.piMediaCard, .discoverCard, .tile, .relatedCard, .actorTitle):hover :is(.piArtFrame, .discoverArt, img) {
+  border-color: rgba(116, 60, 245, 0.55);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.48);
+}
+
+/* Home & Continue Watching polish */
+#homePanel {
+  padding-top: 12px;
+  padding-bottom: 36px;
+}
+#homePanel .pageHeading {
+  margin-bottom: 10px;
+}
+#continueList .resumeCover {
+  border-radius: var(--mac-art-radius);
+  border: 1px solid var(--pixa-border);
+  overflow: hidden;
+}
+#homePanel progress,
+#continueList progress,
+.piMediaCard progress {
+  accent-color: var(--pixa-cyan);
+  border-radius: 999px;
+}
+
+/* Discover polish */
+#discover {
+  padding-bottom: 36px;
+}
+#discover .discoverHeader {
+  padding: 14px 0 10px !important;
+  gap: 12px;
+  border-bottom: 1px solid var(--pixa-border);
+  margin-bottom: 14px;
+}
+#discover .discoverSwitch {
+  background: var(--pixa-bg-elevated) !important;
+  border: 1px solid var(--pixa-border) !important;
+  border-radius: var(--pixa-radius-md) !important;
+  padding: 3px !important;
+}
+#discover .discoverSwitch button {
+  border-radius: var(--pixa-radius-sm) !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  padding: 6px 14px !important;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+#discover .discoverSwitch button[aria-pressed="true"] {
+  background: linear-gradient(135deg, var(--pixa-violet), var(--pixa-blue)) !important;
+  color: var(--pixa-fg) !important;
+}
+#discover .discoverRail {
+  padding-block: 4px 10px;
+}
+
+/* Library polish */
+#libPanel {
+  padding-top: 12px !important;
+  padding-bottom: 36px !important;
+}
+#libPanel .piMacContinue {
+  gap: var(--mac-art-gap) !important;
+  padding-block: 4px 10px;
+}
+
+/* Media detail polish — restrained blur, readable measure, unified actions */
+body.detailView #detail .titleHero .movieInfo {
+  background: var(--pixa-bg-elevated) !important;
+  border-radius: var(--pixa-radius-lg);
+  border: 1px solid var(--pixa-border);
+}
+body.detailView #detail .frontMetadata {
+  color: var(--pixa-muted);
+  line-height: 1.45;
+}
+body.detailView #detail p {
+  max-width: 68ch;
+  line-height: 1.55;
+}
+body.detailView #detail .heroResume {
+  background: linear-gradient(135deg, var(--pixa-violet), var(--pixa-blue)) !important;
+  color: #fff !important;
+  border: 0 !important;
+  border-radius: var(--pixa-radius-md) !important;
+  font-weight: 600 !important;
+  padding: 9px 18px !important;
+  box-shadow: 0 6px 18px rgba(116, 60, 245, 0.34);
+}
+body.detailView #detail .heroResume:hover {
+  filter: brightness(1.08);
+}
+body.detailView #detail .relatedSection {
+  margin-block: 22px 0 !important;
+}
+body.detailView #detail .relatedCard .litePosterFallback {
+  border-radius: var(--mac-art-radius);
+}
+
+/* Settings polish */
+#settings {
+  padding-top: 12px;
+  padding-bottom: 36px;
+}
+#settings .piSettingsCard,
+#settings > section,
+#settings > div > section {
+  border-color: var(--pixa-border) !important;
+  border-radius: var(--pixa-radius-lg) !important;
+}
+
+/* ============================================================================
+ * Priority Two: Native macOS Search workspace polish
+ * Replaces cramped 420px inline popup with a spacious desktop search view.
+ * ============================================================================ */
+#homeSearchPanel {
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  padding: 12px 0 36px !important;
+  margin: 0 !important;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+#homeSearchPanel .liteSearchBar {
+  background: var(--pixa-surface) !important;
+  border: 1px solid var(--pixa-border-strong) !important;
+  border-radius: var(--pixa-radius-lg) !important;
+  padding: 2px 10px 2px 14px !important;
+  margin: 0 0 12px !important;
+  max-width: 720px;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+#homeSearchPanel .liteSearchBar:focus-within {
+  border-color: var(--pixa-cyan) !important;
+  box-shadow: 0 0 0 3px rgba(9, 189, 245, 0.16);
+}
+#homeSearchPanel .liteSearchBar #homeSearch {
+  font-size: 16px !important;
+  padding: 10px 8px !important;
+  color: var(--pixa-fg) !important;
+}
+#homeSearchPanel .liteSearchBar #homeSearch::placeholder {
+  color: var(--pixa-muted);
+}
+#homeSearchPanel #homeSearchClose {
+  width: 28px !important;
+  height: 28px !important;
+  min-height: 28px !important;
+  border-radius: 999px !important;
+  background: rgba(245, 244, 250, 0.1) !important;
+  color: var(--pixa-fg) !important;
+  padding: 0 !important;
+  font-size: 16px !important;
+  line-height: 28px !important;
+  cursor: pointer;
+}
+#homeSearchPanel #homeSearchClose:hover {
+  background: rgba(245, 244, 250, 0.2) !important;
+}
+#homeSearchPanel .v73tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  max-width: 720px;
+  margin-bottom: 10px;
+}
+/* Hide redundant native <select> on macOS desktop while keeping it synced for logic/accessibility */
+#homeSearchPanel #searchKind {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+}
+#homeSearchPanel #liteSearchSegments {
+  flex: 1;
+  max-width: 420px;
+  background: var(--pixa-bg-elevated) !important;
+  border: 1px solid var(--pixa-border);
+  border-radius: var(--pixa-radius-md) !important;
+  padding: 3px !important;
+}
+#homeSearchPanel #liteSearchSegments button {
+  font-weight: 600 !important;
+  color: var(--pixa-muted) !important;
+  border-radius: var(--pixa-radius-sm) !important;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+#homeSearchPanel #liteSearchSegments button:hover:not(.selected) {
+  color: var(--pixa-fg) !important;
+  background: rgba(245, 244, 250, 0.06) !important;
+}
+#homeSearchPanel #liteSearchSegments button.selected {
+  background: linear-gradient(135deg, var(--pixa-violet), var(--pixa-blue)) !important;
+  color: var(--pixa-fg) !important;
+}
+#homeSearchPanel .pixaSearchHint {
+  font-size: 12px;
+  color: var(--pixa-muted);
+  margin: 0 0 10px;
+}
+#homeSearchPanel #globalRecent {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+#homeSearchPanel #globalRecent button {
+  width: auto !important;
+  display: inline-flex !important;
+  align-items: center;
+  padding: 5px 12px !important;
+  border: 1px solid var(--pixa-border) !important;
+  border-radius: 999px !important;
+  background: var(--pixa-surface) !important;
+  color: var(--pixa-fg) !important;
+  font-size: 12.5px !important;
+  cursor: pointer;
+}
+#homeSearchPanel #globalRecent button:hover {
+  background: var(--pixa-surface-hover) !important;
+  border-color: var(--pixa-border-strong) !important;
+}
+#homeSearchPanel #homeSearchStatus {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 13.5px !important;
+  font-weight: 500 !important;
+  color: var(--pixa-muted) !important;
+  min-height: 22px;
+  margin: 8px 0 14px !important;
+}
+#homeSearchPanel #homeSearchStatus[data-state="loading"]::before {
+  content: "";
+  width: 13px;
+  height: 13px;
+  border: 2px solid rgba(170, 167, 188, 0.35);
+  border-top-color: var(--pixa-cyan);
+  border-radius: 50%;
+  animation: pixaSpin 0.75s linear infinite;
+}
+#homeSearchPanel #homeSearchStatus[data-state="error"] {
+  color: #ff9eb5 !important;
+}
+@keyframes pixaSpin {
+  to { transform: rotate(360deg); }
+}
+#homeSearchPanel .pixaSearchRetry {
+  background: var(--pixa-surface) !important;
+  color: var(--pixa-fg) !important;
+  border: 1px solid var(--pixa-border-strong) !important;
+  border-radius: var(--pixa-radius-sm) !important;
+  padding: 4px 12px !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  cursor: pointer;
+}
+#homeSearchPanel .pixaSearchRetry:hover {
+  border-color: var(--pixa-cyan) !important;
+  background: var(--pixa-surface-hover) !important;
+}
+#homeSearchPanel #homeSearchResults {
+  display: block !important;
+  max-height: none !important;
+  overflow: visible !important;
+  width: 100%;
+  box-sizing: border-box;
+}
+#homeSearchPanel #homeSearchResults .liteTrendingGrid {
+  align-items: start;
+}
+#homeSearchPanel #homeSearchResults .piSearchPoster {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  text-align: left;
+  background: transparent !important;
+  border: 0 !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  width: 100% !important;
+  cursor: pointer;
+  color: var(--pixa-fg);
+}
+#homeSearchPanel #homeSearchResults .piSearchPoster .piArtFrame {
+  width: 100% !important;
+  height: auto !important;
+  aspect-ratio: 2 / 3;
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--mac-art-radius);
+}
+#homeSearchPanel #homeSearchResults .pixaSearchTitle {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  margin-top: 6px;
+  color: var(--pixa-fg);
+}
+#homeSearchPanel #homeSearchResults .pixaSearchMeta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--pixa-muted);
+  line-height: 1.2;
+}
+#homeSearchPanel #homeSearchResults .pixaKindBadge {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  background: rgba(116, 60, 245, 0.24);
+  color: #E3DBFF;
+  border: 1px solid rgba(116, 60, 245, 0.4);
+}
+#homeSearchPanel #homeSearchResults .pixaKindBadge[data-kind="tv"] {
+  background: rgba(9, 189, 245, 0.18);
+  color: #C7F2FF;
+  border-color: rgba(9, 189, 245, 0.42);
+}
+#homeSearchPanel #homeSearchResults .pixaKindBadge[data-kind="person"] {
+  background: rgba(214, 58, 242, 0.18);
+  color: #FBD3FF;
+  border-color: rgba(214, 58, 242, 0.42);
+}
+#homeSearchPanel .pixaSearchEmpty {
+  padding: 28px 20px;
+  border-radius: var(--pixa-radius-lg);
+  border: 1px dashed var(--pixa-border-strong);
+  background: var(--pixa-bg-elevated);
+  color: var(--pixa-muted);
+  text-align: center;
+  max-width: 520px;
+  margin: 10px 0;
+}
+#homeSearchPanel .pixaSearchEmpty strong {
+  display: block;
+  color: var(--pixa-fg);
+  font-size: 15px;
+  margin-bottom: 6px;
+}
+#homeSearchPanel .piMacMoreSearch {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  margin: 18px 0 0 !important;
+  padding: 9px 18px !important;
+  border-radius: var(--pixa-radius-md) !important;
+  border: 1px solid var(--pixa-border-strong) !important;
+  background: var(--pixa-surface) !important;
+  color: var(--pixa-fg) !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  cursor: pointer;
+}
+#homeSearchPanel .piMacMoreSearch:hover {
+  background: var(--pixa-surface-hover) !important;
+  border-color: var(--pixa-violet) !important;
+}
+
+/* Keep narrow macOS windows (680px) completely free of horizontal overflow */
+@media (max-width: 740px) {
+  body.liteTopNavigation:not(.signInView):not(.cleanPlayer) > header {
+    padding-inline: 12px !important;
+  }
+  #homeSearchPanel .liteSearchBar,
+  #homeSearchPanel .v73tools {
+    max-width: 100%;
+  }
+}

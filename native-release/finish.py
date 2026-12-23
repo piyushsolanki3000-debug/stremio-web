@@ -30,8 +30,9 @@ html = html.replace("cacheKey='liteDiscoverWeeklyPicks'", "cacheKey='pixaWeeklyP
 if platform == "ipad":
     html = html.replace("resumeVideo:row.state.video_id,quickResume:true", "resumeVideo:row.state.video_id,quickResume:false")
 
+version_label = f'Version {manifest["version"]} · {manifest.get("edition", "Interface Refinement Edition")} · Build {manifest["build"]}'
 html = re.sub(r"Version 0\.\d+\.\d+ · Project Independence · [^<]{1,70}(?=</small>)",
-              'Version 0.7.1 · Personalised Discovery Edition · Build 1', html)
+              version_label, html)
 html = html.replace("Stremio Lite PI", "Pixa").replace("Stremio Lite Home", "Pixa Home")
 html = html.replace("<h1>Stremio Lite</h1>", "<h1>Pixa</h1>").replace(" Stremio Lite</a>", " Pixa</a>")
 html = html.replace("<title>Stremio Lite</title>", "<title>Pixa</title>")
@@ -52,6 +53,7 @@ html = html.replace("</body>", """<script>
 })();
 </script></body>""")
 if platform == "mac":
+    mac_css = Path("pixa-mac-ui.css").read_text() if Path("pixa-mac-ui.css").exists() else ""
     html = html.replace("</head>", """<style>
 #discover #discoverMovies .discoverRail,#discover #discoverWeeklyPicks .discoverRail{
   gap:var(--mac-art-gap);
@@ -67,7 +69,7 @@ if platform == "mac":
 #discover #discoverCatalog :is(#results,#serviceResults) .tile{
   width:var(--mac-poster)!important;margin:0!important;padding:0!important;
 }
-</style></head>""")
+</style><style>""" + mac_css + "</style></head>")
 if platform != "mac":
     diagnostics = """
 var pixaCacheCard=piSettingsCard('Artwork Cache'),pixaCacheStatus=node('p','',pixaCacheCard);
@@ -95,9 +97,13 @@ piButton(pixaCacheCard,'Clear Artwork Cache',function(){
 else:
     html = html.replace("window.piMacForeground=function(){piCloudSchedule();};",
                         "window.piMacForeground=function(){piCloudSchedule(true);};")
-about = """var pixaAbout=piSettingsCard('About Pixa');
+    mac_js = Path("pixa-mac-ui.js").read_text() if Path("pixa-mac-ui.js").exists() else ""
+    if mac_js:
+        assert html.count("var saved=piProfile;") == 1
+        html = html.replace("var saved=piProfile;", mac_js + "\nvar saved=piProfile;")
+about = f"""var pixaAbout=piSettingsCard('About Pixa');
 node('p','Your Personal Media Hub',pixaAbout);
-node('p','Version 0.7.1 · Personalised Discovery Edition · Build 1',pixaAbout);
+node('p','{version_label}',pixaAbout);
 """
 assert html.count("var saved=piProfile;") == 1
 html = html.replace("var saved=piProfile;", about + "var saved=piProfile;")
