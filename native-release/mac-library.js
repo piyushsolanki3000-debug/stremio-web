@@ -75,7 +75,7 @@
     if(tab==='calendar'||expanded)return;
     var offsets=Object.create(null);
     Array.prototype.forEach.call(dashboard.querySelectorAll('.homeShelf'),function(shelf){
-      offsets[shelf.getAttribute('data-shelf')]=shelf.querySelector('.shelfRow').scrollLeft;
+      offsets[shelf.getAttribute('data-shelf')]=((shelf.querySelector('.shelfRow,.piMacContinue')||{}).scrollLeft||0);
     });
     dashboard.textContent='';
     var saved=libraryItems.filter(function(record){return !record.removed&&!record.temp;});

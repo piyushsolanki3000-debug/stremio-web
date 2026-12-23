@@ -1,0 +1,87 @@
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const {webkit, chromium}=require('playwright-core');
+(async()=>{
+  const browser=process.env.PW_ENGINE==='webkit'?await webkit.launch():
+    await chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});
+  try {
+    const sizes={ipad:[1024,768],iphone:[393,852],mac:[1100,700]};
+    const [width,height]=sizes[process.env.PLATFORM];
+    const page=await browser.newPage({viewport:{width,height}});
+    const errors=[],urls=[];
+    page.on('pageerror',error=>errors.push(error.message));
+    const document=fs.readFileSync(process.argv[2],'utf8').replace('var saved=piProfile;',
+      'window.pixaFixture={show:show,content:function(){settingsPage(settingsCards.indexOf(pixaContent));}};var saved=piProfile;');
+    const future=new Date(Date.now()+4*86400000).toISOString().slice(0,10);
+    await page.route('**/*',route=>{
+      const url=new URL(route.request().url());
+      if(url.hostname==='fixture.test')return route.fulfill({contentType:'text/html',body:document});
+      if(url.hostname==='image.tmdb.org')return route.fulfill({contentType:'image/svg+xml',
+        body:'<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300"><rect width="200" height="300" fill="hsl('+
+          ((Number((url.pathname.match(/(\d+)\.svg$/)||[])[1])||0)*49+160)%360+',25%,26%)"/><circle cx="100" cy="120" r="65" fill="#879392"/></svg>'});
+      if(url.hostname!=='api.themoviedb.org')return route.abort();
+      urls.push(url);
+      if(url.pathname.includes('watch/providers'))return route.fulfill({json:{results:[{provider_id:8,provider_name:'Netflix'}]}});
+      if(url.pathname.includes('/find/'))return route.fulfill({json:{movie_results:[{id:12,original_language:'hi'}],tv_results:[]}});
+      if(url.pathname.endsWith('/movie/12'))return route.fulfill({json:{id:12,original_language:'hi',
+        release_dates:{results:[{iso_3166_1:'US',release_dates:[{release_date:future}]}]}}});
+      return route.fulfill({json:{total_pages:2,results:[
+        {id:201,title:'Eligible English title',original_language:'en',poster_path:'/a.svg',release_date:future},
+        {id:202,title:'Excluded Hindi title',original_language:'hi',poster_path:'/b.svg',release_date:future},
+        ...Array.from({length:9},(_,index)=>({id:310+index,title:'English fixture '+(index+1),name:'English fixture '+(index+1),
+          original_language:'en',poster_path:'/'+index+'.svg',release_date:future}))
+      ]}});
+    });
+    await page.addInitScript(()=>{
+      localStorage.setItem('liteTmdbKey','11111111111111111111111111111111');
+      const library=[{_id:'tt0000123',type:'movie',name:'Personal Hindi film',piOriginalLanguage:'hi',piLiked:true,
+        poster:'https://image.tmdb.org/t/p/w342/a.svg',state:{video_id:'tt0000123',timeOffset:140000,duration:240000}}];
+      const settings={libraryGet:library,addonsGet:[],tmdbGet:{key:'11111111111111111111111111111111'}};
+      Object.defineProperty(window,'webkit',{value:{messageHandlers:{
+        piData:{postMessage({id,action,value}){setTimeout(()=>window.__piReply(id,action==='posterThumbnail'?value:settings[action]||{},''),0);}},
+        stremioMedia:{postMessage(){}},stremioAPI:{postMessage(){}}
+      }}});
+    });
+    await page.goto('https://fixture.test/');
+    const capture=async name=>{if(process.env.PI_CAPTURE_DIR)await page.screenshot({path:process.env.PI_CAPTURE_DIR+'/pixa71-'+name+'.png'});};
+    await page.locator('#homeCatalogs .piMediaCard').first().waitFor();
+    await capture('home');
+    await page.getByRole('button',{name:'Explore Netflix',exact:true}).click();
+    await page.locator('#pixaMacDestination h1').getByText('Netflix',{exact:true}).waitFor();
+    await page.locator('#pixaMacDestination .piMediaCard').first().waitFor();
+    await capture('provider');
+    await page.getByRole('button',{name:'Explore Popular · Movies',exact:true}).click();
+    await page.locator('#pixaMacDestination .pixaExpandedGrid .piMediaCard').first().waitFor();
+    await capture('expanded-provider');
+    await page.getByRole('button',{name:'‹ Back',exact:true}).click();
+    await page.locator('#pixaMacDestination h1').getByText('Netflix',{exact:true}).waitFor();
+    await page.getByRole('button',{name:'‹ Back',exact:true}).click();
+    await page.locator('#discoverNav').evaluate(button=>button.click());
+    await capture('highlights');
+    await page.locator('#discoverCatalogButton').click();
+    await page.locator('#discoverCatalog .homeShelf h2').first().waitFor();
+    await capture('categories');
+    assert.equal(await page.getByRole('button',{name:'Streaming Services',exact:true}).count(),0);
+    assert.equal(await page.locator('#discoverCatalog #results').isVisible(),false);
+    assert.ok(urls.some(url=>url.searchParams.get('watch_region')==='US'&&url.searchParams.get('with_watch_providers')==='8'));
+    await page.locator('#libNav').evaluate(button=>button.click());
+    await page.locator('#libPanel').getByRole('button',{name:'Personal Hindi film'}).first().waitFor();
+    await capture('library');
+    await page.getByRole('button',{name:'Explore Added to Library'}).click();
+    await page.locator('#libraryresults').waitFor();
+    await capture('expanded-saved');
+    await page.getByRole('button',{name:'‹ Back to Library'}).click();
+    await page.getByRole('button',{name:'Liked',exact:true}).click();
+    await page.getByRole('heading',{name:'Liked Movies',exact:true}).waitFor();
+    await capture('liked');
+    await page.getByRole('button',{name:'Release Calendar',exact:true}).click();
+    await page.locator('#pixaCalendar').getByRole('button',{name:/Personal Hindi film/}).waitFor();
+    await capture('calendar');
+    await page.evaluate(()=>{pixaFixture.show('settings');pixaFixture.content();});
+    await page.getByLabel('Catalogue region').waitFor();
+    assert.equal(await page.getByLabel('Catalogue region').inputValue(),'US');
+    await capture('preferences');
+    assert.deepEqual(errors,[]);
+    console.log(process.env.PLATFORM+': native discovery shell, provider region and language filter, unrestricted personal library and release calendar passed.');
+  }finally{await browser.close();}
+})().catch(error=>{console.error(error);process.exitCode=1;});

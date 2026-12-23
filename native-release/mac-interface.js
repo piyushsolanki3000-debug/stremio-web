@@ -2,7 +2,7 @@
   function putHeading(shelf,action){
     var heading=shelf.querySelector('h2');
     if(!heading)return;
-    var line=node('div','');
+    var line=document.createElement('div');
     line.className='pixaSectionHeading';
     heading.replaceWith(line);line.appendChild(heading);
     if(action){
@@ -47,7 +47,9 @@
     if(button!==el('discoverCatalogButton')&&button!==el('discoverHighlightsButton'))button.remove();
   });
   var searchShortcut=piButton(tabs,'Search',function(){el('homeSearchToggle').click();});
+  searchShortcut.className='pixaExplore pixaSearchShortcut';
   searchShortcut.setAttribute('aria-label','Search from Discover');
+  tabs.after(searchShortcut);
   Array.prototype.forEach.call(catalog.children,function(child){
     if(child!==categoryRows)child.classList.add('pixaDiscard');
   });
@@ -60,7 +62,7 @@
   var destination=node('section','',discover);destination.id='pixaMacDestination';destination.hidden=true;
   var origin=null, mode='highlights';
   function dashboard(next,restore){
-    destination.hidden=true;tabs.hidden=false;mode=next;
+    destination.hidden=true;tabs.hidden=false;mode=next;discover.classList.remove('pixaBrowsingDestination');
     catalog.hidden=next!=='categories';highlights.hidden=next!=='highlights';
     el('discoverCatalogButton').setAttribute('aria-pressed',String(!catalog.hidden));
     el('discoverHighlightsButton').setAttribute('aria-pressed',String(!highlights.hidden));
@@ -81,11 +83,22 @@
       origin={page:lastBrowse,scroll:window.scrollY,mode:mode};
     }
     show('discover');
-    destination.textContent='';destination.hidden=false;tabs.hidden=true;
+    var previous=null;
+    if(!destination.hidden&&destination.firstChild){
+      var content=document.createDocumentFragment();
+      previous={content:content,scroll:window.scrollY};
+      while(destination.firstChild)content.appendChild(destination.firstChild);
+    }
+    destination.hidden=false;tabs.hidden=true;discover.classList.add('pixaBrowsingDestination');
     catalog.hidden=true;highlights.hidden=true;
     var back=piButton(destination,'‹ Back',function(){
+      if(previous){
+        destination.textContent='';destination.appendChild(previous.content);
+        requestAnimationFrame(function(){window.scrollTo(0,previous.scroll);});
+        return;
+      }
       var target=origin;
-      origin=null;destination.hidden=true;tabs.hidden=false;
+      origin=null;destination.hidden=true;tabs.hidden=false;discover.classList.remove('pixaBrowsingDestination');
       if(!target||target.page==='discover')dashboard(target?target.mode:mode,true);
       else show(target.page);
       if(target)requestAnimationFrame(function(){window.scrollTo(0,target.scroll);});
@@ -121,7 +134,10 @@
         var entries=data.results.filter(function(row){
           return row.id&&!row.adult&&!seen[row.id]&&pixaDiscovery.eligible(row.original_language,policy.languages,policy.unknown)&&
             (!collection.genre||(row.genre_ids||[]).indexOf(collection.genre)>=0)&&
-            (!collection.recommend||!pixaSetting('dismissed:tmdb:'+collection.kind+':'+row.id,false));
+            (!collection.recommend||(!pixaSetting('dismissed:tmdb:'+collection.kind+':'+row.id,false)&&
+             !pref('piDismissed',{})['tmdb:'+collection.kind+':'+row.id]&&
+             !(row.genre_ids||[]).some(function(id){return policy.excludedGenres.indexOf(String(id))>=0;})&&
+             (row.release_date||row.first_air_date||'')<=new Date().toISOString().slice(0,10)));
         });
         if(collection.runtime){
           var pending=entries.length, valid=[], index=0;
@@ -173,6 +189,12 @@
     },{passive:true});
     lazy(rail,load);
   }
+  var previousFill=piFill;
+  piFill=function(rail,kind,path,recommend,curated,genre){
+    if(el('homeCatalogs').contains(rail)&&tmdbKey()){
+      remoteList(rail,{kind:kind,path:path,recommend:recommend,genre:genre},{expanded:false});
+    }else previousFill(rail,kind,path,recommend,curated,genre);
+  };
   function expand(collection){
     open(collection.name,collection.subtitle||'Catalogue from TMDB',function(parent){
       var grid=node('div','',parent);grid.className='pixaExpandedGrid';

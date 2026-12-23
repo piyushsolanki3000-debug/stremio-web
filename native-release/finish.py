@@ -139,7 +139,7 @@ if platform == "mac":
     css = Path("mac-interface.css").read_text()
     js = "\n".join(Path(name).read_text() for name in ("mac-interface.js", "mac-library.js"))
     html = html.replace("</head>", "<style>" + css + "</style></head>")
-    html = html.replace("</body>", "<script>" + js + "</script></body>")
+    html = html.replace("var saved=piProfile;", js + "\nvar saved=piProfile;")
     shell.write_text(html)
 
 main = generated / "main.m"

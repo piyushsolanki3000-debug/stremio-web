@@ -28,3 +28,10 @@ body .pixaTabs{display:flex!important;flex-wrap:wrap;gap:5px;padding:0 0 14px;ma
 .pixaDateGroup{display:grid;gap:4px;margin-bottom:20px}
 body #pixaCalendar>div>button{display:block;background:transparent;text-align:left;min-height:36px;border:0;border-bottom:1px solid #292929;border-radius:0;margin:0}
 body :is(#pixaMacDestination,#discoverCatalog,#libPanel) .pixaRailStatus{font-size:13px;color:#aaa}
+body #pixaMacDestination{background:transparent!important;border:0!important;box-shadow:none!important;padding:0!important;margin:0!important}
+body #discover.pixaBrowsingDestination>.discoverHeader{display:none!important}
+body #libPanel .pixaTabs button{flex:0 0 auto!important}
+body #libPanel .pixaTabs{justify-content:flex-start!important}
+body .discoverHeader .pixaSearchShortcut{margin-left:12px!important;padding-inline:8px!important}
+body #discover #discoverHighlights .discoverShelf{margin-bottom:25px!important;}
+body :is(#pixaMacDestination,#discoverCatalog,#homeCatalogs) .pixaRailEnd{flex:0 0 1px;min-width:1px}
