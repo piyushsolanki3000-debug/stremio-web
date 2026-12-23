@@ -64,28 +64,44 @@ function piCloudReadStatus(){
     return piNativeAsync('pendingGet',null).then(function(pending){
       var last=saved.last?new Date(saved.last).toLocaleString():'Never';
       piCloudSummary.textContent='Last successful sync: '+last+' · Pending: '+Object.keys(pending||{}).length+
-        ' · Uploaded: '+(saved.uploaded||0)+' · Downloaded: '+(saved.received||0);
+        ' · Uploaded: '+(saved.uploaded||0)+' · Downloaded: '+(saved.received||0)+
+        ' · Revision: '+(saved.cursor||0)+' · Last run: '+piCloudDuration+' ms'+
+        ' · Last upload: '+(piCloudLastUpload||saved.lastUpload||'Never')+
+        ' · Last download: '+(piCloudLastDownload||saved.lastDownload||'Never');
     });
   }).catch(function(){piCloudAccount.textContent='Could not open sync configuration.';});
 }
 piCloudCard.piRender=piCloudReadStatus;
-function piCloudSchedule(){
+var piCloudAgain=false,piCloudLastUpload='',piCloudLastDownload='',piCloudDuration=0;
+function piCloudSchedule(immediate){
   if(!piCloudEnabled||piApplyingCloudSettings)return;
-  clearTimeout(piCloudTimer);
+  if(immediate===true){clearTimeout(piCloudTimer);piCloudTimer=null;}
+  if(piCloudTimer!==null)return;
   piCloudTimer=setTimeout(function(){
-    if(document.hidden||liteNativeIsolating()||piCloudBusy)return;
+    piCloudTimer=null;
+    if(document.hidden&&immediate!==true)return;
+    if(piCloudBusy){piCloudAgain=true;return;}
     piRunSync();
-  },piCloudBackoff||12000);
+  },immediate===true?0:piCloudBackoff||12000);
 }
-document.addEventListener('visibilitychange',function(){if(!document.hidden)piCloudSchedule();});
-window.addEventListener('online',piCloudSchedule);
+document.addEventListener('visibilitychange',function(){
+  if(!document.hidden)piCloudSchedule(true);
+});
+window.addEventListener('focus',function(){piCloudSchedule(true);});
+window.addEventListener('online',function(){piCloudSchedule(true);});
 function piCloudRun(work){
-  if(piCloudBusy||liteNativeIsolating())return;
+  if(piCloudBusy)return;
   piCloudBusy=true;piCloudStatus.textContent='Working…';
+  var started=Date.now();
+  function finish(message){
+    piCloudDuration=Date.now()-started;
+    piCloudBusy=false;piCloudStatus.textContent=message;piCloudReadStatus();
+  }
   Promise.resolve().then(work).then(function(message){
-    piCloudBusy=false;piCloudBackoff=0;piCloudStatus.textContent=message;piCloudReadStatus();
+    piCloudBackoff=0;finish(message);
+    if(piCloudAgain){piCloudAgain=false;piCloudSchedule();}
   },function(error){
-    piCloudBusy=false;piCloudStatus.textContent=error.message;piCloudReadStatus();
+    piCloudAgain=false;finish(error.message);
     if(!/HTTP 4(?:0[0134]|22)/.test(error.message)){
       piCloudBackoff=Math.min(piCloudBackoff?piCloudBackoff*2:30000,300000);
       piCloudSchedule();
@@ -206,7 +222,6 @@ function piSync(config,session){
     if(settings.text!==piCloudText(prefs))
       pending.push({record_id:'@settings',revision:settings.revision||0,payload:{stamp:settingsStamp,prefs:prefs}});
     // Persist imported state before uploading so an interrupted transfer can be repeated.
-    if(liteNativeIsolating())throw new Error('Sync deferred while media plays.');
     return piNativeAsync('libraryRemote',{expected:original,rows:rows}).then(function(){
       piApplyingCloudSettings=true;
       try{piApplyCloudSettings(prefs);}finally{piApplyingCloudSettings=false;}
@@ -230,11 +245,14 @@ function piSync(config,session){
           });
       }
       return Promise.resolve(push()).then(function(){
+        piCloudLastDownload=new Date().toLocaleString();
+        if(uploaded)piCloudLastUpload=new Date().toLocaleString();
         localStorage.setItem(key,JSON.stringify({cursor:cursor,known:known,uploaded:uploaded,received:received,
+          lastUpload:piCloudLastUpload||saved.lastUpload,lastDownload:piCloudLastDownload,
           last:needsRetry?saved.last:new Date().toISOString()}));
         return piNativeAsync('pendingAck',ack);
       }).then(function(){
-        piReload();
+        if(!liteNativeIsolating())piReload();
         if(needsRetry)piCloudSchedule();
         return needsRetry?'Concurrent change detected. Retry to merge it.':
           'Sync complete · '+uploaded+' uploaded · '+received+' downloaded.';
@@ -263,4 +281,4 @@ putPref=function(key,value){
   if(/^(piLanguages|piGenres|piDismissed|preferredProvider|posterMode|homeLayout|hideCompleted|shelfOrder|hiddenShelves)$/.test(key))
     piCloudSchedule();
 };
-piCloudReadStatus().then(piCloudSchedule);
+piCloudReadStatus().then(function(){piCloudSchedule(true);});
