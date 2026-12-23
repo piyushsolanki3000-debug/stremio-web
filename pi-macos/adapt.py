@@ -143,3 +143,39 @@ native = change(native, '    self.web.UIDelegate = self;',
     '    if ([NSProcessInfo.processInfo.arguments containsObject:@"--pi-shell-smoke"])\n'
     '        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,15*NSEC_PER_SEC),dispatch_get_main_queue(),^{ exit(42); });')
 main.write_text(native.replace('#import "PIArtwork.h"', '#import "PIArtwork.h"\nvoid PIMacArtworkControl(NSString *, void (^)(id,NSString *));'))
+
+# The original AppKit chrome supplied window-relative caption coordinates.
+# Fit them to the actual letterboxed picture reported by the active engine.
+chrome=Path("macos/SLPlaybackChrome.m").read_text()
+chrome=change(chrome,'@property(nonatomic) BOOL loading,','@property(nonatomic) NSSize piVideoSize;\n@property(nonatomic) BOOL loading,')
+chrome=change(chrome,'- (void)layoutCaption {','''- (void)setPIMediaSize:(NSSize)size {
+    if (NSEqualSizes(self.piVideoSize,size)) return;
+    self.piVideoSize=size;
+    self.needsLayout=YES;
+}
+- (void)layoutCaption {''')
+chrome=change(chrome,'    CGFloat available = MAX(30,width*.80-36);','''    NSRect picture=self.bounds;
+    if (self.piVideoSize.width>0 && self.piVideoSize.height>0) {
+        CGFloat scale=MIN(width/self.piVideoSize.width,height/self.piVideoSize.height);
+        NSSize fitted=NSMakeSize(self.piVideoSize.width*scale,self.piVideoSize.height*scale);
+        picture=NSMakeRect((width-fitted.width)/2,(height-fitted.height)/2,fitted.width,fitted.height);
+    }
+    CGFloat available = MAX(30,NSWidth(picture)*.84-36);''')
+chrome=change(chrome,'''    CGFloat bottom = (self.controlsHidden ? 45 : 127) + position*16;
+    CGFloat y = MAX(52,MIN(height-110-textHeight,height-bottom-textHeight-10));
+    self.captionPlate.frame = NSMakeRect((width-textWidth-20)/2,y,textWidth+20,textHeight+10);''','''    CGFloat edge=NSMaxY(picture)-MAX(6,NSHeight(picture)*.045);
+    if (!self.controlsHidden) edge=MIN(edge,NSMinY(self.slider.frame)-4);
+    CGFloat plateHeight=MIN(NSHeight(picture),textHeight+10);
+    CGFloat y=MAX(NSMinY(picture),MIN(NSMaxY(picture)-plateHeight,edge-plateHeight-position*16));
+    self.captionPlate.frame=NSMakeRect(NSMidX(picture)-(textWidth+20)/2,y,textWidth+20,plateHeight);''')
+(generated/"SLPlaybackChrome.m").write_text(chrome)
+player_file=generated/"SLPlayer.m"
+player=player_file.read_text()
+player=change(player,'#import "SLPlaybackChrome.h"','''#import "SLPlaybackChrome.h"
+@interface SLPlaybackChrome (PIMacPicture)
+- (void)setPIMediaSize:(NSSize)size;
+@end''')
+player=change(player,'    [self.chrome updateTime:time duration:duration confirmed:NO];','''    CGSize picture=self.vlc ? self.vlc.videoSize : self.apple.currentItem.presentationSize;
+    if (picture.width>0 && picture.height>0) [self.chrome setPIMediaSize:NSMakeSize(picture.width,picture.height)];
+    [self.chrome updateTime:time duration:duration confirmed:NO];''')
+player_file.write_text(player)
