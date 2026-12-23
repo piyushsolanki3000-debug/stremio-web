@@ -83,6 +83,12 @@ piButton(pixaCacheCard,'Clear Artwork Cache',function(){
 else:
     html = html.replace("window.piMacForeground=function(){piCloudSchedule();};",
                         "window.piMacForeground=function(){piCloudSchedule(true);};")
+about = """var pixaAbout=piSettingsCard('About Pixa');
+node('p','Your Personal Media Hub',pixaAbout);
+node('p','Version 0.7.0 · Unified Native Edition · Build 1',pixaAbout);
+"""
+assert html.count("var saved=piProfile;") == 1
+html = html.replace("var saved=piProfile;", about + "var saved=piProfile;")
 shell.write_text(html)
 main = generated / "main.m"
 native = main.read_text()

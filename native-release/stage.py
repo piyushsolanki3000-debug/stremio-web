@@ -44,7 +44,30 @@ if platform != "mac":
         f'            diskCapacity:{settings["cacheMiB"]}*1024*1024 diskPath:@"PIThumbsV1"];\n'
     ) + updated[end:]
     shutil.copyfile(release.parent / "pi/PIArtwork.h", tree / "pi/PIArtwork.h")
+    with (tree / "pi/PIArtwork.h").open("a") as header:
+        header.write('\nvoid PIMacArtworkControl(NSString *action, void (^reply)(id, NSString *));\n')
+    edit("native/LaunchScreen.storyboard", '                        <viewLayoutGuide', """                        <subviews>
+                            <label text="Pixa" textAlignment="center" translatesAutoresizingMaskIntoConstraints="NO" id="pixa-name">
+                                <fontDescription key="fontDescription" type="boldSystem" pointSize="32"/>
+                                <color key="textColor" white="1" alpha="1" colorSpace="custom" customColorSpace="genericGamma22GrayColorSpace"/>
+                            </label>
+                            <label text="Your Personal Media Hub" textAlignment="center" translatesAutoresizingMaskIntoConstraints="NO" id="pixa-tagline">
+                                <fontDescription key="fontDescription" type="system" pointSize="15"/>
+                                <color key="textColor" white="0.75" alpha="1" colorSpace="custom" customColorSpace="genericGamma22GrayColorSpace"/>
+                            </label>
+                        </subviews>
+                        <constraints>
+                            <constraint firstItem="pixa-name" firstAttribute="centerX" secondItem="safe" secondAttribute="centerX" id="pixa-x"/>
+                            <constraint firstItem="pixa-name" firstAttribute="centerY" secondItem="safe" secondAttribute="centerY" constant="-10" id="pixa-y"/>
+                            <constraint firstItem="pixa-tagline" firstAttribute="centerX" secondItem="safe" secondAttribute="centerX" id="tag-x"/>
+                            <constraint firstItem="pixa-tagline" firstAttribute="top" secondItem="pixa-name" secondAttribute="bottom" constant="8" id="tag-y"/>
+                        </constraints>
+                        <viewLayoutGuide""")
+
 art.write_text(updated)
+
+edit("native/main.m", 'if ([event isEqual:@"progress"] || [event hasPrefix:@"seek"]',
+     'if ([event isEqual:@"progress"] || [event isEqual:@"checkpoint"] || [event hasPrefix:@"seek"]')
 
 # Preserve native decoder choice. Publish the latest sampled position before a pause.
 edit("native/SLPlayer.m", "[self.apple pause];\n    } else {\n        [self.vlc play];",
@@ -68,6 +91,14 @@ edit("native/lite-native.js", "  state.time = time;\n  state.duration = duration
   state.duration = duration;""")
 edit("native/lite-native.js", "if (el('autoSync').checked && now - (rec.lastCloudAttempt || rec.started) >= (rec.lastCloudAttempt ? 30000 : 5000))", "if (el('autoSync').checked && now - (rec.lastCloudAttempt || rec.started) >= 5000)")
 edit("native/lite-native.js", "  state.phase = 'closed';\n  if (event", "  state.phase = 'closed';\n  rec.pixaPriorityCheckpoint=true;\n  if (event")
+edit("native/lite-native.js", "        }else saveLocal();\n      }\n      return;", """        }else saveLocal();
+        if(el('autoSync').checked&&rec.item&&rec.account===auth&&!rec.awaitResume&&
+           !rec.completionQueued&&duration>0&&isFinite(time)&&time>=0){
+          rec.pixaPriorityCheckpoint=true;
+          syncProgress(true,{record:rec,offset:Math.round(time*1000),duration:Math.round(duration*1000)});
+        }
+      }
+      return;""")
 edit("pi/independence.js", "if(!error&&typeof piCloudSchedule==='function')piCloudSchedule();", """if(!error&&typeof piCloudSchedule==='function'){
       var record=typeof playingRecord!=='undefined'&&playingRecord;
       var urgent=record&&record.pixaPriorityCheckpoint&&rows.some(function(row){return row._id===record.item;});
