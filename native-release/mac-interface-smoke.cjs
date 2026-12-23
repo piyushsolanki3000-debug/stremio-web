@@ -90,7 +90,16 @@ const {webkit, chromium}=require('playwright-core');
     await capture('prime-video');
     await page.getByRole('button',{name:'‹ Back',exact:true}).click();
     await page.locator('#discoverNav').evaluate(button=>button.click());
+    await page.locator('#discoverMovies .discoverCard').first().waitFor();
+    const nextUpcoming=page.waitForRequest(request=>{
+      const url=new URL(request.url());
+      return url.searchParams.has('release_date.gte')&&url.searchParams.get('page')==='2';
+    });
+    await page.locator('#discoverMovieRows').evaluate(rail=>{rail.scrollLeft=rail.scrollWidth;rail.dispatchEvent(new Event('scroll'));});
+    await nextUpcoming;
+    await page.waitForFunction(()=>document.querySelector('#discoverMovies .discoverMore').hidden);
     await capture('highlights');
+    assert.ok(urls.some(url=>url.searchParams.has('release_date.gte')&&url.searchParams.get('page')==='2'));
     await page.locator('#discoverCatalogButton').click();
     await page.locator('#discoverCatalog .homeShelf h2').filter({hasText:'Streaming Services'}).first().waitFor();
     await capture('categories');
