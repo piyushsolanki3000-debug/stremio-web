@@ -44,3 +44,11 @@ body .pixaProviderTile img{width:32px;height:32px;object-fit:contain;border-radi
 body #brandHome img{object-fit:contain;vertical-align:middle}
 body.detailView .pixaRecommendationControls{margin:18px 0;background:transparent}
 body.detailView .pixaRecommendationControls summary{color:#bbb;font-size:13px;cursor:pointer}
+/* Mac Home only: 336 × 189 at ordinary widths, up from 300 × 169. */
+body #homePanel #continueList .resumeTile{width:min(336px,78vw)!important;flex-basis:min(336px,78vw)!important}
+body #homePanel #continueList .resumeCover,body #homePanel #continueList .resumeCover img{
+  width:min(336px,78vw)!important;height:min(189px,43.875vw)!important
+}
+body button.pixaProviderTile{flex-basis:151px;min-height:84px;border-color:transparent;border-radius:8px;justify-content:center}
+body .pixaProviderTile img{width:68px;height:64px;max-width:100%;object-fit:contain}
+body .pixaProviderAttribution{font-size:11px;color:#8b8b8b;margin-bottom:10px}

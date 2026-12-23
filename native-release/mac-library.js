@@ -56,21 +56,7 @@
     rail.addEventListener('scroll',function(){
       if(cursor<items.length&&rail.scrollWidth-rail.scrollLeft-rail.clientWidth<180)append();
     },{passive:true});
-    if(action||items.length>18)piButton(rail.parentNode.querySelector('h2'),'See All',action||function(){
-      pixaMacPresentation.open(name,'From your Library',function(root){
-        var grid=node('div','',root);grid.className='pixaExpandedGrid';
-        var more;
-        var offset=0;
-        function next(){
-          items.slice(offset,offset+30).forEach(function(record){
-            piCard(grid,Object.assign({},record,{id:record._id,quickResume:false}));
-          });
-          offset+=30;if(more)more.hidden=offset>=items.length;
-        }
-        next();
-        if(offset<items.length){more=piButton(root,'Load more',next);more.className='pixaExplore';}
-      });
-    });
+    if(action)piButton(rail.parentNode.querySelector('h2'),'See All',action);
   }
   piRenderLibraryExtras=function(){
     if(tab==='calendar'||expanded)return;
