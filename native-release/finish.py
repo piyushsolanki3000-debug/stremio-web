@@ -99,6 +99,17 @@ node('p','Version 0.7.1 · Personalised Discovery Edition · Build 1',pixaAbout)
 assert html.count("var saved=piProfile;") == 1
 html = html.replace("var saved=piProfile;", about + "var saved=piProfile;")
 shell.write_text(html)
+shell.write_text(shell.read_text().replace("</head>", """<style>
+#libPanel #libraryresults.pixaLibraryDashboardHidden{display:none!important}
+#libPanel .piPhoneLibraryContinue,#libPanel .piMacContinue{
+  display:flex!important;flex-wrap:nowrap!important;overflow-x:auto;overflow-y:hidden;
+  justify-content:flex-start;
+}
+#libPanel .piPhoneLibraryContinue>div,#libPanel .piMacContinue>div{flex:none;}
+#discover .piPosterGrid>.piMediaCard{max-width:100%;}
+.pixaRecommendationControls button,#pixaCalendar button{margin:4px;}
+.pixaRecommendationControls{clear:both;}
+</style></head>"""))
 main = generated / "main.m"
 native = main.read_text()
 if platform != "mac":

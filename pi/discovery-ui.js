@@ -416,3 +416,20 @@ piDecorateDetail=function(m,meta,preview){
   toggle('seed:'+id,'Don’t Use for Recommendations','Use for Recommendations');
   if(m.piExplanation)node('p',m.piExplanation,panel);
 };
+
+var pixaLegacyLibrary=el('libraryresults'),pixaBrowseMode=false;
+var pixaBrowseButton=piButton(piLibraryHeader,'Browse saved titles',function(){
+  pixaBrowseMode=!pixaBrowseMode;pixaLibraryView();piRequestGrid();
+});
+function pixaLibraryView(){
+  var search=piLibraryPanel.querySelector('input[type="search"], input[id*="Search"]');
+  var filtered=!!(piLibraryFilter.value||(search&&search.value));
+  pixaLegacyLibrary.classList.toggle('pixaLibraryDashboardHidden',!pixaBrowseMode&&!filtered);
+  pixaBrowseButton.hidden=piLikedActive;
+  pixaBrowseButton.textContent=pixaBrowseMode?'Back to Library dashboard':'Browse saved titles';
+}
+var pixaPreviousFilter=filterLibrary;
+filterLibrary=function(){pixaPreviousFilter();pixaLibraryView();};
+var pixaPreviousMode=piLibraryMode;
+piLibraryMode=function(liked){pixaPreviousMode(liked);pixaLibraryView();};
+pixaLibraryView();

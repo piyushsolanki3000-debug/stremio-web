@@ -132,5 +132,7 @@ else:
     edit(script, 'python3 pi-phone/adapt.py "$MODE" "$APP" .cache/pi',
          f'python3 pi-phone/adapt.py "$MODE" "$APP" .cache/pi\npython3 pixa-finish.py {platform} "$APP" "$APP" .cache/pi')
     if platform == "iphone":
+        edit("pi-phone/smoke.cjs", "    assert.ok(Math.abs(await cardWidth('#libraryresults",
+             "    await page.getByRole('button',{name:'Browse saved titles'}).click();\n    assert.ok(Math.abs(await cardWidth('#libraryresults")
         edit("pi-phone/smoke.cjs", "Version 0.6.0 · Project Independence · iPhone Build 5",
              "Version 0.7.1 · Personalised Discovery Edition · Build 1")

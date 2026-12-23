@@ -60,6 +60,7 @@ jobs:
           esac
           python3 pixa-finish.py "$PLATFORM" fixture fixture fixture/src
           node "$test" fixture/Lite/index.html
+          node "$GITHUB_WORKSPACE/native-release/discovery-smoke.cjs" fixture/Lite/index.html
           node pi/sync-sql.cjs
           cc -fsanitize=address,undefined native/tests/playback-clock.c native/MSPlaybackPolicy.c -lm -o "$RUNNER_TEMP/clock"
           "$RUNNER_TEMP/clock"
