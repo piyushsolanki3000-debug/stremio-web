@@ -34,9 +34,9 @@ html = change(html, "if(tmdbKey())tmdbFind(m,function(e,t){if(!e&&t.vote_count>0
 html = change(html, "function tmdbKey(){try{return localStorage.getItem('liteTmdbKey')||''}catch(e){return ''}}",
               "var piMacTMDB='';function tmdbKey(){return piMacTMDB}")
 html = change(html, "localStorage.setItem('liteTmdbKey',k);configState();el('tmdbStatus').textContent='Key saved on this device. Test connection next.'",
-              "piData('tmdbPut',{key:k},function(error){if(!error)piPhoneSetTMDB(k);el('tmdbStatus').textContent=error?error.message:'Key saved securely.';});")
+              "piData('tmdbPut',{key:k},function(error){if(!error)piMacSetTMDB(k);el('tmdbStatus').textContent=error?error.message:'Key saved securely.';});")
 html = change(html, "localStorage.removeItem('liteTmdbKey')",
-              "piData('tmdbPut',{},function(error){if(!error)piPhoneSetTMDB('');});")
+              "piData('tmdbPut',{},function(error){if(!error)piMacSetTMDB('');});")
 html = change(html, "localStorage.getItem('liteStrictCompat')!=='off'", "localStorage.getItem('liteStrictCompat')==='on'")
 html = html.replace("Smart compatibility · up to 1080p", "Prefer compatible containers")
 html = change(html, "  if (/\\b(?:4k|5k|6k|8k|uhd|qhd|2k|1440|2160|4320)\\b/i.test(label)) height = Math.max(height, 1440);",
@@ -49,6 +49,31 @@ html = change(html, "piCloudEnabled=!!config.refresh;",
               "piCloudEnabled=!!config.refresh;if(config.key&&!piCloudEnabled&&!piCloudURL.value){piCloudURL.value=config.origin;piCloudKey.value=config.key;piCloudEmail.value=config.email||'';}")
 html = change(html, "return piNativeAsync('syncPut',config);\n      });\n    }).then(function(){return 'Connected. Choose Sync Now to reconcile personal records.';});",
               "return piNativeAsync('syncPut',config).then(function(){return piSync(config,session);});\n      });\n    });")
+# Use a cancellable request only for typed searches. Keep the existing card actions.
+search_start=html.index("function runHomeSearch()")
+search_end=html.index("el('homeSearchToggle').onclick",search_start)
+search=html[search_start:search_end]
+search=change(search,"function runHomeSearch(){drawGlobalRecent();","function runHomeSearch(){piMacCancelSearch();drawGlobalRecent();")
+search=change(search,"tmdb('search/'+kindFilter+'?include_adult=false&query='+encodeURIComponent(q),function(e,d){",
+    "var path='search/'+kindFilter+'?include_adult=false&query='+encodeURIComponent(q),page=0,seen=Object.create(null),grid=null;\n"
+    "function append(){piMacRequestSearch(path,page+1,function(e,d){")
+search=change(search,"status.textContent='Search unavailable';return","status.textContent='Search unavailable. Change the query to retry.';return")
+search=change(search,".slice(0,18);status.textContent=rows.length?'Select a result':'No matches';var grid=node('div','',out);grid.className='liteTrendingGrid';",
+    ";page++;if(!grid){grid=node('div','',out);grid.className='liteTrendingGrid';}\n"
+    "status.textContent=rows.length?'Select a result':page===1?'No matches':'';")
+search=change(search,"rows.forEach(function(t){var b=", "rows.forEach(function(t){var key=t.media_type+':'+t.id;if(seen[key])return;seen[key]=true;var b=")
+assert search.endswith("})})}")
+search=search[:-5]+"""});
+if(page<Math.min(Number(d.total_pages)||1,500)){
+  var more=node('button','Load more results',out);more.className='piMacMoreSearch';
+  more.onclick=function(){more.remove();append();};
+}
+});}
+append();}
+"""
+html=html[:search_start]+search+html[search_end:]
+html=change(html,"el('homeSearch').oninput=function(){clearTimeout(homeSearchTimer);",
+    "el('homeSearch').oninput=function(){piMacCancelSearch();clearTimeout(homeSearchTimer);")
 html = change(html, "var saved=piProfile;", Path("pi-macos/transfer.js").read_text()+"\n"+Path("pi-macos/desktop.js").read_text()+"\nvar saved=piProfile;")
 html = change(html, '</head>', '<style>'+Path("pi-macos/desktop.css").read_text()+'</style></head>')
 shell.write_text(html)
@@ -58,6 +83,12 @@ store = change(store, '@"subtitleGet",@"subtitlePut"', '@"subtitleGet",@"subtitl
 store = change(store, "void PIDataRequest(", '#include "PITransferStore.inc"\n\nvoid PIDataRequest(')
 store = change(store, '        if ([@[@"addonsGet"', '        if ([action isEqual:@"transferApply"]) result=ApplyTransfer(message[@"value"],&error);\n'
                '        else if ([@[@"addonsGet"')
+# AppKit receives the common Application Support directory outside a sandbox.
+store = store.replace('inDomain:NSUserDomainMask appropriateForURL:nil create:YES error:nil];',
+    'inDomain:NSUserDomainMask appropriateForURL:nil create:YES error:nil];\n'
+    '                directory=[directory URLByAppendingPathComponent:NSBundle.mainBundle.bundleIdentifier ?: @"com.stremiolite.pi.macos" isDirectory:YES];\n'
+    '                [NSFileManager.defaultManager createDirectoryAtURL:directory withIntermediateDirectories:YES attributes:nil error:NULL];')
+store = change(store, '                item[(__bridge id)kSecAttrAccessible] = (__bridge id)kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly;\n','')
 (generated/"PIStore.m").write_text(store)
 
 native = '#import "PIStore.h"\n#import "PISubtitles.h"\n#import "PIArtwork.h"\n#import "PITransfer.h"\n' + native
@@ -107,4 +138,8 @@ native = change(native, '''    BOOL stremio = [url.host isEqual:@"api.strem.io"]
     BOOL trakt = [url.host isEqual:@"api.trakt.tv"] && [method isEqual:@"GET"] &&
         [@[@"/sync/history",@"/sync/watchlist",@"/sync/ratings",@"/sync/playback"] containsObject:url.path];''')
 native = change(native, '@implementation App\n', '@implementation App\n'+Path("pi-macos/bridge.inc").read_text())
+native = change(native, '    self.web.UIDelegate = self;',
+    '    self.web.UIDelegate = self;\n'
+    '    if ([NSProcessInfo.processInfo.arguments containsObject:@"--pi-shell-smoke"])\n'
+    '        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,15*NSEC_PER_SEC),dispatch_get_main_queue(),^{ exit(42); });')
 main.write_text(native.replace('#import "PIArtwork.h"', '#import "PIArtwork.h"\nvoid PIMacArtworkControl(NSString *, void (^)(id,NSString *));'))

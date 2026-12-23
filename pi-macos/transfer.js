@@ -133,7 +133,7 @@ function piTransferApply(plan,importPreferences){
     if(Object.keys(saved).length!==Object.keys(plan.changes).length)throw new Error('Could not verify saved configuration.');
     piAddons=saved.addons||plan.existing.addons;
     piApplyAddons();piAddonCard.piRender();
-    if(saved.tmdb)window.piPhoneSetTMDB(saved.tmdb.key);
+    if(saved.tmdb)window.piMacSetTMDB(saved.tmdb.key);
     if(saved.subtitle){
       piSubSearchCache=Object.create(null);piSubTextCache=Object.create(null);piSubtitleQuota=null;
       piSubtitleMessage.textContent='API key saved. Sign in again if your account requires authentication.';

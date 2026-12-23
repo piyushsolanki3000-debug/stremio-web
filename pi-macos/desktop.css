@@ -37,3 +37,8 @@ body.detailView #detail .relatedCard{position:relative}
 body.detailView #detail .relatedCard .litePosterFallback{position:absolute;inset:0;min-height:0;overflow:hidden}
 body.detailView #detail .frontMetadata{min-width:0;overflow-wrap:anywhere}
 body #homeSearchResults .piSearchPerson img{object-fit:contain}
+body #homeSearchResults .piMacMoreSearch{display:block;margin:12px 0}
+body #homeSearchResults .liteTrendingGrid{width:100%;gap:var(--mac-art-gap)}
+body .discoverRail>.piMediaCard{align-self:start}
+body .discoverRail>.piMediaCard .piArtFrame{height:calc(var(--mac-poster)*1.5);padding:0}
+body.detailView.desktopDetail #detail .frontMetadata{display:contents!important}

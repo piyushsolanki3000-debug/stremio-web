@@ -38,3 +38,18 @@
         completionHandler();
     }];
 }
+
+
+- (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation {
+    if (webView!=self.web || ![self isShell:webView.URL] ||
+        ![NSProcessInfo.processInfo.arguments containsObject:@"--pi-shell-smoke"]) return;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,2*NSEC_PER_SEC),dispatch_get_main_queue(), ^{
+        [self.web evaluateJavaScript:@"document.documentElement.innerText.includes('Stremio Lite PI') && !document.getElementById('homePanel').hidden && typeof window.__piReply==='function'"
+            completionHandler:^(id result,NSError *error) {
+                if (error || ![result boolValue]) exit(41);
+                SLMacSnapshot(self.web,@"pi-macos-native-home");
+                puts("AppKit WKWebView loaded the PI Home with its storage bridge.");
+                exit(0);
+            }];
+    });
+}

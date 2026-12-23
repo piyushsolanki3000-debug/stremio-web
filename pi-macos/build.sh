@@ -96,6 +96,7 @@ if [[ "$(uname -m)" == arm64 ]] && launchctl print "gui/$(id -u)" >/dev/null 2>&
   rm "$work/sample.srt"
   "$mount/Stremio Lite PI.app/Contents/MacOS/StremioLite" --playback-smoke "$work/sample.mp4" mp4
   mkdir -p screenshots
+  STREMIO_MAC_SCREENSHOTS="$PWD/screenshots" "$mount/Stremio Lite PI.app/Contents/MacOS/StremioLite" --pi-shell-smoke
   STREMIO_MAC_SCREENSHOTS="$PWD/screenshots" "$mount/Stremio Lite PI.app/Contents/MacOS/StremioLite" --playback-smoke "$work/sample.mkv" mkv
   executable="$mount/Stremio Lite PI.app/Contents/MacOS/StremioLite"
   "$executable" --chrome-smoke

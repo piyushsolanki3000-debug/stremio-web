@@ -20,6 +20,13 @@ jobs:
           /tmp/stremio-clock
           cc -fsanitize=address,undefined native/tests/battery-policy.c native/SLBatteryPolicy.c -lm -o /tmp/stremio-battery
           /tmp/stremio-battery
+      - name: Test artwork decoding and original iPad transfer compatibility
+        run: |
+          clang -fobjc-arc pi/artwork-test.m -framework Foundation -framework ImageIO -framework CoreGraphics -o /tmp/pi-artwork
+          /tmp/pi-artwork
+          git show 1bd91a13349c81c5ab6137eac2345e5e747b1be5:pi-phone/PITransfer.m | sed 's/id PITransfer(/id LegacyPITransfer(/' > /tmp/pi-transfer-ipad.m
+          clang -fobjc-arc -I pi-macos pi-macos/PITransfer.m /tmp/pi-transfer-ipad.m pi-macos/transfer-test.m -framework Foundation -framework Security -o /tmp/pi-transfer
+          /tmp/pi-transfer
       - name: Build and verify the macOS DMG
         run: bash pi-macos/build.sh
       - uses: actions/upload-artifact@v4
@@ -45,3 +52,31 @@ jobs:
           name: Stremio-Lite-PI-macOS-native-screenshots
           path: screenshots
           if-no-files-found: warn
+  desktop-regression:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install browser and local PostgreSQL fixtures
+        run: |
+          npm install --prefix "$RUNNER_TEMP/fixtures" --no-save playwright-core@1.55.0 @electric-sql/pglite@0.3.14
+          "$RUNNER_TEMP/fixtures/node_modules/.bin/playwright-core" install --with-deps webkit
+      - name: Verify PI cloud schema and account isolation
+        run: NODE_PATH="$RUNNER_TEMP/fixtures/node_modules" node pi/sync-sql.cjs
+      - name: Render and exercise the desktop shell
+        run: |
+          output="$RUNNER_TEMP/pi-desktop"
+          mkdir -p "$output/src"
+          python3 native/bundle-lite.py "$output/Lite/index.html"
+          python3 macos/bundle.py "$output/Lite/index.html"
+          python3 pi/adapt.py "$output" --shell-only
+          python3 macos/adapt.py "$output/src"
+          python3 pi-macos/adapt.py "$output" "$output/src" "$output"
+          NODE_PATH="$RUNNER_TEMP/fixtures/node_modules" PW_ENGINE=webkit PI_CAPTURE_DIR="$output/screens" node pi-macos/smoke.cjs "$output/Lite/index.html"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Stremio-Lite-PI-macOS-browser-fixtures
+          path: ${{ runner.temp }}/pi-desktop/screens
+          if-no-files-found: error

@@ -1,7 +1,7 @@
 window.piMacForeground=function(){piCloudSchedule();};
-window.piPhoneSetTMDB=function(key){piMacTMDB=key||'';configState();};
+window.piMacSetTMDB=function(key){piMacTMDB=key||'';configState();};
 piNativeAsync('tmdbGet',null).then(function(settings){
-  if(settings.key){piPhoneSetTMDB(settings.key);if(!el('homePanel').hidden)buildHome();}
+  if(settings.key){piMacSetTMDB(settings.key);if(!el('homePanel').hidden)buildHome();}
 }).catch(function(){});
 
 var piMacQuality=node('select','',node('label','Preferred automatic quality',piSettingsCard('Mac Playback Quality')));
@@ -35,3 +35,28 @@ piButton(piMacCache,'Clear Artwork Cache',function(){
 var piMacArtworkHits=0,piMacThumbnail=piThumbnail;
 piThumbnail=function(url,done){if(piWarmPosters.has(url))piMacArtworkHits++;piMacThumbnail(url,done);};
 window.piMacNotice=function(message){piToast(message);};
+
+var piMacSearch=null;
+function piMacCancelSearch(){
+  if(!piMacSearch)return;
+  piMacSearch.abort();piMacSearch=null;
+}
+function piMacRequestSearch(path,page,done){
+  var xhr=new XMLHttpRequest();
+  piMacSearch=xhr;
+  xhr.open('GET','https://api.themoviedb.org/3/'+path+'&page='+page+'&api_key='+encodeURIComponent(tmdbKey()));
+  xhr.timeout=15000;
+  xhr.onload=function(){
+    if(piMacSearch!==xhr)return;
+    piMacSearch=null;
+    var response;
+    try{if(xhr.status===200)response=JSON.parse(xhr.responseText);}catch(error){}
+    if(!response||!Array.isArray(response.results))done(new Error('Search unavailable'));
+    else done(null,response);
+  };
+  xhr.onerror=xhr.ontimeout=function(){
+    if(piMacSearch!==xhr)return;
+    piMacSearch=null;done(new Error('Search unavailable'));
+  };
+  xhr.send();
+}
