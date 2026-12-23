@@ -1,7 +1,7 @@
 {
   "name": "Pixa",
   "tagline": "Your Personal Media Hub",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "build": "1",
   "platforms": {
     "ipad": {"source": "1bd91a13349c81c5ab6137eac2345e5e747b1be5", "golden": "9c0df60c4b5718adb664057f7c5889af0582e84a", "bundle": "com.stremiolite.pi", "minimum": "12.0", "cacheMiB": 150, "previousArtifact": 17554769445},

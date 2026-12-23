@@ -1,0 +1,43 @@
+// Shared native catalogue policy. No access to personal storage or network.
+var pixaDiscovery = (function(){
+  function codes(text, pattern) {
+    return String(text || '').split(/\s*,\s*/).filter(function(code, index, all){
+      return pattern.test(code) && all.indexOf(code)===index;
+    }).slice(0,20);
+  }
+  function eligible(language, languages, unknown) {
+    if(!/^[a-z]{2}$/.test(language||''))return unknown===true;
+    return languages.indexOf(language)>=0;
+  }
+  function signal(row, language, policy) {
+    if(!eligible(language,policy.languages,policy.unknown)||policy.excluded[row._id])return 0;
+    if(policy.baseline && String(row._mtime||'')<=policy.baseline)return 0;
+    var progress=row.state||{};
+    if(row.piPreference==='disliked')return -18;
+    return (row.piLiked||row.piPreference==='liked'?40:0)+
+      (row.piWatched===true||(row.piWatched!==false&&progress.timesWatched>0)?30:0)+
+      (progress.timeOffset>=120000?15:0)+(!row.removed&&!row.temp?10:0);
+  }
+  function query(kind, region, id, network, sort, genre, page){
+    if(!/^(movie|tv)$/.test(kind)||!/^[A-Z]{2}$/.test(region)||!/^\d+$/.test(String(id)))return '';
+    if(network&&kind!=='tv')return '';
+    return 'discover/'+kind+'?include_adult=false&sort_by='+encodeURIComponent(sort||'popularity.desc')+
+      (network?'&with_networks='+id:'&watch_region='+region+'&with_watch_providers='+id)+
+      (genre&&/^\d+$/.test(genre)?'&with_genres='+genre:'')+'&page='+Math.max(1,Number(page)||1);
+  }
+  function mergeSettings(a,b){
+    var combined=Object.create(null);
+    [a,b].forEach(function(record){
+      Object.keys(record||{}).forEach(function(key){
+        var entry=record[key];
+        if(!entry||typeof entry.at!=='string'||isNaN(Date.parse(entry.at)))return;
+        var previous=combined[key];
+        if(!previous||entry.at>previous.at||
+           (entry.at===previous.at&&JSON.stringify(entry.value)>JSON.stringify(previous.value)))combined[key]=entry;
+      });
+    });
+    return combined;
+  }
+  return {codes:codes,eligible:eligible,signal:signal,query:query,mergeSettings:mergeSettings};
+})();
+if(typeof module==='object'&&module.exports)module.exports=pixaDiscovery;

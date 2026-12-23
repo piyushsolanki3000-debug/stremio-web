@@ -40,12 +40,10 @@ function piPersonalCollections(){
   var genres=String(pref('piGenres','')).toLowerCase().split(/\s*,\s*/), rows=[];
   ['movie','tv'].forEach(function(kind){
     var signals=libraryItems.filter(function(row){return row.type===(kind==='tv'?'series':'movie');});
-    if(!signals.some(function(row){return piIsWatched(row)||piPreference(row)==='liked'||!row.removed&&!row.temp||
-      row.state&&row.state.timeOffset>0;})&&!genres[0])return;
+    if(!signals.some(function(row){return pixaSeedWeight(row,pixaPolicy())>0;})&&!genres[0])return;
     var list=tmdbGenreLists[kind==='tv'?'series':'movie']||[], counts=Object.create(null);
     signals.forEach(function(row){
-      var weight=piPreference(row)==='disliked'?-18:piPreference(row)==='liked'?40:piIsWatched(row)?30:
-        row.state&&row.state.timeOffset>0?20:!row.removed&&!row.temp?10:0;
+      var weight=pixaSeedWeight(row,pixaPolicy());
       (row.piGenres||[]).forEach(function(g){counts[g]=(counts[g]||0)+weight;});
     });
     var genre=list.filter(function(g){return (counts[g.name]||0)>0||genres.indexOf(g.name.toLowerCase())>=0;})

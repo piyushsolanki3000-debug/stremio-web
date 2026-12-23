@@ -140,7 +140,8 @@ function piSizeGrids(){
 }
 function piSizeGrid(container){
   if(!container||container.clientWidth<100)return;
-  var width=container.clientWidth;
+  var style=getComputedStyle(container);
+  var width=container.clientWidth-(parseFloat(style.paddingLeft)||0)-(parseFloat(style.paddingRight)||0);
   var columns=Math.max(2,Math.floor(width/136));
   container.style.setProperty('--pi-cell',Math.floor(width/columns*100)/100+'px');
 }
@@ -150,6 +151,17 @@ function piRequestGrid(){
   piGridFrame=requestAnimationFrame(function(){piGridFrame=0;piSizeGrids();});
 }
 window.addEventListener('resize',piRequestGrid);
+if(window.ResizeObserver){
+  var piGridObserver=new ResizeObserver(piRequestGrid);
+  ['results','serviceResults','libraryresults'].forEach(function(id){
+    if(el(id))piGridObserver.observe(el(id));
+  });
+}else if(window.MutationObserver){
+  var piGridVisibility=new MutationObserver(piRequestGrid);
+  ['discover','libPanel','discoverCatalog','results','serviceResults','libraryresults'].forEach(function(id){
+    if(el(id))piGridVisibility.observe(el(id),{attributes:true,attributeFilter:['hidden']});
+  });
+}
 window.addEventListener('orientationchange',piRequestGrid);
 var piShowPage=show, piDetailReturnScroll=null;
 show=function(id){

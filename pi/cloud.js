@@ -135,10 +135,13 @@ function piCloudSettings(){
   prefs.piLanguages=pref('piLanguages','en');
   prefs.piGenres=pref('piGenres','');
   prefs.piDismissed=pref('piDismissed',{});
+  var discovery=pref('pixaDiscoveryV1',{});
+  if(Object.keys(discovery).length)prefs.pixaDiscoveryV1=discovery;
   return prefs;
 }
 function piApplyCloudSettings(prefs){
   if(!prefs||typeof prefs!=='object')return;
+  if(prefs.pixaDiscoveryV1)putPref('pixaDiscoveryV1',pixaDiscovery.mergeSettings(pref('pixaDiscoveryV1',{}),prefs.pixaDiscoveryV1));
   ['piLanguages','piGenres','piDismissed','preferredProvider','posterMode','homeLayout','hideCompleted','shelfOrder','hiddenShelves']
     .forEach(function(key){if(Object.prototype.hasOwnProperty.call(prefs,key))putPref(key,prefs[key]);});
 }
@@ -190,9 +193,11 @@ function piSync(config,session){
         cursor=row.revision;received++;
         if(row.record_id==='@settings'){
           var remote=row.payload;
+          var combined=pixaDiscovery.mergeSettings(prefs.pixaDiscoveryV1,remote.prefs&&remote.prefs.pixaDiscoveryV1);
           if(remote.stamp>=settingsStamp||!knownSettings.stamp){
-            prefs=remote.prefs;settingsStamp=remote.stamp;
+            prefs=Object.assign({},remote.prefs);settingsStamp=remote.stamp;
           }
+          if(Object.keys(combined).length)prefs.pixaDiscoveryV1=combined;
           known[row.record_id]={revision:row.revision,text:piCloudText(remote.prefs),stamp:remote.stamp};
         }else{
           var record=piClean(row.payload);
@@ -278,7 +283,7 @@ piButton(piCloudCard,'Sync Now',piRunSync);
 var piSavedPref=putPref;
 putPref=function(key,value){
   piSavedPref(key,value);
-  if(/^(piLanguages|piGenres|piDismissed|preferredProvider|posterMode|homeLayout|hideCompleted|shelfOrder|hiddenShelves)$/.test(key))
+  if(/^(pixaDiscoveryV1|piLanguages|piGenres|piDismissed|preferredProvider|posterMode|homeLayout|hideCompleted|shelfOrder|hiddenShelves)$/.test(key))
     piCloudSchedule();
 };
 piCloudReadStatus().then(function(){piCloudSchedule(true);});

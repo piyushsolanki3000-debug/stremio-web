@@ -23,7 +23,11 @@ def edit(path, before, after):
     path.write_text(text.replace(before, after))
 
 shutil.copyfile(release / "brand/Pixa-App-Icon.png", tree / "pi/AppIcon.png")
-shutil.copyfile(release.parent / "pi/cloud.js", tree / "pi/cloud.js")
+for shared in ("cloud.js", "independence.js", "presentation.js", "collections.js", "discovery-core.js", "discovery-ui.js"):
+    shutil.copyfile(release.parent / "pi" / shared, tree / "pi" / shared)
+edit("pi/adapt.py", 'Path("pi/independence.js").read_text()', 'Path("pi/discovery-core.js").read_text() + "\\n" + Path("pi/independence.js").read_text()')
+edit("pi/adapt.py", 'Path("pi/collections.js").read_text() +', 'Path("pi/collections.js").read_text() + "\\n" + Path("pi/discovery-ui.js").read_text() +')
+
 shutil.copyfile(release / "finish.py", tree / "pixa-finish.py")
 shutil.copyfile(release / "release.json", tree / "pixa-release.json")
 
@@ -115,7 +119,7 @@ if platform == "mac":
          'python3 pi-macos/adapt.py "$resources" "$work/src" "$app/Contents"\npython3 pixa-finish.py mac "$resources" "$app/Contents" "$work/src"')
     edit(script, 'Stremio Lite PI', 'Pixa')
     edit(script, '= 0.6.0', '= ' + manifest["version"])
-    edit(script, 'Stremio-Lite-PI-0.6.0-Build1-macOS-arm64.dmg', 'Pixa-0.7.0-Build1-macOS-arm64.dmg')
+    edit(script, 'Stremio-Lite-PI-0.6.0-Build1-macOS-arm64.dmg', f'Pixa-{manifest["version"]}-Build1-macOS-arm64.dmg')
 else:
     script = "pi-phone/build.sh"
     edit(script, 'APP="Payload/Stremio Lite PI.app"', 'APP="Payload/Pixa.app"')
@@ -128,4 +132,4 @@ else:
          f'python3 pi-phone/adapt.py "$MODE" "$APP" .cache/pi\npython3 pixa-finish.py {platform} "$APP" "$APP" .cache/pi')
     if platform == "iphone":
         edit("pi-phone/smoke.cjs", "Version 0.6.0 · Project Independence · iPhone Build 5",
-             "Version 0.7.0 · Unified Native Edition · Build 1")
+             "Version 0.7.1 · Personalised Discovery Edition · Build 1")
