@@ -13,6 +13,7 @@
   var originalRail=piRail;
   piRail=function(root,title){
     var rail=originalRail(root,title);
+    if(el('homeCatalogs').contains(rail))rail.pixaRestoreX=homeOffsets[title]||0;
     putHeading(rail.parentNode);
     return rail;
   };
@@ -36,6 +37,7 @@
     },{rootMargin:'180px 0px'});
     observer.observe(target);
   }
+  var homeSignature='',homeOffsets=Object.create(null);
   var discover=el('discover'), catalog=el('discoverCatalog'), highlights=el('discoverHighlights');
   var categoryRows=node('div','',catalog), categoryKey='';
   catalog.classList.add('pixaCategories');
@@ -206,6 +208,10 @@
             rail.insertBefore(piCard(rail,title),sentinel);
           });
           done=page>=Math.min(Number(data.total_pages)||1,500);page++;
+          if(rail.pixaRestoreX){
+            rail.scrollLeft=rail.pixaRestoreX;
+            if(done||rail.scrollLeft>=rail.pixaRestoreX-1)rail.pixaRestoreX=0;
+          }
           busy=false;status.hidden=Object.keys(seen).length>0;
           status.textContent=done?'No matching titles.':'Loading…';
           if(done){stop();if(status.hidden===false&&!options.expanded)rail.parentNode.hidden=true;}
@@ -379,6 +385,10 @@
         var row=item.record;piCard(rail,Object.assign({},row,{id:row._id,quickResume:false}));
       });
       offset+=18;
+      if(rail.pixaRestoreX){
+        rail.scrollLeft=rail.pixaRestoreX;
+        if(offset>=records.length||rail.scrollLeft>=rail.pixaRestoreX-1)rail.pixaRestoreX=0;
+      }
     }
     lazy(rail,append);
     rail.addEventListener('scroll',function(){
@@ -390,6 +400,18 @@
     liteHomeBuildPending=false;
     ['featuredHome','homeWatchHistory','watchlistHome'].forEach(function(id){el(id).hidden=true;});
     var content=el('homeCatalogs');
+    var policy=pixaPolicy(), known=pixaLanguageCache();
+    var equivalent=JSON.stringify([tmdbKey(),pixaSettings(),policy.languages,policy.unknown,
+      pref('piDismissed',{}),pref('piGenres',''),pref('hideCompleted',true),Math.floor(Date.now()/86400000),
+      libraryItems.map(function(row){
+        return [row._id,row._mtime,pixaDiscovery.eligible(row.piOriginalLanguage||known[row._id],policy.languages,policy.unknown)];
+      })]);
+    if(equivalent===homeSignature&&content.children.length)return;
+    homeSignature=equivalent;
+    Array.prototype.forEach.call(content.querySelectorAll('[data-shelf]'),function(shelf){
+      var rail=shelf.querySelector('.shelfRow');
+      if(rail)homeOffsets[shelf.dataset.shelf]=rail.scrollLeft||rail.pixaRestoreX||0;
+    });
     content.textContent='';
     var fragment=node('div','',content), tasks={
       'Recommended Movies':function(root){catalogueRow(root,{name:'Recommended Movies',kind:'movie',path:'discover/movie?sort_by=popularity.desc',recommend:true});},

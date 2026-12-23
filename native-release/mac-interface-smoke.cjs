@@ -93,7 +93,7 @@ const {webkit, chromium}=require('playwright-core');
     assert.ok(cover.width>=334&&cover.width<=338);
     await capture('home');
     const watchedRail=page.locator('[data-shelf="Watched Movies"] .shelfRow');
-    await watchedRail.scrollIntoViewIfNeeded();
+    await page.evaluate(()=>document.querySelector('[data-shelf="Watched Movies"] .shelfRow').scrollIntoView());
     await watchedRail.locator('button').first().waitFor();
     assert.equal(await watchedRail.locator('button').count(),18);
     await watchedRail.evaluate(rail=>{rail.scrollLeft=rail.scrollWidth;rail.dispatchEvent(new Event('scroll'));});
