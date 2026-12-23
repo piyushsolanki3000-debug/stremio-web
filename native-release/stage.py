@@ -110,6 +110,7 @@ edit("pi/independence.js", "if(!error&&typeof piCloudSchedule==='function')piClo
       piCloudSchedule(urgent===true);
     }""")
 if platform == "mac":
+    shutil.copyfile(tree / "native/AppIcon.png", tree / "pi/AppIcon.png")
     for asset in ("mac-interface.js", "mac-interface.css", "mac-library.js"):
         shutil.copyfile(release / asset, tree / asset)
     edit("macos/SLMacPlatform.m", 'initWithTitle:@"Stremio Lite"', 'initWithTitle:@"Pixa"')
@@ -121,7 +122,8 @@ if platform == "mac":
          'python3 pi-macos/adapt.py "$resources" "$work/src" "$app/Contents"\npython3 pixa-finish.py mac "$resources" "$app/Contents" "$work/src"')
     edit(script, 'Stremio Lite PI', 'Pixa')
     edit(script, '= 0.6.0', '= ' + manifest["version"])
-    edit(script, 'Stremio-Lite-PI-0.6.0-Build1-macOS-arm64.dmg', f'Pixa-{manifest["version"]}-Build1-macOS-arm64.dmg')
+    edit(script, 'CFBundleVersion raw "$app/Contents/Info.plist")" = 1', 'CFBundleVersion raw "$app/Contents/Info.plist")" = 2')
+    edit(script, 'Stremio-Lite-PI-0.6.0-Build1-macOS-arm64.dmg', f'Pixa-{manifest["version"]}-Build{manifest["build"]}-macOS-arm64.dmg')
 else:
     script = "pi-phone/build.sh"
     edit(script, 'APP="Payload/Stremio Lite PI.app"', 'APP="Payload/Pixa.app"')

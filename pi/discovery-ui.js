@@ -150,7 +150,7 @@ function pixaProviders(done,requestedRegion){
       if(error)failed=true;
       (data&&data.results||[]).forEach(function(row){
         if(!rows.some(function(entry){return entry.id===row.provider_id;}))
-          rows.push({id:row.provider_id,name:row.provider_name,region:region});
+          rows.push({id:row.provider_id,name:row.provider_name,region:region,logo:row.logo_path});
       });
       if(--pending)return;
       if(rows.length||!failed)cached.rows=rows;
@@ -160,7 +160,7 @@ function pixaProviders(done,requestedRegion){
   });
 }
 function pixaSelectedProviders(rows){
-  var defaults=/^(Netflix|HBO Max|Max|Disney Plus|Hulu|Amazon Prime Video|Apple TV Plus|Paramount Plus|Peacock Premium|AMC\+|Starz)$/i;
+  var defaults=/^(Netflix|HBO Max|Max|Disney(?: Plus|\+)|Hulu|(?:Amazon )?Prime Video|Apple TV(?: Plus|\+)?|Paramount(?: Plus|\+)|Peacock(?: Premium)?|AMC\+|Starz)$/i;
   var list=pixaSetting('providers',null);
   return rows.filter(function(entry){return list?list.indexOf(String(entry.id))>=0:defaults.test(entry.name);}).slice(0,10);
 }

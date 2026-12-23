@@ -35,3 +35,10 @@ body #libPanel .pixaTabs{justify-content:flex-start!important}
 body .discoverHeader .pixaSearchShortcut{margin-left:12px!important;padding-inline:8px!important}
 body #discover #discoverHighlights .discoverShelf{margin-bottom:25px!important;}
 body :is(#pixaMacDestination,#discoverCatalog,#homeCatalogs) .pixaRailEnd{flex:0 0 1px;min-width:1px}
+body .pixaProviders{align-items:stretch!important}
+body button.pixaProviderTile{flex:0 0 151px;min-height:84px;border:1px solid #333;border-radius:8px!important;
+  display:flex;flex-direction:row-reverse;align-items:center;justify-content:center;gap:10px;
+  background:#181818!important;padding:10px!important;text-align:left;white-space:normal;font-size:13px}
+body button.pixaProviderTile:hover{background:#2b2b2b!important;border-color:#555}
+body .pixaProviderTile img{width:32px;height:32px;object-fit:contain;border-radius:5px}
+body #brandHome img{object-fit:contain;vertical-align:middle}

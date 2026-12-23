@@ -31,7 +31,7 @@ if platform == "ipad":
     html = html.replace("resumeVideo:row.state.video_id,quickResume:true", "resumeVideo:row.state.video_id,quickResume:false")
 
 html = re.sub(r"Version 0\.\d+\.\d+ · Project Independence · [^<]{1,70}(?=</small>)",
-              'Version 0.7.1 · Personalised Discovery Edition · Build 1', html)
+              'Version 0.7.1 · Personalised Interface Refinement Edition · Build 2', html)
 html = html.replace("Stremio Lite PI", "Pixa").replace("Stremio Lite Home", "Pixa Home")
 html = html.replace("<h1>Stremio Lite</h1>", "<h1>Pixa</h1>").replace(" Stremio Lite</a>", " Pixa</a>")
 html = html.replace("<title>Stremio Lite</title>", "<title>Pixa</title>")
@@ -97,7 +97,7 @@ else:
                         "window.piMacForeground=function(){piCloudSchedule(true);};")
 about = """var pixaAbout=piSettingsCard('About Pixa');
 node('p','Your Personal Media Hub',pixaAbout);
-node('p','Version 0.7.1 · Personalised Discovery Edition · Build 1',pixaAbout);
+node('p','Version 0.7.1 · Personalised Interface Refinement Edition · Build 2',pixaAbout);
 """
 assert html.count("var saved=piProfile;") == 1
 html = html.replace("var saved=piProfile;", about + "var saved=piProfile;")
@@ -136,6 +136,10 @@ if platform == "mac":
       if(!retry&&rail.scrollWidth-rail.scrollLeft-rail.clientWidth<180)load();
     },{passive:true});""")
     html = html[:begin] + feed + html[end:]
+    (resources / "Lite/PixaMacIcon.png").write_bytes(Path("native/AppIcon.png").read_bytes())
+    html = html.replace('<span>◆</span> Pixa', '<img src="PixaMacIcon.png" alt="" width="22" height="22"> Pixa')
+    html = html.replace("node('p','Your Personal Media Hub',pixaAbout);",
+                        "var pixaAboutIcon=node('img','',pixaAbout);pixaAboutIcon.src='PixaMacIcon.png';pixaAboutIcon.alt='Pixa';pixaAboutIcon.width=64;node('p','Your Personal Media Hub',pixaAbout);")
     css = Path("mac-interface.css").read_text()
     js = "\n".join(Path(name).read_text() for name in ("mac-interface.js", "mac-library.js"))
     html = html.replace("</head>", "<style>" + css + "</style></head>")
