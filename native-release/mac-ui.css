@@ -131,13 +131,11 @@ body :is(.piMediaCard, .discoverCard, .tile, .relatedCard, .actorTitle):hover {
   transform: translateY(-2px);
 }
 body :is(.piArtFrame, .discoverArt, .relatedCard img, .shelfRow > .tile > img) {
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.34);
-  border: 1px solid var(--pixa-border);
-  transition: border-color 160ms ease, box-shadow 160ms ease;
+  box-shadow: 0 0 0 1px var(--pixa-border), 0 6px 18px rgba(0, 0, 0, 0.34);
+  transition: box-shadow 160ms ease;
 }
 body :is(.piMediaCard, .discoverCard, .tile, .relatedCard, .actorTitle):hover :is(.piArtFrame, .discoverArt, img) {
-  border-color: rgba(116, 60, 245, 0.55);
-  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.48);
+  box-shadow: 0 0 0 1px rgba(116, 60, 245, 0.55), 0 10px 24px rgba(0, 0, 0, 0.48);
 }
 
 /* Home & Continue Watching polish */
@@ -428,7 +426,9 @@ body.detailView #detail .relatedCard .litePosterFallback {
 #homeSearchPanel #homeSearchResults .piSearchPoster .piArtFrame {
   width: 100% !important;
   height: auto !important;
+  padding-bottom: 0 !important;
   aspect-ratio: 2 / 3;
+  flex: 0 0 auto;
   position: relative;
   overflow: hidden;
   border-radius: var(--mac-art-radius);

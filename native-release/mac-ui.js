@@ -234,7 +234,8 @@
   }
 
   // Override runHomeSearch so all existing callers (segments, recent searches, smoke tests) reuse it.
-  window.runHomeSearch = function() { executeSearch(); };
+  runHomeSearch = function() { executeSearch(); };
+  window.runHomeSearch = runHomeSearch;
 
   // Wire debounced input, guarded recent history, and Esc / ArrowDown UX on #homeSearch.
   var input = el('homeSearch');
