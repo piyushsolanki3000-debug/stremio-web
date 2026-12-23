@@ -3,7 +3,7 @@ set -euxo pipefail
 
 MODE="${1:?Use phone or migration}"
 case "$MODE" in
-  phone) SUFFIX=Build2-iPhone; DEVICE=iphone; MINIMUM=16.0; BUNDLE=com.stremiolite.pi.iphone ;;
+  phone) SUFFIX=Build3-iPhone; DEVICE=iphone; MINIMUM=16.0; BUNDLE=com.stremiolite.pi.iphone ;;
   migration) SUFFIX=Build8-iPad-Migration; DEVICE=ipad; MINIMUM=12.0; BUNDLE=com.stremiolite.pi ;;
   *) exit 2 ;;
 esac
@@ -17,6 +17,11 @@ mkdir -p .cache/pi
 python3 native/bundle-lite.py "$APP/Lite/index.html"
 python3 pi/adapt.py "$APP" .cache/pi/main.m
 python3 pi-phone/adapt.py "$MODE" "$APP" .cache/pi
+PLAYER_DIR=native
+if [[ "$MODE" = phone ]]; then
+  python3 pi-phone/player-layout.py .cache/pi
+  PLAYER_DIR=.cache/pi
+fi
 cp native/trailer-config.json native/account-bridge.js native/StremIOS-LICENSE.txt Resources/ThirdPartyNotices.txt "$APP/"
 cp LICENSE.md "$APP/Stremio-Web-LICENSE.md"
 if [[ "$MODE" = phone ]]; then
@@ -33,7 +38,7 @@ xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min="$MINIMUM" \
   -fobjc-arc -Werror=unguarded-availability -framework UIKit -framework WebKit \
   -framework CoreGraphics -framework ImageIO -framework AVFoundation -framework AVKit -framework CoreMedia -framework MediaToolbox -framework MediaPlayer -framework VideoToolbox -framework QuartzCore \
   -F "$(dirname "$VLC")" -framework MobileVLCKit -Wl,-rpath,@executable_path/Frameworks \
-  -I native -I pi -I pi-phone -framework Security -lsqlite3 .cache/pi/main.m .cache/pi/PIStore.m pi-phone/PITransfer.m pi/PISubtitles.m pi/PIArtwork.m .cache/pi/SLTrailer.m native/SLPlayer.m native/SLPlaybackChrome.m native/SLDownloads.m native/SLAudioSampler.m native/MSPlaybackPolicy.c native/SLContainerProbe.c native/SLBatteryPolicy.c -o "$APP/StremioLite"
+  -I native -I pi -I pi-phone -framework Security -lsqlite3 .cache/pi/main.m .cache/pi/PIStore.m pi-phone/PITransfer.m pi/PISubtitles.m pi/PIArtwork.m .cache/pi/SLTrailer.m "$PLAYER_DIR/SLPlayer.m" "$PLAYER_DIR/SLPlaybackChrome.m" native/SLDownloads.m native/SLAudioSampler.m native/MSPlaybackPolicy.c native/SLContainerProbe.c native/SLBatteryPolicy.c -o "$APP/StremioLite"
 sh native/embed-vlckit.sh "$VLC" "$APP"
 plutil -lint "$APP/Info.plist"
 test "$(plutil -extract MinimumOSVersion raw "$APP/Info.plist")" = "$MINIMUM"

@@ -9,14 +9,28 @@ const {chromium,webkit}=require('playwright-core');
     const page=await browser.newPage({viewport:{width:393,height:852},hasTouch:true});
     const errors=[];
     const html=fs.readFileSync(process.argv[2],'utf8').replace('var saved=piProfile;',
-      'window.fixtureState=()=>({addons:addons.map(x=>x.url),quality:pref("piPhoneQuality","1080p")});var saved=piProfile;');
+      'window.fixtureBrowse=browseTmdbRows;window.fixtureDetail=detail;window.fixtureState=()=>({addons:addons.map(x=>x.url),quality:pref("piPhoneQuality","1080p")});var saved=piProfile;');
     page.on('pageerror',error=>errors.push(error.message));
     await page.route('**/*',route=>{
       const url=new URL(route.request().url());
       if(url.hostname==='pi.test')return route.fulfill({contentType:'text/html',body:html});
+      if(url.hostname==='image.tmdb.org'){
+        const svg='<svg xmlns="http://www.w3.org/2000/svg" width="160" height="240"><rect width="160" height="240" fill="#374452"/><circle cx="80" cy="96" r="51" fill="#738d91"/><path d="M0 230L95 107L160 200V240H0Z" fill="#354c4f"/></svg>';
+        return route.fulfill({contentType:'image/svg+xml',body:svg});
+      }
       if(url.hostname==='api.themoviedb.org'){
-        return route.fulfill({json:{results:Array.from({length:5},(_,index)=>({
-          id:index+1, name:'Person '+(index+1), media_type:'person', profile_path:null
+        const path=url.pathname;
+        if(path.endsWith('/find/tt0000011'))return route.fulfill({json:{tv_results:[{id:9}]}});
+        if(path.endsWith('/find/tt0000022'))return route.fulfill({json:{movie_results:[{id:8}]}});
+        const title='Fixture title with a long name for mobile wrapping';
+        if(path.endsWith('/movie/8'))return route.fulfill({json:{id:8,title,overview:'A synthetic movie detail fixture.',genres:[],poster_path:'/fixture.svg',backdrop_path:'/backdrop.svg'}});
+        if(path.endsWith('/tv/9'))return route.fulfill({json:{id:9,name:title,overview:'A synthetic series detail fixture.',genres:[],seasons:[{season_number:1}],poster_path:'/fixture.svg',backdrop_path:'/backdrop.svg'}});
+        if(path.includes('/tv/9/season/'))return route.fulfill({json:{episodes:[{episode_number:1,name:'Fixture episode',air_date:'2023-01-01'}]}});
+        const people=path.includes('/person/');
+        return route.fulfill({json:{total_pages:1,results:Array.from({length:5},(_,index)=>({
+          id:index+100,name:(people?'Person ':'Fixture ')+(index+1),title:people?undefined:'Fixture '+(index+1),
+          media_type:people?'person':path.includes('/tv')?'tv':'movie',poster_path:people?undefined:'/fixture.svg',
+          profile_path:people&&index<4?'/fixture.svg':null,release_date:'2024-01-01',vote_average:7,vote_count:1400
         }))}});
       }
       return route.abort();
@@ -67,7 +81,7 @@ const {chromium,webkit}=require('playwright-core');
       await page.getByRole('button',{name:label,exact:true}).click();
       await page.getByText('Service configuration saved and verified.',{exact:false}).waitFor();
     }
-    assert.match(await page.locator('#liteHeaderInfo').textContent(),/Version 0.6.0 · Project Independence · iPhone Build 2/);
+    assert.match(await page.locator('#liteHeaderInfo').textContent(),/Version 0.6.0 · Project Independence · iPhone Build 3/);
     await preview(payload);
     assert.deepEqual(await page.evaluate(()=>window.fixtureStore),{});
     await apply();
@@ -101,7 +115,55 @@ const {chromium,webkit}=require('playwright-core');
     await page.reload({waitUntil:'load'});
     await page.waitForFunction(()=>window.fixtureState().addons.length===2);
     assert.deepEqual((await page.evaluate(()=>window.fixtureStore)).addons,merged.addons);
-    await page.evaluate(()=>document.getElementById('homeSearchToggle').click());
+    async function capture(name){
+      if(!process.env.PI_CAPTURE_DIR)return;
+      fs.mkdirSync(process.env.PI_CAPTURE_DIR,{recursive:true});
+      await page.evaluate(()=>window.scrollTo(0,0));
+      await page.screenshot({path:process.env.PI_CAPTURE_DIR+'/iphone-'+name+'.png'});
+    }
+    async function tap(id){await page.locator('#'+id).evaluate(button=>button.click());}
+    async function cardWidth(selector){
+      const cards=page.locator(selector);
+      await cards.first().waitFor();
+      const frames=await cards.evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().toJSON()));
+      assert.ok(frames.every(frame=>Math.abs(frame.width-frames[0].width)<1));
+      return frames[0].width;
+    }
+    await tap('homeNav');
+    const posterWidth=await cardWidth('#homePanel .shelfRow>.piMediaCard:visible');
+    assert.ok(posterWidth>105&&posterWidth<120,posterWidth);
+    await capture('home');
+    await tap('discoverNav');
+    await tap('discoverHighlightsButton');
+    await capture('discover-highlights');
+    await tap('discoverCatalogButton');
+    await page.evaluate(()=>window.fixtureBrowse('movie/popular','movie',document.getElementById('serviceResults')));
+    assert.ok(Math.abs(await cardWidth('#serviceResults .tile:visible')-posterWidth)<2);
+    await capture('discover-category');
+    await page.evaluate(()=>{
+      const store=window.fixtureStore;
+      store.library=Array.from({length:5},(_,index)=>({
+        _id:'tt00000'+(22+index),name:'Library title '+(index+1),type:'movie',
+        poster:'https://image.tmdb.org/t/p/w342/fixture.svg',piLiked:true,piPreference:'liked',state:{}
+      }));
+      sessionStorage.setItem('fixture-store',JSON.stringify(store));
+    });
+    await page.reload({waitUntil:'load'});
+    await tap('libNav');
+    assert.ok(Math.abs(await cardWidth('#libraryresults .tile:visible')-posterWidth)<2);
+    await capture('library');
+    await page.getByRole('button',{name:'Liked',exact:true}).click();
+    assert.ok(Math.abs(await cardWidth('.piPosterGrid .piMediaCard:visible')-posterWidth)<2);
+    await capture('liked');
+    for(const [kind,id] of [['movie','tt0000022'],['series','tt0000011']]){
+      await page.evaluate(([kind,id])=>window.fixtureDetail({id,type:kind,name:'Fixture title'}),[kind,id]);
+      await page.locator('#detail .heroActions .piPreference').waitFor();
+      await capture(kind+'-title');
+    }
+    await tap('homeSearchToggle');
+    await page.locator('#liteSearchSegments').getByRole('button',{name:'All',exact:true}).click();
+    await page.locator('#homeSearchResults .piArtFrame').first().waitFor();
+    await capture('search');
     await page.locator('#liteSearchSegments').getByRole('button',{name:'People'}).click();
     await page.waitForFunction(()=>document.querySelectorAll('.piSearchPerson').length===5);
     const widths=await page.locator('.piSearchPerson .piArtFrame').evaluateAll(frames=>
@@ -115,10 +177,12 @@ const {chromium,webkit}=require('playwright-core');
     assert.ok(tabBar.y>780&&tabBar.y+tabBar.height<=852);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),393);
     assert.deepEqual(errors,[]);
-    if(process.env.PI_CAPTURE_DIR){
-      fs.mkdirSync(process.env.PI_CAPTURE_DIR,{recursive:true});
-      await page.screenshot({path:process.env.PI_CAPTURE_DIR+'/iphone-search.png'});
-    }
+    await capture('people');
+    await page.setViewportSize({width:320,height:568});
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),320);
+    const compact=await cardWidth('.piSearchPerson .piArtFrame:visible');
+    assert.ok(compact>85&&compact<100,compact);
+    await capture('people-compact');
     console.log('Phone onboarding, configuration handoff without session tokens, five-tab navigation and People grid passed.');
   }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

@@ -34,3 +34,92 @@
 .piPhone .piSearchPerson .piArtFrame:not(:has(.piArtReady))::after{
   content:'';position:absolute;top:40%;left:38%;width:24%;height:24%;border-radius:50%;background:#333
 }
+
+/* The phone uses one three-column measure for shelves and grids. The native
+   web view is already inset to the device safe area. */
+.piPhone {
+  --phone-gutter:16px;
+  --phone-gap:9px;
+  --phone-poster:calc((100vw - var(--phone-gutter) * 2 - var(--phone-gap) * 2) / 3);
+  --phone-poster-height:calc(var(--phone-poster) * 1.5);
+  --phone-radius:7px;
+}
+.piPhone body:not(.cleanPlayer) {box-sizing:border-box;padding-inline:var(--phone-gutter)!important;padding-bottom:78px!important}
+.piPhone body.liteTopNavigation:not(.signInView):not(.cleanPlayer)>header{min-height:0!important;padding:6px 0!important;margin:0!important}
+.piPhone body.liteTopNavigation>header h1{font-size:21px!important;margin:0!important}
+.piPhone body.liteTopNavigation #homePanel{padding-top:7px!important}
+.piPhone body:not(.cleanPlayer):not(.signInView) #liteMainNav{bottom:4px!important}
+.piPhone #homeSearchResults .liteTrendingGrid{grid-gap:var(--phone-gap)}
+.piPhone body:not(.cleanPlayer) :is(#discover,#homePanel,#libPanel,#homeSearchPanel,#detail){width:100%;max-width:none;box-sizing:border-box}
+
+.piPhone body :is(#results,#serviceResults,#libraryresults,.piPosterGrid){
+  grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:var(--phone-gap)!important;
+}
+.piPhone body :is(#results,#serviceResults,#libraryresults,.piPosterGrid):not([hidden]){display:grid!important}
+.piPhone body :is(#results,#serviceResults,#libraryresults)>.tile,.piPhone body .piPosterGrid>div{
+  width:100%!important;min-width:0!important;max-width:none!important;
+  padding:0!important;margin:0!important;min-height:0!important;height:auto!important;box-sizing:border-box;
+  border:0!important;background:transparent!important;box-shadow:none!important;border-radius:var(--phone-radius)!important;
+}
+.piPhone body :is(#results,#serviceResults,#libraryresults)>.tile>img{
+  width:100%!important;min-width:0!important;max-width:none!important;height:auto!important;
+  max-height:none!important;display:block!important;aspect-ratio:2/3;object-fit:cover!important;
+  padding:0!important;margin:0!important;border-radius:var(--phone-radius)!important;
+}
+.piPhone body :is(#results,#serviceResults,#libraryresults,.piPosterGrid)>:is(p,h3,h4,button:not(.tile)){
+  grid-column:1/-1;
+}
+.piPhone body :is(.shelfRow,.relatedList,.actorTitles,#discover .discoverRail){gap:var(--phone-gap)}
+.piPhone body :is(.shelfRow>.tile,.shelfRow>.homeExtraTile,.actorPanel .actorTitle),
+.piPhone body.detailView #detail .relatedSection .relatedList .relatedCard,
+.piPhone body #discover .discoverRail .discoverCard:not(.discoverWide){
+  flex:0 0 var(--phone-poster)!important;width:var(--phone-poster)!important;
+  min-width:var(--phone-poster)!important;max-width:var(--phone-poster)!important;
+  height:auto!important;min-height:0!important;margin:0!important;padding:0!important;box-sizing:border-box;
+}
+.piPhone body .piPosterGrid .homeExtraTile{width:100%!important}
+.piPhone body #discover .discoverRail{--discover-card-width:var(--phone-poster)}
+.piPhone body .actorPanel .actorTitle .piArtFrame{
+  height:var(--phone-poster-height);padding:0
+}
+.piPhone body .shelfRow>.tile>img,.piPhone body.detailView #detail .relatedSection .relatedList .relatedCard img,
+.piPhone body #discover .discoverCard:not(.discoverWide) .discoverArt{
+  width:var(--phone-poster)!important;min-width:0!important;max-width:none!important;
+  height:var(--phone-poster-height)!important;min-height:0!important;max-height:none!important;
+  object-fit:cover!important;border-radius:var(--phone-radius)!important;
+}
+.piPhone .piArtFrame{border-radius:var(--phone-radius)}
+/* Continue Watching retains landscape art, with a compact 16:9 card. */
+.piPhone body #continueList .resumeTile{width:calc(var(--phone-poster) * 1.65)!important;flex-basis:calc(var(--phone-poster) * 1.65)!important}
+.piPhone body #continueList .resumeCover,.piPhone body #continueList .resumeCover img{
+  width:100%!important;height:auto!important;aspect-ratio:16/9
+}
+
+.piPhone body #libPanel .libraryTop:not([hidden]){flex-wrap:wrap;gap:6px;margin:8px 0}
+.piPhone body #libPanel .librarySwitch{margin:0;max-width:none;min-width:0;flex:1 1 152px}
+.piPhone body #libPanel .librarySwitch button{white-space:nowrap;padding-inline:6px!important;min-height:38px!important}
+.piPhone body #libPanel .librarySortRow{margin:0!important}
+.piPhone body #libPanel .libraryTop select:not(#librarySort){min-width:0;max-width:100%;min-height:38px;padding-inline:8px}
+.piPhone body #libPanel .piLibrarySegment{gap:6px}
+.piPhone body #discover :is(select,.piCollectionSelect){width:auto;max-width:100%;min-height:42px;margin-block:4px}
+.piPhone body #discover :is(#discoverHighlightsButton,#discoverCatalogButton){min-width:0;min-height:44px!important;padding:6px 12px!important}
+
+.piPhone body.detailView #detail{overflow:visible!important;border-radius:0!important}
+.piPhone body.detailView #detail .titleHero .movieInfo > .frontBackdrop{
+  width:100vw!important;margin-inline:calc(50% - 50vw)!important;height:auto!important;
+  padding:0!important;aspect-ratio:16/9;border-radius:0!important
+}
+.piPhone body.detailView #detail .frontMetadata{min-width:0;padding-inline:0!important}
+.piPhone body.detailView #detail :is(.frontMetadata,.movieInfo){overflow-wrap:anywhere}
+.piPhone body.detailView #detail .heroActions{display:flex!important;flex-wrap:wrap;align-items:center;justify-content:flex-start!important;gap:7px!important}
+.piPhone body.detailView #detail .heroActions button.heroResume{
+  flex:0 0 auto!important;min-width:0!important;width:auto!important;min-height:44px!important;margin:0!important;padding:0 13px!important;
+}
+html.piPhone body.detailView.compactTitleActions #detail .heroActions button:is(.libraryIcon,.heroDownload,.piCircle){
+  width:44px!important;min-width:44px!important;height:44px!important;min-height:44px!important;
+  flex:0 0 44px!important;margin:0!important;padding:0!important
+}
+.piPhone body.detailView #detail :is(.relatedList,.castList,.extrasList,.seasonTabs,.episodeList){
+  scroll-padding-inline:var(--phone-gutter);
+}
+@media(max-width:359px){.piPhone{--phone-gutter:14px;--phone-gap:8px}}

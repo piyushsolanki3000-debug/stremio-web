@@ -16,7 +16,7 @@ def change(source, marker, replacement):
     return source.replace(marker, replacement, 1)
 
 info = plistlib.loads(Path("pi/Info.plist").read_bytes())
-phone_build = "2"
+phone_build = "3"
 label = f"iPhone Build {phone_build}" if mode == "phone" else "iPad Build 8 · Configuration Transfer"
 html = change(html, "Project Independence · Build 7", "Project Independence · " + label)
 transfer = Path("pi-phone/transfer.js").read_text()
