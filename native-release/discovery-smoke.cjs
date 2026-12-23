@@ -30,6 +30,7 @@ const {webkit, chromium}=require('playwright-core');
       ]}});
     });
     await page.addInitScript(()=>{
+      localStorage.setItem('liteTmdbKey','11111111111111111111111111111111');
       const library=[{_id:'tt0000123',type:'movie',name:'Personal Hindi film',piOriginalLanguage:'hi',piLiked:true,
         poster:'https://image.tmdb.org/t/p/w342/a.svg',state:{video_id:'tt0000123',timeOffset:140000,duration:240000}}];
       const settings={libraryGet:library,addonsGet:[],tmdbGet:{key:'11111111111111111111111111111111'}};
@@ -42,10 +43,9 @@ const {webkit, chromium}=require('playwright-core');
     const capture=async name=>{if(process.env.PI_CAPTURE_DIR)await page.screenshot({path:process.env.PI_CAPTURE_DIR+'/pixa71-'+name+'.png'});};
     await page.locator('#homeCatalogs .piMediaCard').first().waitFor();
     await capture('home');
-    await page.evaluate(()=>pixaFixture.show('discover'));
+    await page.locator('#discoverNav').evaluate(button=>button.click());
     await page.locator('#discoverCatalogButton').click();
-    await page.getByText('Critically Acclaimed Thrillers',{exact:true}).or(page.getByText('Hollywood Classics',{exact:true}))
-      .or(page.getByText('Science Fiction Essentials',{exact:true})).first().waitFor();
+    await page.locator('#discoverCatalog section .homeShelf h2').first().waitFor();
     await capture('categories');
     await page.getByRole('button',{name:'Streaming Services',exact:true}).click();
     await page.getByRole('button',{name:'Netflix',exact:true}).click();
@@ -53,7 +53,7 @@ const {webkit, chromium}=require('playwright-core');
     assert.equal(await page.locator('#discover .piPosterGrid').getByRole('button',{name:'Excluded Hindi title'}).count(),0);
     assert.ok(urls.some(url=>url.searchParams.get('watch_region')==='US'&&url.searchParams.get('with_watch_providers')==='8'));
     await capture('provider');
-    await page.evaluate(()=>pixaFixture.show('library'));
+    await page.locator('#libNav').evaluate(button=>button.click());
     await page.locator('#libPanel').getByRole('button',{name:'Personal Hindi film'}).first().waitFor();
     await capture('library');
     await page.getByRole('button',{name:'Release Calendar',exact:true}).click();

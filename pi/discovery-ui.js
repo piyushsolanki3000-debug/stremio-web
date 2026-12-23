@@ -153,6 +153,13 @@ function pixaHomeShelves(root){
     var collection=piPersonalCollections()[0];
     if(collection)piFill(piRail(root,'Personalised Picks'),collection.kind,collection.path,true,true);
   }
+  if(tmdbKey()&&typeof pixaNetworks!=='undefined')pixaNetworks.filter(function(entry){
+    return pixaSetting('networks',[]).indexOf(entry.id)>=0;
+  }).forEach(function(entry){
+    var rail=piRail(root,entry.name+' · Network');
+    piButton(rail.parentNode.querySelector('h2'),'See All',function(){pixaOpenHub(entry,true);});
+    piFill(rail,'tv',pixaDiscovery.query('tv',pixaRegion(),entry.id,true).replace(/&page=1$/,''),false,true);
+  });
   order();
   var first=root.firstChild;
   if(!tmdbKey())return;
@@ -201,6 +208,7 @@ function pixaLibraryRows(parent){
     return Date.now()-Date.parse(row._mtime||row._ctime)>90*86400000;
   }));
 }
+var pixaReleaseCache=Object.create(null);
 function pixaCalendar(){
   var page=el('pixaCalendar');
   page.hidden=false;page.textContent='';
@@ -215,14 +223,30 @@ function pixaCalendar(){
     var media={id:row._id,type:row.type};
     tmdbFind(media,function(error,match){
       if(error||!match||!match.id)return complete(error);
-      tmdb(piKind(media)+'/'+match.id+(row.type==='movie'?'?append_to_response=release_dates':''),complete);
+      var path=piKind(media)+'/'+match.id+(row.type==='movie'?'?append_to_response=release_dates':'');
+      var cached=pixaReleaseCache[path];
+      if(cached&&Date.now()-cached.at<900000)return complete(null,cached.record);
+      tmdb(path,function(failure,record){
+        if(!failure&&record){
+          if(Object.keys(pixaReleaseCache).length>=30)delete pixaReleaseCache[Object.keys(pixaReleaseCache)[0]];
+          pixaReleaseCache[path]={at:Date.now(),record:record};
+        }
+        complete(failure,record);
+      });
     });
     function complete(error,record){
       if(!error&&record&&record.id){
         var region=pixaSetting('releaseRegion',pixaRegion());
         var dates=record.release_dates&&record.release_dates.results||[];
         var local=dates.filter(function(item){return item.iso_3166_1===region;})[0];
-        var fields=row.type==='series'?[record.next_episode_to_air&&record.next_episode_to_air.air_date]:
+        var upcoming=record.next_episode_to_air, recent=record.last_episode_to_air;
+        if(row.type==='series'&&recent&&recent.air_date&&recent.air_date<=today&&
+           Date.parse(today)-Date.parse(recent.air_date)<=14*86400000&&
+           (!row.piEpisodes||row.piEpisodes[row._id+':'+recent.season_number+':'+recent.episode_number]!==true)&&
+           !(row.state&&row.state.lastWatched&&row.state.lastWatched.slice(0,10)>=recent.air_date)){
+          results.push({date:recent.air_date,row:row,recent:true});
+        }
+        var fields=row.type==='series'?[upcoming&&upcoming.air_date]:
           (local?local.release_dates.map(function(item){return String(item.release_date).slice(0,10);}):[]);
         fields=fields.filter(function(date){return typeof date==='string'&&date>=today;}).sort().slice(0,1);
         fields.forEach(function(date){
@@ -234,7 +258,7 @@ function pixaCalendar(){
         var last='';
         results.forEach(function(item){
           var days=(Date.parse(item.date)-Date.parse(today))/86400000;
-          var bucket=days===0?'Today':days<7?'This Week':days<14?'Next Week':'Later';
+          var bucket=item.recent?'Recently Aired · Not Marked Watched':days===0?'Today':days<7?'This Week':days<14?'Next Week':'Later';
           if(bucket!==last){node('h4',bucket,holder);last=bucket;}
           piButton(holder,item.date+' · '+item.row.name,function(){detail(Object.assign({},item.row,{id:item.row._id}));});
         });
@@ -270,6 +294,9 @@ pixaInput(pixaContent,'Recommendation languages',pref('piLanguages','en'),functi
 pixaInput(pixaContent,'Preferred genres',pref('piGenres',''),function(value){pixaSet('genres',value.slice(0,200));});
 pixaInput(pixaContent,'Excluded TMDB genre IDs',pixaSetting('excludedGenres',''),function(value){
   pixaSet('excludedGenres',pixaDiscovery.codes(value,/^\d+$/).join(','));
+});
+pixaInput(pixaContent,'Preferred production regions',pixaSetting('productionRegions',''),function(value){
+  pixaSet('productionRegions',pixaDiscovery.codes(value.toUpperCase(),/^[A-Z]{2}$/).join(','));
 });
 pixaCheck(pixaContent,'Allow unknown original languages',pixaSetting('unknownLanguage',false),function(value){pixaSet('unknownLanguage',value);});
 pixaCheck(pixaContent,'Hide completed movies in recommendations',pref('hideCompleted',true),function(value){
@@ -309,6 +336,14 @@ function pixaRenderHomeSettings(){
 var pixaProviderSettings=node('div','',pixaContent);
 pixaContent.piRender=function(){
   pixaRenderHomeSettings();pixaProviderSettings.textContent='';
+  node('h4','Preferred television networks',pixaProviderSettings);
+  var networks=pixaSetting('networks',[]);
+  pixaNetworks.forEach(function(entry){
+    pixaCheck(pixaProviderSettings,entry.name,networks.indexOf(entry.id)>=0,function(on){
+      networks=networks.filter(function(id){return id!==entry.id;});
+      if(on)networks.push(entry.id);pixaSet('networks',networks);
+    });
+  });
   node('h4','Preferred streaming services',pixaProviderSettings);
   var group=node('div','',pixaProviderSettings);
   pixaProviders(function(rows){
@@ -384,7 +419,7 @@ el('discoverCatalogButton').addEventListener('click',function(){
     ['British Crime and Mystery','tv','with_origin_country=GB&with_genres=80,9648'],
     ['Movies Under 90 Minutes','movie','with_runtime.lte=90&vote_count.gte=100'],
     ['Science Fiction Essentials','movie','with_genres=878&vote_count.gte=300'],
-    ['Medical and Workplace Drama','tv','with_genres=18&with_keywords=158718'],
+    ['Documentaries','tv','with_genres=99&vote_count.gte=50'],
     ['Hollywood Classics','movie','with_origin_country=US&primary_release_date.lte=1979-12-31']
   ];
   var week=Math.floor(Date.now()/604800000)%rules.length;

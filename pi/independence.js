@@ -167,7 +167,7 @@ getMeta=function(m,done){
 };
 function piTitle(t,kind){
   return {id:'tmdb:'+kind+':'+t.id,type:kind==='tv'?'series':'movie',name:t.name||t.title,
-    poster:tmdbImage(t.poster_path,'w342'),genre_ids:t.genre_ids||[],piOriginalLanguage:t.original_language,piDate:t.release_date||t.first_air_date};
+    poster:tmdbImage(t.poster_path,'w342'),genre_ids:t.genre_ids||[],piOriginalLanguage:t.original_language,piOrigins:t.origin_country||[],piDate:t.release_date||t.first_air_date};
 }
 var piSupports=supports;
 supports=function(addon,resource,t,id){
@@ -615,6 +615,8 @@ function piRank(titles,signals){
   return titles.map(function(title,index){
     var preferred=String(pixaSetting('genres',pref('piGenres',''))).toLowerCase().split(/\s*,\s*/);
     var score=(title.genres||[]).reduce(function(sum,g){return sum+(counts[g]||0)+(preferred.indexOf(String(g).toLowerCase())>=0?(total||1)*.2:0);},0)/(total||1);
+    var regions=pixaDiscovery.codes(pixaSetting('productionRegions',''),/^[A-Z]{2}$/);
+    if((title.piOrigins||[]).some(function(country){return regions.indexOf(country)>=0;}))score+=.1;
     title.piExplanation=score>0?'Matches eligible viewing or genre preferences.':'Popular in this catalogue.';
     return {title:title,score:score,index:index};
   }).sort(function(a,b){return b.score-a.score||a.index-b.index;}).map(function(entry){return entry.title;});
