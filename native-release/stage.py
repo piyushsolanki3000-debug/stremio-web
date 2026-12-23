@@ -106,6 +106,8 @@ edit("pi/independence.js", "if(!error&&typeof piCloudSchedule==='function')piClo
       piCloudSchedule(urgent===true);
     }""")
 if platform == "mac":
+    edit("macos/SLMacPlatform.m", 'initWithTitle:@"Stremio Lite"', 'initWithTitle:@"Pixa"')
+    edit("macos/SLMacPlatform.m", 'addItemWithTitle:@"Quit Stremio Lite"', 'addItemWithTitle:@"Quit Pixa"')
     script = "pi-macos/build.sh"
     edit(script, 'git diff --exit-code "$baseline" -- native lite',
          'git diff --exit-code "$baseline" HEAD -- native lite')
