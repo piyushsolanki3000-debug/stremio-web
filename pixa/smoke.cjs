@@ -141,6 +141,11 @@ const portrait='<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300"
     for(const [name,width,height] of [['iphone',393,852],['tablet',768,1024],['android',360,800]]){
       await page.setViewportSize({width,height});
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width);
+      if(width<=600){
+        assert.equal(await page.locator('#liteMainNav').evaluate(nav=>getComputedStyle(nav).position),'fixed');
+        assert.ok((await page.locator('#liteMainNav').boundingBox()).y>height-100);
+        assert.equal(await page.locator('#liteMainNav button:visible').count(),5);
+      }
       await capture(name);
     }
     await page.setViewportSize({width:1200,height:800});

@@ -46,7 +46,7 @@ body .liteTrendingGrid .piSearchPoster{margin:0!important;min-width:0!important}
 @media(max-width:600px){
   :root{--pixa-poster:108px}
   body:not(.cleanPlayer){padding-bottom:90px!important}
-  body>header #liteMainNav{
+  body.liteTopNavigation:not(.signInView):not(.cleanPlayer)>header #liteMainNav{
     position:fixed!important;z-index:110;top:auto!important;bottom:6px!important;
     bottom:calc(6px + env(safe-area-inset-bottom))!important;
     left:10px!important;right:10px!important;max-width:none!important;margin:0!important;
@@ -54,9 +54,9 @@ body .liteTrendingGrid .piSearchPoster{margin:0!important;min-width:0!important}
     padding:3px!important;background:var(--pixa-elevated)!important;
     border-radius:26px!important;border:1px solid #342751!important;
   }
-  body>header #liteMainNav button{margin:0!important;min-height:44px;min-width:44px;flex:1 1 0;justify-content:center}
-  body>header #liteMainNav button span,body #nativeDownloadsNav{display:none!important}
-  body>header #liteMainNav button svg{width:21px;height:21px;margin:0!important}
+  body.liteTopNavigation>header #liteMainNav button{margin:0!important;min-height:44px;min-width:44px;flex:1 1 0;justify-content:center}
+  body>header #liteMainNav button span,body.liteTopNavigation>header #liteMainNav #nativeDownloadsNav{display:none!important}
+  body.liteTopNavigation>header #liteMainNav button svg{width:21px;height:21px;margin:0!important}
   body.cleanPlayer>header #liteMainNav{display:none!important}
   body #libPanel .libraryTop{gap:6px;flex-wrap:wrap}
   body #libPanel .librarySwitch{margin-right:0;min-width:155px}
@@ -70,6 +70,6 @@ body .liteTrendingGrid .piSearchPoster{margin:0!important;min-width:0!important}
 .liteTrailerDialog>a{display:inline-block;margin:8px 14px}
 @media(max-width:600px){
   body.liteTopNavigation:not(.cleanPlayer)>header{position:static!important}
-  body>header #liteMainNav{display:flex!important}
+  body.liteTopNavigation:not(.signInView):not(.cleanPlayer)>header #liteMainNav{display:flex!important}
   body #homePanel .shelfRow .piMediaCard .piArtFrame{padding-bottom:150%}
 }
