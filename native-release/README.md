@@ -15,3 +15,19 @@ The release manifest pins reviewed source per platform. iPad uses the Build 7 li
 Category A changes belong in shared PI source or in a shared, checked release transformation when pinned lineages differ. Exercise the same contracts against all three platforms and consider web implications separately. Category B changes stay with their platform adapters and can be built separately. The original accepted interfaces, asset licences, storage keys and SQL contract are the baseline.
 
 The previous build runs are 51075044117 (iPad Golden), 51081319045 (migration utility), 51226176728 (iPhone Golden), 51229280991 (iPhone 5), and 51234298898 (Mac). There are no physical launch, battery, sync latency or memory measurements for the new builds in this environment. Existing caching already validates image payloads and limits concurrency. The iPad’s small disk cache could evict posters sooner, but there is no hardware trace confirming the reason for every reload.
+
+## Release and verification
+
+The workflow stages each pinned source in a detached worktree before applying the release layers. The existing platform scripts do the linking, dependency verification and ad-hoc signing. Packages use the original bundle IDs, executable names, minimum OS versions and data paths. The branded Mac bundle has a new filename. Replace the old app in /Applications after confirming you have the previous DMG, to avoid launching the wrong copy. The Mac DMG is ad-hoc signed and has no notarisation. For iOS, use the same Sideloadly account and bundle ID override as before. Keep the old app installed while upgrading. Verify local data and Keychain access before relying on continuity. A lower version rollback may be rejected by the installer; keep a personal-data backup and retain the old signed package.
+
+Cloud writes previously used a reset-on-change 12-second timer and skipped playback, with a native periodic progress attempt of up to 30 seconds. The new scheduler coalesces without resetting the deadline, refreshes on foreground, and accepts native pause/exit checkpoint requests. The existing SQLite pending table, acknowledgment tokens, CAS merge, server RPC and SQL remain the same. There is no production SQL step. One continuously playing device at a 12-second interval can create roughly 300 sync passes per hour, up to about 900 HTTP requests if each pass refreshes auth, reads revisions and uploads one batch. Intermittent viewing and unchanged playback generate fewer writes. Actual latency and usage require production observation. iOS suspension and forced termination can still prevent any final upload.
+
+The existing iOS artwork cache directory remains in use. The three targets share validation and diagnostics and use 150, 300 and 500 MiB disk caps. In-memory poster limits stay small. Playback engines, native colours and hardware capability filters are carried forward. There is no new MKV remux path.
+
+### Owner acceptance
+
+- Verify the icon, header, About version and original native theme on each device.
+- Upgrade without uninstalling. Check service login, library, downloads, add-ons, history and watched episode state.
+- In an isolated account, pause, rewind, switch episodes, background, close and force terminate on one device. Check resume after foregrounding on a second device. Repeat offline and reconnect. Confirm removals remain removed and other fields survive concurrent edits.
+- Check Mac Discover sizing, window resize and fullscreen; iPhone portrait and landscape geometry; and legacy iPad scrolling, artwork persistence, MP4, MKV and subtitles.
+- Measure cold and warm launch, playback startup, memory, and per-hour battery consumption against the old package under the same conditions.

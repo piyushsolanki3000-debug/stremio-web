@@ -34,8 +34,16 @@ plist.write_bytes(plistlib.dumps(info))
 
 art = tree / "pi/PIArtwork.m"
 updated, count = re.subn(r"diskCapacity:\d+\*1024\*1024",
-                         f"diskCapacity:{settings['cacheMiB']}*1024*1024", art.read_text())
+                         f"diskCapacity:{settings['cacheMiB']}*1024*1024", (release.parent / "pi/PIArtwork.m").read_text())
 assert count == 1
+if platform != "mac":
+    start = updated.index("        NSURL *directory =")
+    end = updated.index("        NSURLSessionConfiguration *config", start)
+    updated = updated[:start] + (
+        "        PIMacCache = [[NSURLCache alloc] initWithMemoryCapacity:1024*1024\n"
+        f'            diskCapacity:{settings["cacheMiB"]}*1024*1024 diskPath:@"PIThumbsV1"];\n'
+    ) + updated[end:]
+    shutil.copyfile(release.parent / "pi/PIArtwork.h", tree / "pi/PIArtwork.h")
 art.write_text(updated)
 
 # Preserve native decoder choice. Publish the latest sampled position before a pause.
@@ -52,12 +60,20 @@ edit("native/SLPlayer.m", "[self.apple pause];\n    } else {\n        [self.vlc 
 edit("native/lite-native.js", "  state.time = time;\n  state.duration = duration;", """  if(event==='checkpoint'){
     state.time=time;
     state.duration=duration;
+    rec.pixaPriorityCheckpoint=true;
     if(el('autoSync').checked)syncProgress(true);
     return;
   }
   state.time = time;
   state.duration = duration;""")
 edit("native/lite-native.js", "if (el('autoSync').checked && now - (rec.lastCloudAttempt || rec.started) >= (rec.lastCloudAttempt ? 30000 : 5000))", "if (el('autoSync').checked && now - (rec.lastCloudAttempt || rec.started) >= 5000)")
+edit("native/lite-native.js", "  state.phase = 'closed';\n  if (event", "  state.phase = 'closed';\n  rec.pixaPriorityCheckpoint=true;\n  if (event")
+edit("pi/independence.js", "if(!error&&typeof piCloudSchedule==='function')piCloudSchedule();", """if(!error&&typeof piCloudSchedule==='function'){
+      var record=typeof playingRecord!=='undefined'&&playingRecord;
+      var urgent=record&&record.pixaPriorityCheckpoint&&rows.some(function(row){return row._id===record.item;});
+      if(urgent)record.pixaPriorityCheckpoint=false;
+      piCloudSchedule(urgent===true);
+    }""")
 if platform == "mac":
     script = "pi-macos/build.sh"
     edit(script, 'git diff --exit-code "$baseline" -- native lite',
@@ -77,3 +93,6 @@ else:
         edit(script, "Build5-iPhone", "Build1-iPhone")
     edit(script, 'python3 pi-phone/adapt.py "$MODE" "$APP" .cache/pi',
          f'python3 pi-phone/adapt.py "$MODE" "$APP" .cache/pi\npython3 pixa-finish.py {platform} "$APP" "$APP" .cache/pi')
+    if platform == "iphone":
+        edit("pi-phone/smoke.cjs", "Version 0.6.0 · Project Independence · iPhone Build 5",
+             "Version 0.7.0 · Unified Native Edition · Build 1")

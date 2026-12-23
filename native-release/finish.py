@@ -30,6 +30,7 @@ html = html.replace("</body>", """<script>
   function persistPlayback(){
     if(typeof playingRecord==='undefined'||!playingRecord||!playingRecord.native||
        !el('autoSync').checked)return;
+    playingRecord.pixaPriorityCheckpoint=true;
     syncProgress(true);
   }
   document.addEventListener('visibilitychange',function(){
@@ -55,6 +56,40 @@ if platform == "mac":
   width:var(--mac-poster)!important;margin:0!important;padding:0!important;
 }
 </style></head>""")
+if platform != "mac":
+    diagnostics = """
+var pixaCacheCard=piSettingsCard('Artwork Cache'),pixaCacheStatus=node('p','',pixaCacheCard);
+var pixaWarmHits=0,pixaPriorThumbnail=piThumbnail;
+piThumbnail=function(url,done){
+  if(piWarmPosters.has(url))pixaWarmHits++;
+  pixaPriorThumbnail(url,done);
+};
+function pixaArtworkStatus(){
+  return piNativeAsync('artworkStats',null).then(function(stats){
+    pixaCacheStatus.textContent='Memory hits: '+pixaWarmHits+' · Disk hits: '+stats.diskHits+
+      ' · Downloads: '+stats.downloads+' · Disk: '+(stats.bytes/1048576).toFixed(1)+
+      ' MB · Average native loading: '+stats.averageMs+' ms';
+  }).catch(function(){pixaCacheStatus.textContent='Artwork cache status unavailable.';});
+}
+pixaCacheCard.piRender=pixaArtworkStatus;
+piButton(pixaCacheCard,'Clear Artwork Cache',function(){
+  piNativeAsync('artworkClear',null).then(function(){
+    piWarmPosters.clear();piWarmPostersSize=0;pixaWarmHits=0;pixaArtworkStatus();
+  }).catch(function(){pixaCacheStatus.textContent='Could not clear artwork.';});
+});
+"""
+    assert html.count("var saved=piProfile;") == 1
+    html = html.replace("var saved=piProfile;", diagnostics + "\nvar saved=piProfile;")
+else:
+    html = html.replace("window.piMacForeground=function(){piCloudSchedule();};",
+                        "window.piMacForeground=function(){piCloudSchedule(true);};")
 shell.write_text(html)
 main = generated / "main.m"
-main.write_text(main.read_text().replace('@"Stremio Lite PI"', '@"Pixa"'))
+native = main.read_text()
+if platform != "mac":
+    marker = '        else if ([String(body[@"action"]) isEqual:@"posterThumbnail"])'
+    assert native.count(marker) == 1
+    native = native.replace(marker, """        else if ([String(body[@"action"]) isEqual:@"artworkStats"] ||
+                 [String(body[@"action"]) isEqual:@"artworkClear"]) PIMacArtworkControl(String(body[@"action"]), reply);
+""" + marker)
+main.write_text(native.replace('@"Stremio Lite PI"', '@"Pixa"'))
