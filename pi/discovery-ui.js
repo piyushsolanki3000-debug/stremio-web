@@ -7,7 +7,15 @@ function pixaSet(key,value,refresh){
   var settings=pixaSettings();
   settings[key]={value:value,at:new Date().toISOString()};
   putPref('pixaDiscoveryV1',settings);
+  if(/^(region|releaseRegion|languages|unknownLanguage|excludedGenres|productionRegions)$/.test(key))pixaInvalidateDiscovery();
   if(refresh!==false)piRefreshPersonal();
+}
+function pixaInvalidateDiscovery(){
+  if(typeof pixaDynamicPanel!=='undefined'&&pixaDynamicPanel)pixaDynamicPanel.textContent='';
+  if(typeof pixaHub!=='undefined'&&pixaHub){
+    pixaHub.generation++;pixaHub.panel.hidden=true;
+  }
+  discoverFeedTime=0;discoverLoaded=false;
 }
 function pixaRegion(){return pixaSetting('region','US');}
 function pixaPolicy(){

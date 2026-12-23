@@ -141,7 +141,14 @@ function piCloudSettings(){
 }
 function piApplyCloudSettings(prefs){
   if(!prefs||typeof prefs!=='object')return;
-  if(prefs.pixaDiscoveryV1)putPref('pixaDiscoveryV1',pixaDiscovery.mergeSettings(pref('pixaDiscoveryV1',{}),prefs.pixaDiscoveryV1));
+  if(prefs.pixaDiscoveryV1){
+    var local=pref('pixaDiscoveryV1',{});
+    var merged=pixaDiscovery.mergeSettings(local,prefs.pixaDiscoveryV1);
+    if(piCloudText(local)!==piCloudText(merged)){
+      putPref('pixaDiscoveryV1',merged);
+      pixaInvalidateDiscovery();
+    }
+  }
   ['piLanguages','piGenres','piDismissed','preferredProvider','posterMode','homeLayout','hideCompleted','shelfOrder','hiddenShelves']
     .forEach(function(key){if(Object.prototype.hasOwnProperty.call(prefs,key))putPref(key,prefs[key]);});
 }

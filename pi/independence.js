@@ -648,17 +648,19 @@ function piCard(rail,m,mode){
 }
 function piFill(rail,kind,path,recommend,curated,genre){
   var policy=pixaPolicy(), languages=policy.languages;
+  var generation=(rail.pixaFillGeneration||0)+1;
+  rail.pixaFillGeneration=generation;
   if(recommend||curated||/^discover\//.test(path)){
     if(languages.length===1&&!policy.unknown&&/^discover\//.test(path))path+=(path.indexOf('?')<0?'?':'&')+'with_original_language='+languages[0];
   }
   var page=1, busy=false, finished=false, displayed=Object.create(null);
   function loadPage(){
-    if(busy||finished||!rail.isConnected||liteNativeIsolating())return;
+    if(busy||finished||generation!==rail.pixaFillGeneration||!rail.isConnected||liteNativeIsolating())return;
     busy=true;
     var query=curated?path+(path.indexOf('?')<0?'?':'&')+'page='+page:path;
     (curated?piCollectionFetch:tmdb)(query,function(error,data){
     busy=false;
-    if(!rail.isConnected||liteNativeIsolating())return;
+    if(generation!==rail.pixaFillGeneration||!rail.isConnected||liteNativeIsolating())return;
     if(error){
       var retry=piButton(rail,tmdbKey()?'Retry catalogue':'Set your TMDB API key in Settings',function(){
         retry.remove();loadPage();
@@ -695,9 +697,13 @@ function piFill(rail,kind,path,recommend,curated,genre){
     }
     });
   }
-  if(curated)rail.addEventListener('scroll',function(){
-    if(rail.scrollWidth-rail.scrollLeft-rail.clientWidth<250)loadPage();
-  },{passive:true});
+  if(rail.pixaScrollPage)rail.removeEventListener('scroll',rail.pixaScrollPage);
+  if(curated){
+    rail.pixaScrollPage=function(){
+      if(rail.scrollWidth-rail.scrollLeft-rail.clientWidth<250)loadPage();
+    };
+    rail.addEventListener('scroll',rail.pixaScrollPage,{passive:true});
+  }
   loadPage();
 }
 buildHome=function(){
