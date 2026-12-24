@@ -57,6 +57,7 @@
   el('discoverCatalog').hidden=true;
   var showPage=show;
   show=function(page){
+    if(page==='discover'&&!route)page='homePanel';
     if(page!=='homeSearchPanel')piMacCancelSearch();
     var result=showPage(page);
     selector.hidden=el('homePanel').hidden&&(discover.hidden||!route)||page==='detail'||page==='player';
@@ -395,6 +396,7 @@
     ['Recently Released Movies','movie',piRecently('movie')],
     ['Recently Aired TV Shows','tv',piRecently('tv')]
   ];
+  piDiscoverRecommendations=pixaRecoverSeedLanguages;
   ['discoverRecommendedMovies','discoverRecommendedTV'].forEach(function(id){el(id).classList.add('pixaDiscard');});
   function homeHighlights(root){
     var ordered=[4,5,0,2,1,3];
