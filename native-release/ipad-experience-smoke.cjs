@@ -327,12 +327,13 @@ const {webkit, chromium}=require('playwright-core');
       await searchStatus.getByRole('button',{name:'Retry',exact:true}).waitFor();
     }
     await capture('search-error');
-    await page.evaluate(()=>{window.XMLHttpRequest.prototype.send=function(){setTimeout(()=>this.ontimeout(),10);};});
+    await page.evaluate(()=>{window.fixtureOriginalSend=window.XMLHttpRequest.prototype.send;window.XMLHttpRequest.prototype.send=function(){setTimeout(()=>this.ontimeout(),10);};});
     await input.fill('timed out');
     await searchStatus.getByText('Search timed out.',{exact:false}).waitFor();
     await page.evaluate(()=>{window.XMLHttpRequest.prototype.send=function(){throw new Error('fixture send failure');};});
     await input.fill('cannot start');
     await searchStatus.getByText('Search could not start.',{exact:false}).waitFor();
+    await page.evaluate(()=>{window.XMLHttpRequest.prototype.send=window.fixtureOriginalSend;});
     await page.setViewportSize({width:1024,height:768});
     await page.locator('#homeNav').evaluate(button=>button.click());
     await picks.first().waitFor();

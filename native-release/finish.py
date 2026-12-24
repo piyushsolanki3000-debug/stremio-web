@@ -132,6 +132,7 @@ if platform == "mac":
     html = html.replace("if(on)map[id]=true;else delete map[id]", """if(on)map[id]=true;else delete map[id];
       item.piEpisodes=Object.assign({},item.piEpisodes);item.piEpisodes[id]=on;
       if(item.piInferredEpisodes)delete item.piInferredEpisodes[id]""", 1)
+if platform in ("mac", "ipad"):
     begin = html.index("  function feed(section,path,process,empty){")
     end = html.index("  function enrich(rows,lookup,done)", begin)
     feed = html[begin:end]
@@ -153,6 +154,7 @@ if platform == "mac":
       if(!retry&&rail.scrollWidth-rail.scrollLeft-rail.clientWidth<180)load();
     },{passive:true});""")
     html = html[:begin] + feed + html[end:]
+if platform == "mac":
     html = html.replace("status.textContent='Search unavailable. Change the query to retry.';return",
         "status.textContent=e.message;var retry=piButton(out,'Retry search',function(){retry.remove();status.textContent='Searching…';append();});retry.className='pixaExplore';return")
     html = html.replace("if(err||!x||!x.imdb_id){status.textContent='No Stremio title identifier available';return}",
