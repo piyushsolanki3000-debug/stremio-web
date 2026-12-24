@@ -31,7 +31,7 @@ if platform == "ipad":
     html = html.replace("resumeVideo:row.state.video_id,quickResume:true", "resumeVideo:row.state.video_id,quickResume:false")
 
 html = re.sub(r"Version 0\.\d+\.\d+ · Project Independence · [^<]{1,70}(?=</small>)",
-              'Version 0.7.1 · Unified Home Edition · Build 6', html)
+              'Version 0.7.1 · Dynamic Personalisation & Experience · Build 7', html)
 html = html.replace("Stremio Lite PI", "Pixa").replace("Stremio Lite Home", "Pixa Home")
 html = html.replace("<h1>Stremio Lite</h1>", "<h1>Pixa</h1>").replace(" Stremio Lite</a>", " Pixa</a>")
 html = html.replace("<title>Stremio Lite</title>", "<title>Pixa</title>")
@@ -97,7 +97,7 @@ else:
                         "window.piMacForeground=function(){piCloudSchedule(true);};")
 about = """var pixaAbout=piSettingsCard('About Pixa');
 node('p','Your Personal Media Hub',pixaAbout);
-node('p','Version 0.7.1 · Unified Home Edition · Build 6',pixaAbout);
+node('p','Version 0.7.1 · Dynamic Personalisation & Experience · Build 7',pixaAbout);
 """
 assert html.count("var saved=piProfile;") == 1
 html = html.replace("var saved=piProfile;", about + "var saved=piProfile;")
@@ -177,7 +177,7 @@ if platform == "mac":
     highlights = highlights.replace("generation!==discoverFeedGeneration", "mode!==pixaHomeMode()||generation!==discoverFeedGeneration")
     highlights = highlights.replace("    section.hidden=!key;", """    section.hidden=!key||(mode==='tv'&&(section===movies||section===weeklyPicks))||
       (mode==='movie'&&section===episodes)||section===recommendedMovies||section===recommendedTV;""")
-    highlights = highlights.replace("  loadWeeklyPicks();", "  if(!weeklyPicks.hidden)loadWeeklyPicks();")
+    highlights = highlights.replace("  loadWeeklyPicks();", "  weeklyPicks.hidden=true;")
     highlights = highlights.replace("  feed(movies,", "  if(!movies.hidden)feed(movies,")
     highlights = highlights.replace("  feed(episodes,", "  if(!episodes.hidden)feed(episodes,")
     highlights = highlights.replace("'trending/all/week'", "'trending/'+mode+'/week'")
@@ -190,6 +190,25 @@ if platform == "mac":
     html = html[:start] + highlights + html[end:]
     html = html.replace("discover:'discoverNav'", "discover:'homeNav'")
     html = re.sub(r"#discover (?=(?:#discover(?:Episodes|Trailers) |\.discover(?:Shelf|Rail|Card|Art|Wide|PlayGlyph|Title|Meta|Status)))", "#discoverHighlights ", html)
+    start = html.index("function pixaCalendar(){")
+    end = html.index("\nfunction ", start + 1)
+    calendar = html[start:end]
+    calendar = calendar.replace("!row.removed&&!row.temp;}).slice(0,24)", """(!row.removed&&!row.temp)||row.piLiked||(row.state&&row.state.timeOffset>0)||
+     (row.type==='series'&&pixaMacTaste.watched(row));}).sort(function(a,b){
+       function interest(row){return (row.piLiked?4:0)+(!row.removed&&!row.temp?4:0)+(row.state&&row.state.timeOffset>0?3:0);}
+       return interest(b)-interest(a)||String((b.state||{}).lastWatched||b._mtime||'').localeCompare(String((a.state||{}).lastWatched||a._mtime||''));
+     }).slice(0,64)""")
+    calendar = calendar.replace("fields.forEach(function(date){", """if(!fields.length&&row.type==='series'&&['Returning Series','In Production','Planned'].indexOf(record.status)>=0)
+          results.push({date:'',row:row});
+        fields.forEach(function(date){""")
+    calendar = calendar.replace("a.date.localeCompare(b.date)", "Number(!!a.recent)-Number(!!b.recent)||(a.date||'9999').localeCompare(b.date||'9999')")
+    calendar = calendar.replace("var bucket=item.recent?", "var bucket=!item.date?'Date Unconfirmed':item.recent?")
+    calendar = calendar.replace("var last='';", "var shelves=Object.create(null),seen=new Set();")
+    calendar = calendar.replace("days===0?'Today':days<7?'This Week':days<14?'Next Week':'Later'", "days<7?'This Week':days<14?'Next Week':days<31?'Coming This Month':days<92?'Coming Soon':'Coming Later'")
+    calendar = calendar.replace("if(bucket!==last){node('h4',bucket,holder);last=bucket;}\n          piButton(holder,item.date+' · '+item.row.name,function(){detail(Object.assign({},item.row,{id:item.row._id}));});",
+        "var id=pixaMacTaste.identity(item.row,pixaExperience.metadata(item.row));if(seen.has(id))return;seen.add(id);\n"
+        "          var rail=shelves[bucket]||(shelves[bucket]=piRail(holder,bucket));piCard(rail,Object.assign({},item.row,{id:item.row._id}));")
+    html = html[:start] + calendar + html[end:]
     css = Path("mac-interface.css").read_text()
     js = "\n".join(Path(name).read_text() for name in ("intelligent-discovery.js", "mac-taste.js", "mac-experience.js", "mac-interface.js", "mac-library.js", "episode-reconcile-core.js", "mac-reconcile.js"))
     html = html.replace("</head>", "<style>" + css + "</style></head>")

@@ -36,27 +36,30 @@ var piMacArtworkHits=0,piMacThumbnail=piThumbnail;
 piThumbnail=function(url,done){if(piWarmPosters.has(url))piMacArtworkHits++;piMacThumbnail(url,done);};
 window.piMacNotice=function(message){piToast(message);};
 
-var piMacSearch=null;
+var piMacSearch=new Set(), piMacSearchCache=new Map();
 function piMacCancelSearch(){
-  if(!piMacSearch)return;
-  var current=piMacSearch;
-  piMacSearch=null;
-  current.cancel();
+  clearTimeout(homeSearchTimer);
+  piMacSearch.forEach(function(current){piMacSearch.delete(current);current.cancel();});
 }
 function piMacRequestSearch(path,page,done){
   var key=tmdbKey(), xhr, timer;
   if(!key){done(new Error('Add your TMDB API key in Settings.'));return;}
-  piMacCancelSearch();
+  var cacheId=key+'|'+path+'|'+page, cached=piMacSearchCache.get(cacheId);
+  if(cached&&Date.now()-cached.at<300000){done(null,cached.response);return;}
   var current={
     cancel:function(){
       clearTimeout(timer);
       if(xhr)try{xhr.abort();}catch(error){}
     }
   };
-  piMacSearch=current;
+  piMacSearch.add(current);
   function finish(error,response){
-    if(piMacSearch!==current)return;
-    piMacSearch=null;clearTimeout(timer);
+    if(!piMacSearch.delete(current))return;
+    clearTimeout(timer);
+    if(!error){
+      if(piMacSearchCache.size>=48)piMacSearchCache.delete(piMacSearchCache.keys().next().value);
+      piMacSearchCache.set(cacheId,{at:Date.now(),response:response});
+    }
     done(error,response);
   }
   function fail(message){finish(new Error(message));}

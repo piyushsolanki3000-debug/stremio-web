@@ -1,7 +1,7 @@
 name: Pixa Mac Intelligent Discovery
 on:
   push:
-    branches: [pixa-mac-unified-build6]
+    branches: [pixa-mac-experience-build7]
   workflow_dispatch:
 
 permissions:
@@ -23,6 +23,7 @@ jobs:
           node native-release/sync-test.cjs
           node native-release/discovery-test.cjs
           node native-release/intelligent-discovery-test.cjs
+          node native-release/mac-taste-test.cjs
           node native-release/episode-reconcile-test.cjs
           python3 native-release/stage.py mac "$RUNNER_TEMP/native-stage"
           npm install --prefix "$RUNNER_TEMP/fixtures" --no-save playwright-core@1.55.0 @electric-sql/pglite@0.3.14
@@ -51,7 +52,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Pixa-Mac-Build6-rendered-fixtures
+          name: Pixa-Mac-Build7-rendered-fixtures
           path: ${{runner.temp}}/pixa-fixtures
   package:
     timeout-minutes: 25
@@ -76,7 +77,7 @@ jobs:
           python3 pixa-finish.py mac store-fixture store-fixture store-fixture/src
           test_app="$RUNNER_TEMP/PixaStoreTest.app"
           plutil -create xml1 "$test_app/Contents/Info.plist"
-          plutil -insert CFBundleIdentifier -string "com.pixa.build6.test.$GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT" "$test_app/Contents/Info.plist"
+          plutil -insert CFBundleIdentifier -string "com.pixa.build7.test.$GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT" "$test_app/Contents/Info.plist"
           plutil -insert CFBundleExecutable -string StoreTest "$test_app/Contents/Info.plist"
           clang -fobjc-arc -I pi -I pi-macos store-fixture/src/PIStore.m "$GITHUB_WORKSPACE/native-release/mac-reconcile-store-test.m" \
             -framework Foundation -framework Security -lsqlite3 -o "$test_app/Contents/MacOS/StoreTest"
@@ -86,7 +87,7 @@ jobs:
           cat Pixa-*.sha256 | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
-          name: Pixa-v0.7.1-Build6-mac-ARM64
+          name: Pixa-v0.7.1-Build7-mac-ARM64
           path: |
             ${{runner.temp}}/native-stage/Pixa-*.dmg
             ${{runner.temp}}/native-stage/Pixa-*.sha256

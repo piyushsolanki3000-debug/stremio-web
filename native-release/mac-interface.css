@@ -172,3 +172,35 @@ body nav .pixaHomeModes button[aria-pressed=true] {
   background: #363636 !important;
   color: #fff !important;
 }
+
+body #homeSearchPanel #liteSearchSegments,
+body #homeSearchPanel #searchTrending { display: none !important; }
+body #homeSearchResults .pixaSearchRail {
+  display: flex;
+  gap: var(--mac-art-gap);
+  overflow-x: auto;
+  padding: 4px 0 12px;
+}
+body #homeSearchResults .pixaSearchRail .piSearchPerson { flex: 0 0 var(--mac-poster); }
+body #homeSearchResults .pixaSearchRail .piArtFrame,
+body #pixaCalendar .piArtFrame,
+body #pixaMacDestination .pixaSmartGrid .piArtFrame {
+  width: var(--mac-poster);
+  height: calc(var(--mac-poster) * 1.5);
+}
+body #pixaCalendar { background: transparent !important; padding-inline: 0; }
+body #pixaCalendar .shelfRow { display: flex; gap: var(--mac-art-gap); overflow-x: auto; }
+body #pixaMacDestination .pixaSmartGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill,minmax(var(--mac-poster),1fr));
+  align-items: start;
+  gap: 18px var(--mac-art-gap);
+}
+body #pixaMacDestination .pixaSmartGrid button { width: var(--mac-poster); margin: 0; padding: 0; }
+body #pixaMacDestination .pixaSmartGrid .pixaRailEnd { grid-column: 1 / -1; height: 1px; }
+body button.pixaProviderBrand {
+  border: 0 !important;
+  background: var(--pixa-provider-color) !important;
+  min-height: 84px;
+}
+body button.pixaProviderBrand img { width: 76px; height: 76px; object-fit: contain; }

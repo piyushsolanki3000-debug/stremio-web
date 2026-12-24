@@ -28,13 +28,19 @@ const {webkit, chromium}=require('playwright-core');
       urls.push(url);
       if(url.pathname.includes('/search/')){
         const query=url.searchParams.get('query');
-        if(query==='Disconnected')return route.abort('internetdisconnected');
+        if(query==='Disconnected'||query==='Partial'&&url.pathname.endsWith('/person'))return route.abort('internetdisconnected');
         if(query==='Invalid credential')return route.fulfill({status:401,json:{}});
         if(query==='ZZ random')return route.fulfill({json:{results:[],total_pages:1}});
         if(query==='Inter')await new Promise(resolve=>setTimeout(resolve,500));
         const person=query==='Tom Cruise', tv=['The Good Doctor','Breaking Bad','Friends'].includes(query);
-        return route.fulfill({json:{total_pages:1,results:[{id:12,media_type:person?'person':tv?'tv':'movie',
+        return route.fulfill({json:{total_pages:1,results:[{id:12,media_type:url.pathname.split('/').pop(),
           title:query,name:query,original_language:query==='3 Idiots'?'hi':query==='Parasite'?'ko':'en',poster_path:'/9.svg'}]}});
+      }
+      if(url.searchParams.get('vote_average.gte')==='8'&&url.searchParams.get('with_genres')==='35'){
+        const page=Number(url.searchParams.get('page'))||1;
+        return route.fulfill({json:{total_pages:5,results:Array.from({length:20},(_,index)=>({
+          id:5000+page*20+index,title:'Filter title '+page+' '+index,original_language:'en',poster_path:'/6.svg'
+        }))}});
       }
       if(url.pathname.includes('/genre/'))return route.fulfill({json:{genres:[{id:35,name:'Comedy'},{id:18,name:'Drama'}]}});
       if(url.pathname.includes('/collection/'))return route.fulfill({json:{parts:[
@@ -46,7 +52,7 @@ const {webkit, chromium}=require('playwright-core');
         original_language:'en',external_ids:{imdb_id:'tt0000124'},seasons:[{season_number:1}]}});
       if(url.pathname.endsWith('/tv/124/season/1'))return route.fulfill({json:{episodes:[1,2,3,4,5].map(episode=>({
         episode_number:episode,air_date:'2020-01-01',name:'Episode '+episode}))}});
-      if(url.pathname.includes('/find/'))return route.fulfill({json:{movie_results:[{id:12,original_language:'hi'}],tv_results:[]}});
+      if(url.pathname.includes('/find/'))return route.fulfill({json:{movie_results:url.pathname.endsWith('/tt0000123')?[{id:12,original_language:'hi'}]:[],tv_results:[]}});
       if(url.pathname.endsWith('/movie/12'))return route.fulfill({json:{id:12,original_language:'hi',
         release_dates:{results:[{iso_3166_1:'US',release_dates:[{release_date:future}]}]}}});
       if(url.searchParams.get('append_to_response')==='release_dates')return route.fulfill({json:{
@@ -96,7 +102,7 @@ const {webkit, chromium}=require('playwright-core');
     await page.locator('#homeCatalogs .piMediaCard').first().waitFor();
     await page.locator('#homeCatalogs').getByRole('button',{name:'Netflix',exact:true}).waitFor();
     const homeHeadings=await page.locator('#homeCatalogs h2').allTextContents();
-    assert.deepEqual(homeHeadings.slice(0,3),['Picks of the Day','Your Next Watch · Movies','Your Next Watch · TV Shows']);
+    assert.deepEqual(homeHeadings.slice(0,2),['Picks of the Day','Your Next Watch']);
     const picks=page.locator('#homeCatalogs [data-shelf="Picks of the Day"] .piMediaCard');
     await picks.first().waitFor();
     assert.equal(await picks.count(),10);
@@ -114,7 +120,8 @@ const {webkit, chromium}=require('playwright-core');
     await firstPick.hover();
     await page.waitForTimeout(550);
     assert.equal(await page.locator('.pixaQuickActions,.pixaDiscoveryLabel').count(),0);
-    assert.deepEqual(homeHeadings.slice(-2),['Watched Movies','Watched TV Shows']);
+    assert.equal(homeHeadings.at(-1),'Watch History');
+    assert.equal(await page.locator('#homeCatalogs button[aria-label^="Explore"]').count(),0);
     assert.ok(homeHeadings.length>6);
     await page.locator('#continueList .resumeCover').first().waitFor();
     const cover=await page.locator('#continueList .resumeCover').first().boundingBox();
@@ -145,7 +152,7 @@ const {webkit, chromium}=require('playwright-core');
       const genre=await category('#homeCatalogs',shelf,'Comedy');
       const homeBounds=await firstPick.locator('.piArtFrame').evaluate(frame=>[frame.offsetWidth,frame.offsetHeight]);
       await genre.click();
-      const results=page.locator('#pixaMacDestination .pixaDestinationRail');
+      const results=page.locator('#pixaMacDestination .shelfRow').first();
       const poster=results.locator('.piMediaCard').first();
       await poster.waitFor();
       await portrait(poster);
@@ -156,15 +163,28 @@ const {webkit, chromium}=require('playwright-core');
       await results.evaluate(rail=>{rail.scrollLeft=rail.scrollWidth;rail.dispatchEvent(new Event('scroll'));});
       await results.getByRole('button',{name:'Second page title'}).waitFor();
       assert.equal(await results.getByRole('button',{name:'Second page title'}).count(),1);
+      assert.equal(await page.locator('#pixaMacDestination .pixaSmartFilters').count(),0);
+      assert.ok(await page.locator('#pixaMacDestination .homeShelf').count()>2);
+      await page.getByRole('button',{name:'‹ Back',exact:true}).click();
+      await page.getByRole('button',{name:kind==='movie'?'Filter Movies':'Filter TV Shows',exact:true}).click();
+      await page.getByLabel('Genre',{exact:true}).selectOption('35');
       await page.getByLabel('From year').fill('1990');
+      await page.getByLabel('Minimum rating').fill('8');
       await page.getByRole('button',{name:'Apply filters'}).click();
-      await poster.waitFor();
+      await page.locator('.pixaSmartGrid .piMediaCard').first().waitFor();
       assert.ok(urls.some(url=>url.pathname.endsWith('/discover/'+kind)&&url.searchParams.get('with_genres')==='35'&&
         url.searchParams.get(kind==='movie'?'primary_release_date.gte':'first_air_date.gte')==='1990-01-01'));
+      const grid=page.locator('.pixaSmartGrid');
+      await page.waitForFunction(()=>document.querySelectorAll('.pixaSmartGrid .piMediaCard').length===30);
+      const filterPage=url=>url.searchParams.get('vote_average.gte')==='8'&&url.searchParams.get('with_genres')==='35'&&
+        url.pathname.endsWith('/discover/'+kind);
+      assert.ok(!urls.filter(filterPage).some(url=>Number(url.searchParams.get('page'))>2));
       await capture('filters-'+kind);
+      await grid.locator('.piMediaCard').last().scrollIntoViewIfNeeded();
+      await page.waitForFunction(()=>document.querySelectorAll('.pixaSmartGrid .piMediaCard').length===60);
       await page.getByRole('button',{name:'Reset',exact:true}).click();
       assert.equal(await page.getByLabel('From year').inputValue(),'');
-      await poster.waitFor();
+      await page.locator('.pixaSmartGrid .piMediaCard').first().waitFor();
       await page.getByRole('button',{name:'‹ Back',exact:true}).click();
       assert.equal(await modes.getByRole('button',{name:label,exact:true}).getAttribute('aria-pressed'),'true');
     }
@@ -174,7 +194,7 @@ const {webkit, chromium}=require('playwright-core');
     });
     await picks.first().waitFor();
     assert.equal(new Set(await picks.evaluateAll(cards=>cards.map(card=>card.dataset.fixtureKind))).size,2);
-    const nextWatch=page.locator('#homeCatalogs [data-shelf="Your Next Watch · Movies"]');
+    const nextWatch=page.locator('#homeCatalogs [data-shelf="Your Next Watch"]');
     await nextWatch.evaluate(shelf=>shelf.scrollIntoView({block:'center'}));
     const nextPoster=nextWatch.locator('.piMediaCard').first();
     await nextPoster.waitFor();
@@ -197,12 +217,12 @@ const {webkit, chromium}=require('playwright-core');
     await capture('home-genres');
     await category('#homeCatalogs','Browse Movies by Decade','1990–1999');
     await capture('home-decades');
-    const watchedRail=page.locator('[data-shelf="Watched Movies"] .shelfRow');
-    await page.evaluate(()=>document.querySelector('[data-shelf="Watched Movies"] .shelfRow').scrollIntoView());
+    const watchedRail=page.locator('[data-shelf="Watch History"] .shelfRow');
+    await page.evaluate(()=>document.querySelector('[data-shelf="Watch History"] .shelfRow').scrollIntoView());
     await watchedRail.locator('button').first().waitFor();
     assert.equal(await watchedRail.locator('button').count(),18);
     await watchedRail.evaluate(rail=>{rail.scrollLeft=rail.scrollWidth;rail.dispatchEvent(new Event('scroll'));});
-    assert.equal(await watchedRail.locator('button').count(),26);
+    assert.ok(await watchedRail.locator('button').count()>=26);
     await page.evaluate(()=>window.scrollTo(0,0));
     const netflix=page.locator('#homeCatalogs').getByRole('button',{name:'Netflix',exact:true});
     await netflix.scrollIntoViewIfNeeded();
@@ -235,7 +255,7 @@ const {webkit, chromium}=require('playwright-core');
     assert.equal(await page.locator('#homePanel').isVisible(),true);
     await choose('All');
     await page.getByRole('button',{name:'Harry Potter',exact:true}).click();
-    await page.getByRole('heading',{name:'Movies in release order'}).waitFor();
+    await page.getByRole('heading',{name:'Main Franchise Movies'}).waitFor();
     await portrait(page.locator('#pixaMacDestination .piMediaCard').first());
     await capture('collection');
     await page.getByRole('button',{name:'‹ Back',exact:true}).click();
@@ -281,21 +301,30 @@ const {webkit, chromium}=require('playwright-core');
     assert.equal(await page.evaluate(()=>window.fixtureReconcileCalls),1);
 
     await page.locator('#homeSearchToggle').evaluate(button=>button.click());
-    const input=page.locator('#homeSearch'), searchStatus=page.locator('#homeSearchStatus');
-    for(const query of ['The Good Doctor','Breaking Bad','Interstellar','Friends','Tom Cruise','3 Idiots','Parasite','Inter']){
+    const input=page.locator('#homeSearch'), searchStatus=page.locator('#homeSearchResults .homeShelf').first();
+    await page.getByRole('heading',{name:'People',exact:true}).waitFor();
+    assert.equal(await page.locator('#liteSearchSegments').isVisible(),false);
+    for(const query of ['Jack','Stick','Shrinking','The Big Bang Theory','Tom Cruise','Christopher Nolan','3 Idiots','Parasite','Inter']){
       await input.fill(query);
-      await page.locator('#homeSearchResults').getByRole('button',{name:query,exact:true}).waitFor();
+      await page.locator('#homeSearchResults').getByRole('button',{name:query,exact:true}).first().waitFor();
     }
     await input.fill('Interstellar');
-    await page.locator('#homeSearchResults').getByRole('button',{name:'Interstellar',exact:true}).waitFor();
+    await page.locator('#homeSearchResults').getByRole('button',{name:'Interstellar',exact:true}).first().waitFor();
     await capture('search-results');
+    await input.fill('Partial');
+    await searchStatus.getByRole('button',{name:'Partial',exact:true}).waitFor();
+    await page.locator('#homeSearchResults .homeShelf').last().getByRole('button',{name:'Retry',exact:true}).waitFor();
+    await input.fill('');
+    await page.getByRole('heading',{name:'People',exact:true}).waitFor();
+    await page.locator('#homeSearchResults .pixaSearchRail').first().locator('.piMediaCard').first().waitFor();
+    await capture('search-default');
     await input.fill('ZZ random');
-    await page.waitForFunction(()=>document.getElementById('homeSearchStatus').textContent==='No matches');
+    await page.waitForFunction(()=>document.querySelectorAll('#homeSearchResults .homeShelf p').length===3&&Array.from(document.querySelectorAll('#homeSearchResults .homeShelf p')).every(p=>p.textContent==='No matches'));
     await capture('search-no-results');
     for(const [query,message] of [['Disconnected','Search could not connect'],['Invalid credential','TMDB authentication failed']]){
       await input.fill(query);
       await searchStatus.getByText(message,{exact:false}).waitFor();
-      await page.getByRole('button',{name:'Retry search'}).waitFor();
+      await searchStatus.getByRole('button',{name:'Retry',exact:true}).waitFor();
     }
     await capture('search-error');
     await page.evaluate(()=>{window.XMLHttpRequest.prototype.send=function(){throw new Error('fixture send failure');};});
