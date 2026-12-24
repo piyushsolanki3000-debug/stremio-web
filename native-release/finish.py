@@ -163,6 +163,8 @@ if platform == "mac":
                         "var pixaAboutIcon=node('img','',pixaAbout);pixaAboutIcon.src='PixaMacIcon.png';pixaAboutIcon.alt='Pixa';pixaAboutIcon.width=64;node('p','Your Personal Media Hub',pixaAbout);")
     html = re.sub(r"var defaultOrder=\['Popular Movies'.*?'Personalised Picks'\];",
                   "var defaultOrder=['Recommended Movies','Recommended TV Shows','Personalised Picks','Streaming Services','Dynamic personalised collections','Watched Movies','Watched TV Shows'];", html, count=1, flags=re.S)
+    html = html.replace("function renderFeatured(m,gen){if(true)return;", "function renderFeatured(m,gen){")
+    html = html.replace("el('featuredToggle').checked=false;", "el('featuredToggle').checked=pref('featured',true);")
     css = Path("mac-interface.css").read_text()
     js = "\n".join(Path(name).read_text() for name in ("intelligent-discovery.js", "mac-interface.js", "mac-library.js", "episode-reconcile-core.js", "mac-reconcile.js"))
     html = html.replace("</head>", "<style>" + css + "</style></head>")

@@ -52,3 +52,45 @@ body #homePanel #continueList .resumeCover,body #homePanel #continueList .resume
 body button.pixaProviderTile{flex-basis:151px;min-height:84px;border-color:transparent;border-radius:8px;justify-content:center}
 body .pixaProviderTile img{width:68px;height:64px;max-width:100%;object-fit:contain}
 body .pixaProviderAttribution{font-size:11px;color:#8b8b8b;margin-bottom:10px}
+
+body .homeShelf .shelfRow .pixaDiscoveryCard,
+body .homeShelf .shelfRow .pixaCategoryCard {
+  position: relative;
+  flex: 0 0 clamp(205px, 24vw, 320px);
+  width: clamp(205px, 24vw, 320px);
+  height: auto;
+  aspect-ratio: 16 / 9;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.pixaDiscoveryCard .piArtFrame { width: 100%; height: 100%; }
+.pixaDiscoveryCard .pixaBackdrop,
+.pixaCategoryCard img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.pixaCategoryCard {
+  display: flex;
+  align-items: end;
+  text-align: left;
+  color: white;
+  padding: 16px;
+  isolation: isolate;
+  background: linear-gradient(145deg,#272139,#111);
+  font-weight: 700;
+}
+.pixaCategoryCard img { z-index: -2; }
+.pixaCategoryCard::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(transparent 25%,rgba(0,0,0,.87));
+}
+.pixaSmartFilters { display: flex; flex-wrap: wrap; gap: 10px; margin-block: 12px; align-items: end; }
+.pixaSmartFilters label { display: grid; gap: 4px; font-size: .85rem; }
+.pixaSmartFilters input { width: 6em; }
+.pixaWatchedBadge { position: absolute; right: 6px; bottom: 6px; padding: 4px 7px; background: #141414; color: white; border-radius: 4px; font-size: .75rem; }

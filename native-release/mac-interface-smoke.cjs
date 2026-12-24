@@ -86,7 +86,7 @@ const {webkit, chromium}=require('playwright-core');
     await page.locator('#homeCatalogs .piMediaCard').first().waitFor();
     await page.locator('#homeCatalogs').getByRole('button',{name:'Netflix',exact:true}).waitFor();
     const homeHeadings=await page.locator('#homeCatalogs h2').allTextContents();
-    assert.deepEqual(homeHeadings.slice(0,4),['Recommended Movies','Recommended TV Shows','Personalised Picks','Streaming Services']);
+    assert.deepEqual(homeHeadings.slice(0,4),['Picks of the Day','Your Next Watch · Movies','Your Next Watch · TV Shows','Streaming Services']);
     assert.deepEqual(homeHeadings.slice(-2),['Watched Movies','Watched TV Shows']);
     assert.ok(homeHeadings.length>6);
     const cover=await page.locator('#continueList .resumeCover').first().boundingBox();
