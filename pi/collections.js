@@ -8,7 +8,7 @@ function piCollectionFetch(path,done){
   tmdb(path,function(error,value){
     if(error){done(entry?null:error,entry&&entry.value);return;}
     if(value&&Array.isArray(value.results)){
-      var fields=['id','title','name','poster_path','genre_ids','origin_country','original_language','release_date','first_air_date','media_type'];
+      var fields=['id','title','name','poster_path','backdrop_path','vote_average','vote_count','popularity','genre_ids','origin_country','original_language','release_date','first_air_date','media_type'];
       piCollectionCache[path]={at:now,value:{total_pages:value.total_pages,results:value.results.slice(0,24).map(function(row){
         var item={};fields.forEach(function(field){if(row[field]!=null)item[field]=row[field];});return item;
       })}};

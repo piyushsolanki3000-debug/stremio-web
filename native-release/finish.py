@@ -164,7 +164,7 @@ if platform == "mac":
     html = re.sub(r"var defaultOrder=\['Popular Movies'.*?'Personalised Picks'\];",
                   "var defaultOrder=['Recommended Movies','Recommended TV Shows','Personalised Picks','Streaming Services','Dynamic personalised collections','Watched Movies','Watched TV Shows'];", html, count=1, flags=re.S)
     css = Path("mac-interface.css").read_text()
-    js = "\n".join(Path(name).read_text() for name in ("mac-interface.js", "mac-library.js", "episode-reconcile-core.js", "mac-reconcile.js"))
+    js = "\n".join(Path(name).read_text() for name in ("intelligent-discovery.js", "mac-interface.js", "mac-library.js", "episode-reconcile-core.js", "mac-reconcile.js"))
     html = html.replace("</head>", "<style>" + css + "</style></head>")
     html = html.replace("var saved=piProfile;", js + "\nvar saved=piProfile;")
     shell.write_text(html)
