@@ -482,10 +482,11 @@
       var image=frame.querySelector('img');
       // Retain the normal poster if the backdrop cannot be decoded.
       var backdrop=node('img','',frame);backdrop.alt='';backdrop.loading='lazy';
-      backdrop.className='pixaBackdrop';backdrop.addEventListener('load',function(){image.hidden=true;});
+      backdrop.className='pixaBackdrop';backdrop.addEventListener('load',function(){backdrop.classList.add('piArtReady');image.hidden=true;});
       backdrop.addEventListener('error',function(){backdrop.remove();});
       backdrop.src=title.piBackdrop;
     }
+    node('span',title.name,card).className='pixaDiscoveryLabel';
     card.addEventListener('pointerenter',function(){
       if(!window.matchMedia('(hover: hover)').matches)return;
       schedule();

@@ -55,15 +55,15 @@ body .pixaProviderAttribution{font-size:11px;color:#8b8b8b;margin-bottom:10px}
 
 body :is(#pixaMacDestination,#pixaPersonalMedia,#discoverCatalog,#homeCatalogs) .shelfRow > :is(.pixaDiscoveryCard,.pixaCategoryCard) {
   position: relative;
-  flex: 0 0 clamp(205px, 24vw, 320px);
-  width: clamp(205px, 24vw, 320px);
+  flex: 0 0 clamp(205px, 24vw, 320px) !important;
+  width: clamp(205px, 24vw, 320px) !important;
   min-width: 0;
   height: auto;
   aspect-ratio: 16 / 9;
   border-radius: 10px;
   overflow: hidden;
 }
-body :is(#pixaMacDestination,#pixaPersonalMedia,#discoverCatalog,#homeCatalogs) .shelfRow > .pixaDiscoveryCard .piArtFrame { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; }
+body :is(#pixaMacDestination,#pixaPersonalMedia,#discoverCatalog,#homeCatalogs) .shelfRow > .pixaDiscoveryCard .piArtFrame { position: absolute; inset: 0; width: 100%; height: 100% !important; padding: 0; }
 body .pixaDiscoveryCard .piArtFrame .pixaBackdrop,
 .pixaCategoryCard img {
   position: absolute;
@@ -97,4 +97,6 @@ body .pixaDiscoveryCard .piArtFrame .pixaBackdrop,
 .pixaQuickActions { position: fixed; z-index: 350; display: grid; gap: 5px; width: 230px; padding: 12px; border: 1px solid #333; border-radius: 10px; background: #161616; color: #fff; }
 .pixaQuickActions button { text-align: left; padding: 7px 8px; }
 
-body #pixaPersonalMedia { background: transparent; border: 0; padding: 0; margin: 0; }
+body #pixaPersonalMedia { background: transparent !important; border: 0; padding: 0; margin: 0; }
+
+.pixaDiscoveryLabel { position: absolute; inset: auto 0 0; padding: 24px 10px 9px; text-align: left; background: linear-gradient(transparent,rgba(0,0,0,.92)); color: #fff; }
