@@ -94,11 +94,47 @@ const {webkit, chromium}=require('playwright-core');
     const picks=page.locator('#homeCatalogs [data-shelf="Picks of the Day"] .piMediaCard');
     await picks.first().waitFor();
     assert.equal(await picks.count(),10);
+    await page.locator('#featuredHome').waitFor({state:'hidden'});
+    assert.equal(await page.locator('#featuredHome').textContent(),'');
+    async function portrait(card){
+      const bounds=await card.locator('.piArtFrame').boundingBox();
+      assert.ok(Math.abs(bounds.width*1.5-bounds.height)<2,JSON.stringify(bounds));
+      assert.equal(await card.getAttribute('title'),null);
+    }
+    const firstPick=picks.first();
+    await portrait(firstPick);
+    await firstPick.hover();
+    await page.waitForTimeout(550);
+    assert.equal(await page.locator('.pixaQuickActions,.pixaDiscoveryLabel').count(),0);
     assert.deepEqual(homeHeadings.slice(-2),['Watched Movies','Watched TV Shows']);
     assert.ok(homeHeadings.length>6);
     const cover=await page.locator('#continueList .resumeCover').first().boundingBox();
     assert.ok(cover.width>=334&&cover.width<=338);
-    await capture('home');
+    await page.evaluate(()=>window.scrollTo(0,0));
+    await capture('home-top');
+    const nextWatch=page.locator('#homeCatalogs [data-shelf="Your Next Watch · Movies"]');
+    await nextWatch.evaluate(shelf=>shelf.scrollIntoView({block:'center'}));
+    const nextPoster=nextWatch.locator('.piMediaCard').first();
+    await nextPoster.waitFor();
+    await portrait(nextPoster);
+    await capture('home-personalised');
+    async function category(root,shelf,label){
+      const button=page.locator(root+' [data-shelf="'+shelf+'"]').getByRole('button',{name:label,exact:true});
+      await button.scrollIntoViewIfNeeded();
+      await page.waitForFunction(({root,shelf,label})=>Array.from(document.querySelectorAll(
+        root+' [data-shelf="'+shelf+'"] button')).some(node=>node.textContent===label&&node.querySelector('img')?.complete),{root,shelf,label});
+      const style=await button.evaluate(node=>{
+        const labelStyle=getComputedStyle(node),art=getComputedStyle(node.querySelector('img'));
+        return [labelStyle.textAlign,labelStyle.alignItems,labelStyle.aspectRatio,art.opacity];
+      });
+      assert.deepEqual(style,['center','center','2.5 / 1','0.23']);
+      return button;
+    }
+    await category('#homeCatalogs','Browse Movie Genres','Comedy');
+    await category('#homeCatalogs','Browse TV Show Genres','Comedy');
+    await capture('home-genres');
+    await category('#homeCatalogs','Browse by Decade','1990–1999');
+    await capture('home-decades');
     const watchedRail=page.locator('[data-shelf="Watched Movies"] .shelfRow');
     await page.evaluate(()=>document.querySelector('[data-shelf="Watched Movies"] .shelfRow').scrollIntoView());
     await watchedRail.locator('button').first().waitFor();
@@ -136,17 +172,35 @@ const {webkit, chromium}=require('playwright-core');
     await capture('categories');
     await page.locator('#discover').getByRole('button',{name:'Movies',exact:true}).first().click();
     await page.getByRole('heading',{name:'Movies Picked for You'}).waitFor();
-    const landscape=page.locator('#pixaPersonalMedia .pixaDiscoveryCard').first();
-    await landscape.waitFor();
-    const bounds=await landscape.boundingBox();
-    assert.ok(Math.abs(bounds.width/bounds.height-16/9)<.03);
+    const movie=page.locator('#pixaPersonalMedia .piMediaCard').first();
+    await movie.waitFor();
+    await portrait(movie);
     await capture('personalised-movies');
     await page.locator('#discover').getByRole('button',{name:'TV Shows',exact:true}).first().click();
     await page.getByRole('heading',{name:'Shows Picked for You'}).waitFor();
+    const show=page.locator('#pixaPersonalMedia .piMediaCard').first();
+    await show.waitFor();
+    await portrait(show);
     await capture('personalised-tv');
     await page.locator('#discoverCatalogButton').click();
+    for(const [shelf,label,query,file] of [
+      ['Browse Movie Genres','Comedy','with_genres','genre-catalogue'],
+      ['Browse by Decade','1990–1999','primary_release_date.gte','decade-catalogue']
+    ]){
+      const card=await category('#discoverCatalog',shelf,label);
+      const expected=label==='Comedy'?'35':'1990-01-01';
+      assert.ok(urls.some(url=>url.searchParams.get(query)===expected));
+      await card.click();
+      await page.locator('#pixaMacDestination h1').getByText(label,{exact:true}).waitFor();
+      const poster=page.locator('#pixaMacDestination .piMediaCard').first();
+      await poster.waitFor();
+      await portrait(poster);
+      await capture(file);
+      await page.getByRole('button',{name:'‹ Back',exact:true}).click();
+    }
     await page.getByRole('button',{name:'Harry Potter',exact:true}).click();
     await page.getByRole('heading',{name:'Movies in release order'}).waitFor();
+    await portrait(page.locator('#pixaMacDestination .piMediaCard').first());
     await capture('franchise');
     await page.getByRole('button',{name:'‹ Back',exact:true}).click();
     await page.getByRole('button',{name:'Filter Movies',exact:true}).click();

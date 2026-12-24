@@ -1,7 +1,7 @@
 name: Pixa Mac Intelligent Discovery
 on:
   push:
-    branches: [pixa-mac-intelligent-build4]
+    branches: [pixa-mac-visual-build5]
   workflow_dispatch:
 
 permissions:
@@ -51,7 +51,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Pixa-Mac-Build4-rendered-fixtures
+          name: Pixa-Mac-Build5-rendered-fixtures
           path: ${{runner.temp}}/pixa-fixtures
   package:
     timeout-minutes: 25
@@ -76,7 +76,7 @@ jobs:
           python3 pixa-finish.py mac store-fixture store-fixture store-fixture/src
           test_app="$RUNNER_TEMP/PixaStoreTest.app"
           plutil -create xml1 "$test_app/Contents/Info.plist"
-          plutil -insert CFBundleIdentifier -string "com.pixa.build4.test.$GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT" "$test_app/Contents/Info.plist"
+          plutil -insert CFBundleIdentifier -string "com.pixa.build5.test.$GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT" "$test_app/Contents/Info.plist"
           plutil -insert CFBundleExecutable -string StoreTest "$test_app/Contents/Info.plist"
           clang -fobjc-arc -I pi -I pi-macos store-fixture/src/PIStore.m "$GITHUB_WORKSPACE/native-release/mac-reconcile-store-test.m" \
             -framework Foundation -framework Security -lsqlite3 -o "$test_app/Contents/MacOS/StoreTest"
@@ -86,7 +86,7 @@ jobs:
           cat Pixa-*.sha256 | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
-          name: Pixa-v0.7.1-Build4-mac-ARM64
+          name: Pixa-v0.7.1-Build5-mac-ARM64
           path: |
             ${{runner.temp}}/native-stage/Pixa-*.dmg
             ${{runner.temp}}/native-stage/Pixa-*.sha256

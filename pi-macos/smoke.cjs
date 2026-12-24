@@ -81,10 +81,10 @@ const {webkit,chromium}=require('playwright-core');
       await page.screenshot({path:process.env.PI_CAPTURE_DIR+'/'+name+'.png'});
     }
     await page.locator('#continueList .resumeCover').first().waitFor();
-    const home=page.locator('#homePanel .pixaDiscoveryCard').first();
+    const home=page.locator('#homePanel [data-shelf="Picks of the Day"] .piMediaCard .piArtFrame').first();
     await home.waitFor();
     const homeSize=await home.boundingBox();
-    assert.ok(Math.abs(homeSize.width/homeSize.height-16/9)<.03);
+    assert.ok(Math.abs(homeSize.width*1.5-homeSize.height)<2);
     await capture('home-1100');
     await click('libNav');
     const resume=page.locator('.piMacContinue .piMediaCard');

@@ -31,7 +31,7 @@ if platform == "ipad":
     html = html.replace("resumeVideo:row.state.video_id,quickResume:true", "resumeVideo:row.state.video_id,quickResume:false")
 
 html = re.sub(r"Version 0\.\d+\.\d+ · Project Independence · [^<]{1,70}(?=</small>)",
-              'Version 0.7.1 · Intelligent Discovery Edition · Build 4', html)
+              'Version 0.7.1 · Visual Refinement · Build 5', html)
 html = html.replace("Stremio Lite PI", "Pixa").replace("Stremio Lite Home", "Pixa Home")
 html = html.replace("<h1>Stremio Lite</h1>", "<h1>Pixa</h1>").replace(" Stremio Lite</a>", " Pixa</a>")
 html = html.replace("<title>Stremio Lite</title>", "<title>Pixa</title>")
@@ -97,7 +97,7 @@ else:
                         "window.piMacForeground=function(){piCloudSchedule(true);};")
 about = """var pixaAbout=piSettingsCard('About Pixa');
 node('p','Your Personal Media Hub',pixaAbout);
-node('p','Version 0.7.1 · Intelligent Discovery Edition · Build 4',pixaAbout);
+node('p','Version 0.7.1 · Visual Refinement · Build 5',pixaAbout);
 """
 assert html.count("var saved=piProfile;") == 1
 html = html.replace("var saved=piProfile;", about + "var saved=piProfile;")
@@ -163,8 +163,6 @@ if platform == "mac":
                         "var pixaAboutIcon=node('img','',pixaAbout);pixaAboutIcon.src='PixaMacIcon.png';pixaAboutIcon.alt='Pixa';pixaAboutIcon.width=64;node('p','Your Personal Media Hub',pixaAbout);")
     html = re.sub(r"var defaultOrder=\['Popular Movies'.*?'Personalised Picks'\];",
                   "var defaultOrder=['Recommended Movies','Recommended TV Shows','Personalised Picks','Streaming Services','Dynamic personalised collections','Watched Movies','Watched TV Shows'];", html, count=1, flags=re.S)
-    html = html.replace("function renderFeatured(m,gen){if(true)return;", "function renderFeatured(m,gen){")
-    html = html.replace("el('featuredToggle').checked=false;", "el('featuredToggle').checked=pref('featured',true);")
     css = Path("mac-interface.css").read_text()
     js = "\n".join(Path(name).read_text() for name in ("intelligent-discovery.js", "mac-interface.js", "mac-library.js", "episode-reconcile-core.js", "mac-reconcile.js"))
     html = html.replace("</head>", "<style>" + css + "</style></head>")
