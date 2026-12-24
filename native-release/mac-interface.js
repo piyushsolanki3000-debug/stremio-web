@@ -63,7 +63,7 @@
   }
   var destination=node('section','',discover);destination.id='pixaMacDestination';destination.hidden=true;
   var origin=null, mode='highlights';
-  var mediaPage=node('section','',discover);mediaPage.hidden=true;
+  var mediaPage=node('section','',discover);mediaPage.id='pixaPersonalMedia';mediaPage.hidden=true;
   var mediaTabs={};
   [['movie','Movies'],['tv','TV Shows']].forEach(function(entry){
     var button=piButton(tabs,entry[1],function(){dashboard(entry[0]);});
@@ -477,6 +477,7 @@
   },true);
   function discoveryCard(rail,title){
     var card=piCard(rail,title,'recommend'), frame=card.querySelector('.piArtFrame');
+    card.classList.add('pixaDiscoveryCard');
     if(title.piBackdrop){
       var image=frame.querySelector('img');
       // Retain the normal poster if the backdrop cannot be decoded.
@@ -484,7 +485,6 @@
       backdrop.className='pixaBackdrop';backdrop.addEventListener('load',function(){image.hidden=true;});
       backdrop.addEventListener('error',function(){backdrop.remove();});
       backdrop.src=title.piBackdrop;
-      card.classList.add('pixaDiscoveryCard');
     }
     card.addEventListener('pointerenter',function(){
       if(!window.matchMedia('(hover: hover)').matches)return;

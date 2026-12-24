@@ -1,12 +1,12 @@
 /* AppKit shell presentation. Reuse the accepted Mac artwork tokens. */
 body :is(#homePanel,#discover,#libPanel,#homeSearchPanel){padding-inline:0}
-body :is(#homeCatalogs,#discoverHighlights,#discoverCatalog,#pixaMacDestination,#libPanel) .homeShelf,
+body :is(#homeCatalogs,#discoverHighlights,#discoverCatalog,#pixaPersonalMedia,#pixaMacDestination,#libPanel) .homeShelf,
 body #discoverHighlights .discoverShelf{margin:0 0 25px;padding:0!important;background:transparent!important;border:0!important;box-shadow:none!important}
-body :is(#homeCatalogs,#discoverHighlights,#discoverCatalog,#pixaMacDestination,#libPanel) :is(.shelfRow,.discoverRail){
+body :is(#homeCatalogs,#discoverHighlights,#discoverCatalog,#pixaPersonalMedia,#pixaMacDestination,#libPanel) :is(.shelfRow,.discoverRail){
   display:flex!important;flex-wrap:nowrap!important;align-items:flex-start;gap:var(--mac-art-gap);
   overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;padding:2px 0 8px!important;
 }
-body :is(#pixaMacDestination,#discoverCatalog,#libPanel,#homeCatalogs) .shelfRow>.piMediaCard .piArtFrame{
+body :is(#pixaMacDestination,#pixaPersonalMedia,#discoverCatalog,#libPanel,#homeCatalogs) .shelfRow>.piMediaCard .piArtFrame{
   height:calc(var(--mac-poster) * 1.5);padding:0;
 }
 body :is(#libPanel,#discover) :is([hidden],.pixaDiscard){display:none!important}
@@ -27,14 +27,14 @@ body .pixaTabs{display:flex!important;flex-wrap:wrap;gap:5px;padding:0 0 14px;ma
 .pixaExpandedGrid .piMediaCard{width:100%;min-width:0;margin:0}
 .pixaDateGroup{display:grid;gap:4px;margin-bottom:20px}
 body #pixaCalendar>div>button{display:block;background:transparent;text-align:left;min-height:36px;border:0;border-bottom:1px solid #292929;border-radius:0;margin:0}
-body :is(#pixaMacDestination,#discoverCatalog,#libPanel) .pixaRailStatus{font-size:13px;color:#aaa}
+body :is(#pixaMacDestination,#pixaPersonalMedia,#discoverCatalog,#libPanel) .pixaRailStatus{font-size:13px;color:#aaa}
 body #pixaMacDestination{background:transparent!important;border:0!important;box-shadow:none!important;padding:0!important;margin:0!important}
 body #discover.pixaBrowsingDestination>.discoverHeader{display:none!important}
 body #libPanel .pixaTabs button{flex:0 0 auto!important}
 body #libPanel .pixaTabs{justify-content:flex-start!important}
 body .discoverHeader .pixaSearchShortcut{margin-left:12px!important;padding-inline:8px!important}
 body #discover #discoverHighlights .discoverShelf{margin-bottom:25px!important;}
-body :is(#pixaMacDestination,#discoverCatalog,#homeCatalogs) .pixaRailEnd{flex:0 0 1px;min-width:1px}
+body :is(#pixaMacDestination,#pixaPersonalMedia,#discoverCatalog,#homeCatalogs) .pixaRailEnd{flex:0 0 1px;min-width:1px}
 body .pixaProviders{align-items:stretch!important}
 body button.pixaProviderTile{flex:0 0 151px;min-height:84px;border:1px solid #333;border-radius:8px!important;
   display:flex;flex-direction:row-reverse;align-items:center;justify-content:center;gap:10px;
@@ -53,18 +53,18 @@ body button.pixaProviderTile{flex-basis:151px;min-height:84px;border-color:trans
 body .pixaProviderTile img{width:68px;height:64px;max-width:100%;object-fit:contain}
 body .pixaProviderAttribution{font-size:11px;color:#8b8b8b;margin-bottom:10px}
 
-body .homeShelf .shelfRow .pixaDiscoveryCard,
-body .homeShelf .shelfRow .pixaCategoryCard {
+body :is(#pixaMacDestination,#pixaPersonalMedia,#discoverCatalog,#homeCatalogs) .shelfRow > :is(.pixaDiscoveryCard,.pixaCategoryCard) {
   position: relative;
   flex: 0 0 clamp(205px, 24vw, 320px);
   width: clamp(205px, 24vw, 320px);
+  min-width: 0;
   height: auto;
   aspect-ratio: 16 / 9;
   border-radius: 10px;
   overflow: hidden;
 }
-.pixaDiscoveryCard .piArtFrame { width: 100%; height: 100%; }
-.pixaDiscoveryCard .pixaBackdrop,
+body :is(#pixaMacDestination,#pixaPersonalMedia,#discoverCatalog,#homeCatalogs) .shelfRow > .pixaDiscoveryCard .piArtFrame { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; }
+body .pixaDiscoveryCard .piArtFrame .pixaBackdrop,
 .pixaCategoryCard img {
   position: absolute;
   inset: 0;
@@ -96,3 +96,5 @@ body .homeShelf .shelfRow .pixaCategoryCard {
 .pixaWatchedBadge { position: absolute; right: 6px; bottom: 6px; padding: 4px 7px; background: #141414; color: white; border-radius: 4px; font-size: .75rem; }
 .pixaQuickActions { position: fixed; z-index: 350; display: grid; gap: 5px; width: 230px; padding: 12px; border: 1px solid #333; border-radius: 10px; background: #161616; color: #fff; }
 .pixaQuickActions button { text-align: left; padding: 7px 8px; }
+
+body #pixaPersonalMedia { background: transparent; border: 0; padding: 0; margin: 0; }
