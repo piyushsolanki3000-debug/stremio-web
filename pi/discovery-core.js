@@ -16,10 +16,11 @@ var pixaDiscovery = (function(){
     var vote=after(row.piPreferenceAt||row.piLikedAt);
     if(vote&&row.piPreference==='disliked')return -18;
     var watched=row.piWatched===true||(row.piWatched!==false&&progress.timesWatched>0);
-    return (vote&&(row.piLiked||row.piPreference==='liked')?40:0)+
-      (watched&&after(row.piWatchedAt||progress.lastWatched)?30:0)+
-      (progress.timeOffset>=120000&&after(row.piProgressAt)?15:0)+
-      (!row.removed&&!row.temp&&after(row.piMembershipAt||row._ctime)?10:0);
+    var recordedEpisode=(row.piHistory||[]).some(function(event){return after(event.at);});
+    return (policy.useLikes!==false&&vote&&(row.piLiked||row.piPreference==='liked')?40:0)+
+      (policy.useHistory!==false&&((watched&&after(row.piWatchedAt||progress.lastWatched))||recordedEpisode)?30:0)+
+      (policy.useProgress!==false&&progress.timeOffset>=120000&&after(row.piProgressAt)?15:0)+
+      (policy.useLibrary!==false&&!row.removed&&!row.temp&&after(row.piMembershipAt||row._ctime)?10:0);
   }
   function query(kind, region, id, network, sort, genre, page){
     if(!/^(movie|tv)$/.test(kind)||!/^[A-Z]{2}$/.test(region)||!/^\d+$/.test(String(id)))return '';

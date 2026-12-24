@@ -94,3 +94,5 @@ body .homeShelf .shelfRow .pixaCategoryCard {
 .pixaSmartFilters label { display: grid; gap: 4px; font-size: .85rem; }
 .pixaSmartFilters input { width: 6em; }
 .pixaWatchedBadge { position: absolute; right: 6px; bottom: 6px; padding: 4px 7px; background: #141414; color: white; border-radius: 4px; font-size: .75rem; }
+.pixaQuickActions { position: fixed; z-index: 350; display: grid; gap: 5px; width: 230px; padding: 12px; border: 1px solid #333; border-radius: 10px; background: #161616; color: #fff; }
+.pixaQuickActions button { text-align: left; padding: 7px 8px; }

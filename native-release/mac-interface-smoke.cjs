@@ -36,6 +36,10 @@ const {webkit, chromium}=require('playwright-core');
         return route.fulfill({json:{total_pages:1,results:[{id:12,media_type:person?'person':tv?'tv':'movie',
           title:query,name:query,original_language:query==='3 Idiots'?'hi':query==='Parasite'?'ko':'en',poster_path:'/9.svg'}]}});
       }
+      if(url.pathname.includes('/genre/'))return route.fulfill({json:{genres:[{id:35,name:'Comedy'},{id:18,name:'Drama'}]}});
+      if(url.pathname.includes('/collection/'))return route.fulfill({json:{parts:[
+        {id:201,title:'Franchise premiere',release_date:'2001-01-01',poster_path:'/4.svg',backdrop_path:'/14.svg'}
+      ]}});
       if(url.pathname.includes('watch/providers'))return route.fulfill({json:{results:[{provider_id:8,provider_name:'Netflix',logo_path:'/8.svg'},{provider_id:9,provider_name:'Amazon Prime Video',logo_path:'/9.svg'}]}});
       if(url.pathname.endsWith('/find/tt0000124'))return route.fulfill({json:{tv_results:[{id:124,original_language:'en'}]}});
       if(url.pathname.endsWith('/tv/124'))return route.fulfill({json:{id:124,name:'Watched fixture series',
@@ -55,7 +59,7 @@ const {webkit, chromium}=require('playwright-core');
         {id:201,title:'Eligible English title',original_language:'en',poster_path:'/a.svg',release_date:url.searchParams.has('release_date.gte')?future:'2020-01-01',first_air_date:'2020-01-01'},
         {id:202,title:'Excluded Hindi title',original_language:'hi',poster_path:'/b.svg',release_date:url.searchParams.has('release_date.gte')?future:'2020-01-01',first_air_date:'2020-01-01'},
         ...Array.from({length:9},(_,index)=>({id:310+index,title:'English fixture '+(index+1),name:'English fixture '+(index+1),
-          original_language:'en',poster_path:'/'+index+'.svg',release_date:url.searchParams.has('release_date.gte')?future:'2020-01-01',first_air_date:'2020-01-01'}))
+          original_language:'en',genre_ids:[35,18],backdrop_path:'/10'+index+'.svg',poster_path:'/'+index+'.svg',release_date:url.searchParams.has('release_date.gte')?future:'2020-01-01',first_air_date:'2020-01-01'}))
       ]}});
     });
     await page.addInitScript(()=>{
@@ -87,6 +91,9 @@ const {webkit, chromium}=require('playwright-core');
     await page.locator('#homeCatalogs').getByRole('button',{name:'Netflix',exact:true}).waitFor();
     const homeHeadings=await page.locator('#homeCatalogs h2').allTextContents();
     assert.deepEqual(homeHeadings.slice(0,4),['Picks of the Day','Your Next Watch · Movies','Your Next Watch · TV Shows','Streaming Services']);
+    const picks=page.locator('#homeCatalogs [data-shelf="Picks of the Day"] .piMediaCard');
+    await picks.first().waitFor();
+    assert.equal(await picks.count(),10);
     assert.deepEqual(homeHeadings.slice(-2),['Watched Movies','Watched TV Shows']);
     assert.ok(homeHeadings.length>6);
     const cover=await page.locator('#continueList .resumeCover').first().boundingBox();
@@ -127,6 +134,25 @@ const {webkit, chromium}=require('playwright-core');
     await page.locator('#discoverCatalogButton').click();
     await page.locator('#discoverCatalog .homeShelf h2').filter({hasText:'Streaming Services'}).first().waitFor();
     await capture('categories');
+    await page.locator('#discover').getByRole('button',{name:'Movies',exact:true}).first().click();
+    await page.getByRole('heading',{name:'Movies Picked for You'}).waitFor();
+    await capture('personalised-movies');
+    await page.locator('#discover').getByRole('button',{name:'TV Shows',exact:true}).first().click();
+    await page.getByRole('heading',{name:'Shows Picked for You'}).waitFor();
+    await capture('personalised-tv');
+    await page.locator('#discoverCatalogButton').click();
+    await page.getByRole('button',{name:'Harry Potter',exact:true}).click();
+    await page.getByRole('heading',{name:'Movies in release order'}).waitFor();
+    await capture('franchise');
+    await page.getByRole('button',{name:'‹ Back',exact:true}).click();
+    await page.getByRole('button',{name:'Filter Movies',exact:true}).click();
+    await page.getByLabel('From year').fill('2001');
+    await page.getByLabel('Minimum rating').fill('7');
+    await page.getByRole('button',{name:'Apply filters'}).click();
+    await page.waitForFunction(()=>document.querySelector('#pixaMacDestination .piMediaCard'));
+    assert.ok(urls.some(url=>url.searchParams.get('primary_release_date.gte')==='2001-01-01'&&url.searchParams.get('vote_average.gte')==='7'));
+    await capture('smart-filters');
+    await page.getByRole('button',{name:'‹ Back',exact:true}).click();
     const runtime=page.locator('#discoverCatalog .homeShelf[data-shelf="Movies Under 90 Minutes"]');
     await runtime.scrollIntoViewIfNeeded();
     await runtime.getByRole('button',{name:'English fixture 1',exact:true}).waitFor();

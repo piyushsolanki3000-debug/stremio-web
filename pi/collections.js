@@ -1,12 +1,18 @@
 // Collection definitions carry stable IDs. Their ordering never changes the selection.
 var piDynamicDefinitions=[], piTrendingDefinitions=[], piCollectionCache={};
+var piCollectionPending=Object.create(null);
 try{piCollectionCache=JSON.parse(localStorage.getItem('piCollectionPagesV1')||'{}');}catch(error){}
 function piCollectionFetch(path,done){
   var entry=piCollectionCache[path], now=Date.now();
   if(entry&&now-entry.at<86400000){done(null,entry.value);return;}
-  if(entry&&tmdbKey())delete tmCache[tmdbKey()+'|'+path];
+  var requestKey=tmdbKey()+'|'+path, existing=piCollectionPending[requestKey];
+  if(existing){existing.push(done);return;}
+  piCollectionPending[requestKey]=[done];
+  if(entry&&tmdbKey())delete tmCache[requestKey];
   tmdb(path,function(error,value){
-    if(error){done(entry?null:error,entry&&entry.value);return;}
+    var callbacks=piCollectionPending[requestKey];
+    delete piCollectionPending[requestKey];
+    if(error){callbacks.forEach(function(callback){callback(entry?null:error,entry&&entry.value);});return;}
     if(value&&Array.isArray(value.results)){
       var fields=['id','title','name','poster_path','backdrop_path','vote_average','vote_count','popularity','genre_ids','origin_country','original_language','release_date','first_air_date','media_type'];
       piCollectionCache[path]={at:now,value:{total_pages:value.total_pages,results:value.results.slice(0,24).map(function(row){
@@ -16,7 +22,7 @@ function piCollectionFetch(path,done){
       if(paths.length>60)delete piCollectionCache[paths.sort(function(a,b){return piCollectionCache[a].at-piCollectionCache[b].at;})[0]];
       try{localStorage.setItem('piCollectionPagesV1',JSON.stringify(piCollectionCache));}catch(failure){}
     }
-    done(null,value);
+    callbacks.forEach(function(callback){callback(null,value);});
   });
 }
 function piSeasonalCollections(date){
