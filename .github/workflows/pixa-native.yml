@@ -1,7 +1,7 @@
 name: Pixa iPad Personalised Discovery
 on:
   push:
-    branches: [pixa-ipad-personalised-build2]
+    branches: [pixa-ipad-refinement-build3]
   workflow_dispatch:
 
 permissions:
@@ -48,7 +48,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Pixa-iPad-Build2-rendered-fixtures
+          name: Pixa-iPad-Build3-rendered-fixtures
           path: ${{runner.temp}}/pixa-fixtures
   package:
     runs-on: macos-26-intel
@@ -68,14 +68,14 @@ jobs:
           cd "$RUNNER_TEMP/native-stage"
           python3 Vendor/MobileVLCKit/fetch-vlckit.py
           bash pi-phone/build.sh migration
-          test "$(plutil -extract CFBundleVersion raw Payload/Pixa.app/Info.plist)" = 2
+          test "$(plutil -extract CFBundleVersion raw Payload/Pixa.app/Info.plist)" = 3
           test -s Payload/Pixa.app/Lite/index.html
           test -s Payload/Pixa.app/AppIcon76@2x.png
           shasum -a 256 -c Pixa-*.sha256
           cat Pixa-*.sha256 | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
-          name: Pixa-v0.7.1-Build2-iPad-ARM64
+          name: Pixa-v0.7.1-Build3-iPad-ARM64
           path: |
             ${{runner.temp}}/native-stage/Pixa-*.ipa
             ${{runner.temp}}/native-stage/Pixa-*.sha256

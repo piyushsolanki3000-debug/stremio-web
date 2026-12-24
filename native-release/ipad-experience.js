@@ -2,6 +2,16 @@ var pixaIPad=(function(){
   var period=Math.floor(Date.now()/86400000), key='pixaIPadDiscoverySnapshotV1', previous=read(key,{});
   var state=previous.period===period?previous:{period:period,entries:{}};
   var holder=null, historySignature='', drawHistory=null;
+  var fetchPage=piCollectionFetch;
+  piCollectionFetch=function(path,done){
+    var cached=piCollectionCache[path];
+    if(cached&&Date.now()-cached.at>=86400000&&cached.value&&Array.isArray(cached.value.results)){
+      done(null,cached.value);
+      if(tmdbKey()&&!liteNativeIsolating())fetchPage(path,function(){});
+      return;
+    }
+    fetchPage(path,done);
+  };
   function read(key,fallback){
     try{return JSON.parse(localStorage.getItem(key)||'null')||fallback;}catch(error){return fallback;}
   }
@@ -91,5 +101,89 @@ var pixaIPad=(function(){
       },150);
     };
   }
-  return {period:period,read:read,snapshot:snapshot,publishedTaste:publishedTaste,attachHistory:attachHistory,refreshHistory:refreshHistory,librarySearch:librarySearch};
+  // The bridge holds compressed data. Bound the decoded artwork resident in the DOM separately.
+  var images=new Map(), pixels=0, observer=null, catalogueTimer=0, catalogue=null;
+  var budget=24*1024*1024;
+  function release(image,state){
+    if(!state.cost)return;
+    pixels-=state.cost;state.cost=0;state.evicted=true;
+    image.removeAttribute('src');
+  }
+  function trimArtwork(pressure){
+    if(pressure){piWarmPosters.clear();piWarmPostersSize=0;}
+    images.forEach(function(state,image){
+      if(!image.isConnected){
+        if(observer)observer.unobserve(image);
+        pixels-=state.cost;images.delete(image);
+      }else if(!state.visible&&(pressure||pixels>budget))release(image,state);
+    });
+  }
+  function watch(image,url){
+    if(!observer&&window.IntersectionObserver){
+      observer=new IntersectionObserver(function(entries){
+        entries.forEach(function(entry){
+          var target=entry.target,state=images.get(target);
+          if(!state)return;
+          state.visible=entry.isIntersecting;
+          if(state.visible&&state.evicted)artwork(target,state.url);
+        });
+        trimArtwork(false);
+      },{rootMargin:'80px'});
+    }
+    var state=images.get(image);
+    if(!state){
+      var bounds=image.getBoundingClientRect();
+      state={url:url,visible:bounds.bottom>0&&bounds.top<innerHeight&&bounds.width>0,cost:0,evicted:false};
+      images.set(image,state);
+      if(observer)observer.observe(image);
+    }
+    return state;
+  }
+  function track(image){
+    if(!image.pixaArtURL||!image.naturalWidth||!image.isConnected)return;
+    var state=watch(image,image.pixaArtURL);
+    pixels-=state.cost;
+    state.evicted=false;
+    state.cost=image.naturalWidth*image.naturalHeight*4;
+    pixels+=state.cost;
+    trimArtwork(false);
+  }
+  function artwork(image,url){
+    if(!url)return;
+    if(!piPoster(url)){image.src=url;return;}
+    url=url.replace(/\/t\/p\/(?:original|w1280)\//,'/t/p/w780/');
+    var state=watch(image,url);
+    if(state.loading)return;
+    state.evicted=false;state.loading=true;image.pixaArtURL=url;
+    image.addEventListener('load',function(){track(image);},{once:true});
+    piThumbnail(url,function(source){
+      state.loading=false;
+      if(image.isConnected)image.src=source;
+    });
+  }
+  function lazyArtwork(image,url){
+    var state=watch(image,url);state.evicted=true;
+    if(state.visible||!observer)artwork(image,url);
+  }
+  function persistCatalogue(data){
+    catalogue=data;
+    if(catalogueTimer)return;
+    catalogueTimer=setTimeout(saveCatalogue,350);
+  }
+  function saveCatalogue(){
+    clearTimeout(catalogueTimer);catalogueTimer=0;
+    if(!catalogue)return;
+    try{localStorage.setItem('piCollectionPagesV1',JSON.stringify(catalogue));}catch(error){}
+  }
+  window.addEventListener('pagehide',saveCatalogue);
+  document.addEventListener('visibilitychange',function(){if(document.hidden)saveCatalogue();});
+  function homePolicy(){
+    var settings=pixaSettings();
+    return ['region','releaseRegion','languages','unknownLanguage','excludedGenres','productionRegions','baseline',
+      'providers','networks','indiaProviders','homeCollections','seasonalSpotlights','macIntelligentHomeOrder','homeHidden',
+      'useHistory','useLikes','useLibrary','useProgress','genres','hideWatched'].map(function(key){
+      return settings[key]&&settings[key].value;
+    });
+  }
+  return {period:period,read:read,artwork:artwork,lazyArtwork:lazyArtwork,track:track,trimArtwork:trimArtwork,persistCatalogue:persistCatalogue,homePolicy:homePolicy,snapshot:snapshot,publishedTaste:publishedTaste,attachHistory:attachHistory,refreshHistory:refreshHistory,librarySearch:librarySearch};
 })();

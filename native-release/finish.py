@@ -218,6 +218,18 @@ if platform == "ipad":
     import runpy
     html = runpy.run_path("ipad-experience.py")["adapt"](html)
     shell.write_text(html)
+    main_path = generated / "main.m"
+    native_main = main_path.read_text()
+    assert native_main.count("@implementation App\n") == 1
+    native_main = native_main.replace("@implementation App\n", """@implementation App
+
+- (void)applicationDidReceiveMemoryWarning:(UIApplication *)application {
+    if ([self isShell:self.web.URL]) {
+        [self.web evaluateJavaScript:@"if(window.pixaIPad)pixaIPad.trimArtwork(true)" completionHandler:nil];
+    }
+}
+""")
+    main_path.write_text(native_main)
 if platform == "mac":
     css = Path("mac-interface.css").read_text()
     js = "\n".join(Path(name).read_text() for name in ("intelligent-discovery.js", "mac-taste.js", "mac-experience.js", "mac-interface.js", "mac-library.js", "episode-reconcile-core.js", "mac-reconcile.js"))

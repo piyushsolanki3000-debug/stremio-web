@@ -49,3 +49,22 @@ body #pixaIPadNav { left:0; right:0; width:auto; }
 body.detailView #pixaIPadNav, body.cleanPlayer #pixaIPadNav, body.signInView #pixaIPadNav { display:none!important; }
 body #pixaIPadNav button svg { width:22px!important; height:22px!important; }
 body #homeCatalogs .shelfRow, body #pixaMacDestination .shelfRow, body #homeSearchPanel .shelfRow, body #libPanel .shelfRow { gap:0; }
+
+body .pixaIPadHomeHeader {
+  display:flex!important; align-items:center; flex-wrap:nowrap!important; justify-content:space-between;
+}
+body .pixaIPadHomeHeader h1 { margin:0!important; flex-shrink:0; }
+body .pixaIPadHomeHeader .pixaHomeModes { margin:0 0 0 auto!important; align-items:center; }
+body .pixaIPadHomeHeader .pixaHomeModes button {
+  width:92px!important; height:40px!important; min-height:40px!important; border-radius:8px!important;
+  margin:0 0 0 4px!important; padding:0 6px!important; white-space:nowrap;
+}
+body #homeCatalogs .shelfRow>.pixaCategoryCard, body #pixaMacDestination .shelfRow>.pixaCategoryCard {
+  box-sizing:border-box; flex:0 0 190px!important; width:190px!important; min-width:190px!important;
+  max-width:190px!important; height:76px!important; min-height:76px!important; max-height:76px!important;
+  margin:0 10px 0 0!important; border-radius:10px!important; line-height:1.15; white-space:normal;
+  padding:6px 8px!important; word-wrap:break-word;
+}
+@media(max-width:460px) {
+  body .pixaIPadHomeHeader .pixaHomeModes button { width:73px!important; padding:0 4px!important; }
+}

@@ -10,7 +10,7 @@ const {webkit, chromium}=require('playwright-core');
     const errors=[],urls=[];
     page.on('pageerror',error=>errors.push(error.message));
     const document=fs.readFileSync(process.argv[2],'utf8').replace('var saved=piProfile;',
-      'var originalFixtureCard=piCard;piCard=function(rail,title,mode){var card=originalFixtureCard(rail,title,mode);card.dataset.fixtureKind=piKind(title);return card;};window.pixaFixture={show:show,content:function(){settingsPage(settingsCards.indexOf(pixaContent));},learn:function(){libraryItems=libraryItems.map(function(row){return Object.assign({},row,{_mtime:new Date().toISOString()});});buildHome();}};var saved=piProfile;');
+      'var originalFixtureCard=piCard;piCard=function(rail,title,mode){var card=originalFixtureCard(rail,title,mode);card.dataset.fixtureKind=piKind(title);return card;};window.pixaFixture={warm:function(){var path="discover/movie?fixture_cache=1";piCollectionCache[path]={at:1,value:{results:[{id:777}]}};return new Promise(function(resolve){piCollectionFetch(path,function(error,data){resolve(error?null:data.results[0].id);});});},show:show,content:function(){settingsPage(settingsCards.indexOf(pixaContent));},learn:function(){libraryItems=libraryItems.map(function(row){return Object.assign({},row,{_mtime:new Date().toISOString()});});buildHome();}};var saved=piProfile;');
     const future=new Date(Date.now()+4*86400000).toISOString().slice(0,10);
     const recent=new Date(Date.now()-4*86400000).toISOString().slice(0,10);
     await page.route('**/*',async route=>{
@@ -133,6 +133,19 @@ const {webkit, chromium}=require('playwright-core');
     assert.equal(await page.getByRole('button',{name:'Search from Discover'}).count(),0);
     const modes=page.getByRole('group',{name:'Home content'});
     const choose=label=>modes.getByRole('button',{name:label,exact:true}).click();
+    async function headerGeometry(){
+      const logo=await page.locator('#brandHome').boundingBox();
+      const controls=await modes.getByRole('button').evaluateAll(nodes=>nodes.map(button=>{
+        const box=button.getBoundingClientRect();return {x:box.x,y:box.y,width:box.width,height:box.height};
+      }));
+      assert.equal(controls.length,3);
+      assert.ok(controls.every(box=>box.y===controls[0].y&&box.width===controls[0].width&&box.height===controls[0].height));
+      assert.ok(logo.y<controls[0].y+controls[0].height&&controls[0].y<logo.y+logo.height);
+      assert.ok(controls[0].x>logo.x+logo.width);
+    }
+    await headerGeometry();
+    assert.equal(await page.getByRole('heading',{name:'Smart Filters'}).count(),0);
+    assert.equal(await page.getByRole('button',{name:/^Filter (Movies|TV Shows)$/}).count(),0);
     assert.equal(await modes.getByRole('button',{name:'All',exact:true}).getAttribute('aria-pressed'),'true');
     assert.equal(new Set(await picks.evaluateAll(cards=>cards.map(card=>card.dataset.fixtureKind))).size,2);
     for(const [label,kind,shelf,other,remaining] of [
@@ -165,26 +178,6 @@ const {webkit, chromium}=require('playwright-core');
       assert.equal(await results.getByRole('button',{name:'Second page title'}).count(),1);
       assert.equal(await page.locator('#pixaMacDestination .pixaSmartFilters').count(),0);
       assert.ok(await page.locator('#pixaMacDestination .homeShelf').count()>2);
-      await page.getByRole('button',{name:'‹ Back',exact:true}).click();
-      await page.getByRole('button',{name:kind==='movie'?'Filter Movies':'Filter TV Shows',exact:true}).click();
-      await page.getByLabel('Genre',{exact:true}).selectOption('35');
-      await page.getByLabel('From year').fill('1990');
-      await page.getByLabel('Minimum rating').fill('8');
-      await page.getByRole('button',{name:'Apply filters'}).click();
-      await page.locator('.pixaSmartGrid .piMediaCard').first().waitFor();
-      assert.ok(urls.some(url=>url.pathname.endsWith('/discover/'+kind)&&url.searchParams.get('with_genres')==='35'&&
-        url.searchParams.get(kind==='movie'?'primary_release_date.gte':'first_air_date.gte')==='1990-01-01'));
-      const grid=page.locator('.pixaSmartGrid');
-      await page.waitForFunction(()=>document.querySelectorAll('.pixaSmartGrid .piMediaCard').length===30);
-      const filterPage=url=>url.searchParams.get('vote_average.gte')==='8'&&url.searchParams.get('with_genres')==='35'&&
-        url.pathname.endsWith('/discover/'+kind);
-      assert.ok(!urls.filter(filterPage).some(url=>Number(url.searchParams.get('page'))>2));
-      await capture('filters-'+kind);
-      await grid.locator('.piMediaCard').last().scrollIntoViewIfNeeded();
-      await page.waitForFunction(()=>document.querySelectorAll('.pixaSmartGrid .piMediaCard').length===60);
-      await page.getByRole('button',{name:'Reset',exact:true}).click();
-      assert.equal(await page.getByLabel('From year').inputValue(),'');
-      await page.locator('.pixaSmartGrid .piMediaCard').first().waitFor();
       await page.getByRole('button',{name:'‹ Back',exact:true}).click();
       assert.equal(await modes.getByRole('button',{name:label,exact:true}).getAttribute('aria-pressed'),'true');
     }
@@ -338,7 +331,38 @@ const {webkit, chromium}=require('playwright-core');
     await page.locator('#homeNav').evaluate(button=>button.click());
     await picks.first().waitFor();
     await page.evaluate(()=>window.scrollTo(0,0));
+    await headerGeometry();
     await capture('home-landscape');
+    for(const shelf of ['Browse Movie Genres','Browse TV Show Genres','Browse Movies by Decade','Browse TV Shows by Decade','Collections']){
+      const rail=page.locator('#homeCatalogs [data-shelf="'+shelf+'"] .shelfRow');
+      await rail.first().waitFor();
+      const rects=await rail.locator('.pixaCategoryCard').evaluateAll(cards=>cards.map(card=>[card.offsetWidth,card.offsetHeight]));
+      assert.ok(rects.length>0&&rects.every(rect=>rect[0]===190&&rect[1]===76));
+      assert.equal(await rail.evaluate(node=>getComputedStyle(node).overflowX),'auto');
+    }
+    const previous=await page.locator('#homeCatalogs').evaluate(node=>{
+      window.fixtureHomeShell=node.firstChild;
+      return window.scrollY;
+    });
+    await page.locator('#libNav').evaluate(button=>button.click());
+    await page.locator('#homeNav').evaluate(button=>button.click());
+    assert.equal(await page.locator('#homeCatalogs').evaluate(node=>node.firstChild===window.fixtureHomeShell),true);
+    assert.ok(Math.abs(await page.evaluate(()=>window.scrollY)-previous)<5);
+    assert.equal(await page.evaluate(()=>window.pixaFixture.warm()),777);
+    const reclaimed=await page.evaluate(()=>new Promise(resolve=>{
+      const image=document.createElement('img');
+      image.style.cssText='position:absolute;top:200000px;width:100px;height:150px';
+      document.body.appendChild(image);
+      image.addEventListener('load',()=>{
+        image.pixaArtURL='https://image.tmdb.org/t/p/w342/fixture.svg';
+        pixaIPad.track(image);
+        pixaIPad.trimArtwork(true);
+        const evicted=!image.hasAttribute('src');
+        image.remove();resolve(evicted);
+      },{once:true});
+      image.src='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="150"/>');
+    }));
+    assert.equal(reclaimed,true);
     const snapshot=await page.evaluate(()=>JSON.parse(localStorage.getItem('pixaIPadDiscoverySnapshotV1')));
     assert.ok(Object.keys(snapshot.entries).some(key=>key.startsWith('picks:all')));
     await page.reload();
