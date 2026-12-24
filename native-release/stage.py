@@ -113,7 +113,7 @@ if platform == "mac":
     shutil.copyfile(tree / "native/AppIcon.png", tree / "pi/AppIcon.png")
     for overlay in ("desktop.js","smoke.cjs"):
         shutil.copyfile(release.parent / "pi-macos" / overlay, tree / "pi-macos" / overlay)
-    for asset in ("intelligent-discovery.js", "mac-interface.js", "mac-interface.css", "mac-library.js", "episode-reconcile-core.js", "mac-reconcile.js", "mac-reconcile-store.inc"):
+    for asset in ("intelligent-discovery.js", "mac-taste.js", "mac-experience.js", "mac-interface.js", "mac-interface.css", "mac-library.js", "episode-reconcile-core.js", "mac-reconcile.js", "mac-reconcile-store.inc"):
         shutil.copyfile(release / asset, tree / asset)
     edit("macos/SLMacPlatform.m", 'initWithTitle:@"Stremio Lite"', 'initWithTitle:@"Pixa"')
     edit("macos/SLMacPlatform.m", 'addItemWithTitle:@"Quit Stremio Lite"', 'addItemWithTitle:@"Quit Pixa"')

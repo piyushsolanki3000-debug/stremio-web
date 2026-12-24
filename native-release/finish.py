@@ -191,7 +191,7 @@ if platform == "mac":
     html = html.replace("discover:'discoverNav'", "discover:'homeNav'")
     html = re.sub(r"#discover (?=(?:#discover(?:Episodes|Trailers) |\.discover(?:Shelf|Rail|Card|Art|Wide|PlayGlyph|Title|Meta|Status)))", "#discoverHighlights ", html)
     css = Path("mac-interface.css").read_text()
-    js = "\n".join(Path(name).read_text() for name in ("intelligent-discovery.js", "mac-interface.js", "mac-library.js", "episode-reconcile-core.js", "mac-reconcile.js"))
+    js = "\n".join(Path(name).read_text() for name in ("intelligent-discovery.js", "mac-taste.js", "mac-experience.js", "mac-interface.js", "mac-library.js", "episode-reconcile-core.js", "mac-reconcile.js"))
     html = html.replace("</head>", "<style>" + css + "</style></head>")
     html = html.replace("var saved=piProfile;", js + "\nvar saved=piProfile;")
     shell.write_text(html)
