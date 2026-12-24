@@ -8,7 +8,7 @@ var pixaMacTaste=(function(){
     return type+':'+(canonical?'tmdb:'+canonical:id);
   }
   function watched(row){
-    return row.piWatched!==false&&(row.piWatched||row.state&&row.state.timesWatched>0)||
+    return row.piWatched!==false&&(row.piWatched||row.state&&(row.state.timesWatched>0||row.state.flaggedWatched>0))||
       !!(row.piHistory||[]).length||Object.keys(row.piEpisodes||{}).some(function(id){return row.piEpisodes[id]&&!((row.piInferredEpisodes||{})[id]);});
   }
   function hash(value){

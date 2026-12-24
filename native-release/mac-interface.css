@@ -192,7 +192,7 @@ body #pixaCalendar { background: transparent !important; padding-inline: 0; }
 body #pixaCalendar .shelfRow { display: flex; gap: var(--mac-art-gap); overflow-x: auto; }
 body #pixaMacDestination .pixaSmartGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fill,minmax(var(--mac-poster),1fr));
+  grid-template-columns: repeat(auto-fill,var(--mac-poster));
   align-items: start;
   gap: 18px var(--mac-art-gap);
 }
@@ -204,3 +204,7 @@ body button.pixaProviderBrand {
   min-height: 84px;
 }
 body button.pixaProviderBrand img { width: 76px; height: 76px; object-fit: contain; }
+body #homeSearchResults { display: block !important; max-width: 100%; }
+body #homeSearchResults .homeShelf { min-width: 0; margin: 0 0 22px; }
+body #homeSearchResults .homeShelf > h2 { font-size: 19px; margin: 0 0 8px; }
+body #homeSearchResults .pixaSearchRail { max-width: 100%; }

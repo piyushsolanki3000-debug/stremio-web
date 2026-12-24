@@ -163,6 +163,8 @@ if platform == "mac":
                         "var pixaAboutIcon=node('img','',pixaAbout);pixaAboutIcon.src='PixaMacIcon.png';pixaAboutIcon.alt='Pixa';pixaAboutIcon.width=64;node('p','Your Personal Media Hub',pixaAbout);")
     html = re.sub(r"var defaultOrder=\['Popular Movies'.*?'Personalised Picks'\];",
                   "var defaultOrder=['Recommended Movies','Recommended TV Shows','Personalised Picks','Streaming Services','Dynamic personalised collections','Watched Movies','Watched TV Shows'];", html, count=1, flags=re.S)
+    html = html.replace("name:media.title,type:event.show?'series':'movie',_mtime:",
+        "name:media.title,type:event.show?'series':'movie',piTMDB:Number.isInteger(media.ids.tmdb)?media.ids.tmdb:null,_mtime:")
     # The Mac shell reuses the original release feeds and Continue Watching renderer.
     marker = "var out=el('continueList');var items=libraryItems.filter(function(m){return m.type!=='other'&&(!m.removed||m.temp)&&m.state&&m.state.timeOffset>0})"
     expanded_marker = marker.replace("el('continueList');", "el('cwVertical');out.textContent='';")

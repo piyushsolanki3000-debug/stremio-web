@@ -42,6 +42,7 @@ const {webkit, chromium}=require('playwright-core');
           id:5000+page*20+index,title:'Filter title '+page+' '+index,original_language:'en',poster_path:'/6.svg'
         }))}});
       }
+      if(url.pathname.includes('/trending/person/'))return route.fulfill({json:{total_pages:1,results:[{id:35,name:'Trending person',profile_path:'/15.svg'}]}});
       if(url.pathname.includes('/genre/'))return route.fulfill({json:{genres:[{id:35,name:'Comedy'},{id:18,name:'Drama'}]}});
       if(url.pathname.includes('/collection/'))return route.fulfill({json:{parts:[
         {id:201,title:'Franchise premiere',release_date:'2001-01-01',poster_path:'/4.svg',backdrop_path:'/14.svg'}
@@ -316,7 +317,7 @@ const {webkit, chromium}=require('playwright-core');
     await page.locator('#homeSearchResults .homeShelf').last().getByRole('button',{name:'Retry',exact:true}).waitFor();
     await input.fill('');
     await page.getByRole('heading',{name:'People',exact:true}).waitFor();
-    await page.locator('#homeSearchResults .pixaSearchRail').first().locator('.piMediaCard').first().waitFor();
+    await page.getByRole('button',{name:'Trending person',exact:true}).waitFor();
     await capture('search-default');
     await input.fill('ZZ random');
     await page.waitForFunction(()=>document.querySelectorAll('#homeSearchResults .homeShelf p').length===3&&Array.from(document.querySelectorAll('#homeSearchResults .homeShelf p')).every(p=>p.textContent==='No matches'));
