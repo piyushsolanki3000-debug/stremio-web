@@ -369,7 +369,11 @@
         var country=node('input','',node('label','Country code',form));
         country.pattern='[A-Za-z]{2}';country.placeholder='US';
         var direction=select('Direction',[['desc','Descending'],['asc','Ascending']]);
-        var providerField=input('TMDB provider ID',1,100000);
+        var providerField=select('Streaming provider',[['','Any']]);
+        pixaProviders(function(providers){
+          if(!providerField.isConnected)return;
+          providers.forEach(function(entry){node('option',entry.name,providerField).value=entry.id;});
+        });
         var networkField=movie?null:input('TMDB network ID',1,100000);
         var companyField=input('TMDB company ID',1,10000000);
         var keywordField=input('TMDB keyword ID',1,10000000);
@@ -381,7 +385,8 @@
         var tvStatus=movie?null:select('Series status',[['','Any'],['0','Returning'],['1','Planned'],['2','In production'],['3','Ended'],['4','Cancelled'],['5','Pilot']]);
         var apply=node('button','Apply filters',form);apply.type='submit';
         var reset=node('button','Reset',form);reset.type='reset';
-        form.onreset=function(){render({});};
+        var summary=node('p','',form);summary.className='pixaFilterSummary';summary.setAttribute('role','status');
+        form.onreset=function(){summary.textContent='';render({});};
         form.onsubmit=function(event){
           event.preventDefault();
           var base=collection.path.split('?'), params=new URLSearchParams(base[1]||'');
@@ -399,10 +404,14 @@
           if(maxRating.value)params.set('vote_average.lte',maxRating.value);
           if(minRuntime&&minRuntime.value)params.set('with_runtime.gte',minRuntime.value);
           var dateToday=new Date().toISOString().slice(0,10);
-          if(release.value==='released')params.set(date+'.lte',dateToday);
+          function bound(field,value,compare){
+            var current=params.get(field);
+            if(!current||compare(value,current))params.set(field,value);
+          }
+          if(release.value==='released')bound(date+'.lte',dateToday,function(a,b){return a<b;});
           if(release.value==='upcoming'){
             var tomorrow=new Date(Date.now()+86400000).toISOString().slice(0,10);
-            params.set(date+'.gte',tomorrow);
+            bound(date+'.gte',tomorrow,function(a,b){return a>b;});
           }
           if(certification&&certification.value.trim()){
             params.set('certification_country',pixaRegion());params.set('certification',certification.value.trim().toUpperCase());
@@ -424,6 +433,19 @@
           }
           if(rating.value)params.set('vote_average.gte',Math.max(Number(params.get('vote_average.gte'))||0,Number(rating.value)));
           if(maxRuntime&&maxRuntime.value)params.set('with_runtime.lte',Math.min(Number(params.get('with_runtime.lte'))||Infinity,Number(maxRuntime.value)));
+          var minYear=params.get(date+'.gte'), maxYear=params.get(date+'.lte');
+          if((minYear&&maxYear&&minYear>maxYear)||(rating.value&&maxRating.value&&Number(rating.value)>Number(maxRating.value))||
+              (minRuntime&&maxRuntime&&minRuntime.value&&maxRuntime.value&&Number(minRuntime.value)>Number(maxRuntime.value))){
+            summary.textContent='These ranges do not overlap. Adjust the filters and try again.';return;
+          }
+          var active=[];
+          Array.prototype.forEach.call(form.querySelectorAll('select,input'),function(control){
+            if(!control.value||control===direction&&!sort.value)return;
+            var label=control.getAttribute('aria-label')||control.closest('label').firstChild.textContent;
+            var option=control.selectedOptions&&control.selectedOptions[0];
+            active.push(label+' '+(option?option.textContent:control.value));
+          });
+          summary.textContent=active.join(' · ');
           render({path:base[0]+'?'+params.toString(),watch:watch.value});
         };
       }

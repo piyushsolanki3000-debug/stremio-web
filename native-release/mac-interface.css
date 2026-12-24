@@ -208,3 +208,10 @@ body #homeSearchResults { display: block !important; max-width: 100%; }
 body #homeSearchResults .homeShelf { min-width: 0; margin: 0 0 22px; }
 body #homeSearchResults .homeShelf > h2 { font-size: 19px; margin: 0 0 8px; }
 body #homeSearchResults .pixaSearchRail { max-width: 100%; }
+body #pixaMacDestination .pixaFilterSummary {
+  flex: 0 0 100%;
+  margin: 0;
+  color: #bdbdbd;
+  font-size: 12px;
+}
+body #pixaMacDestination .pixaFilterSummary:empty { display: none; }
