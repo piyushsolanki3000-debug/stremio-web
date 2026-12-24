@@ -116,7 +116,7 @@ const {webkit,chromium}=require('playwright-core');
     await click('homeSearchToggle');
     await page.locator('#homeSearch').fill('fixture');
     const people=page.locator('#homeSearchResults .pixaSearchRail[aria-label="People results"]');
-    await people.getByRole('button',{name:'Search Person 0',exact:true}).waitFor();
+    await people.getByRole('button',{name:'Search Person 0',exact:true}).first().waitFor();
     await people.evaluate(rail=>{rail.scrollLeft=rail.scrollWidth;rail.dispatchEvent(new Event('scroll'));});
     await page.waitForFunction(()=>document.querySelectorAll('#homeSearchResults .piSearchPerson').length===12);
     await page.setViewportSize({width:680,height:500});
