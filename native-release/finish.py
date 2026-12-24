@@ -31,7 +31,7 @@ if platform == "ipad":
     html = html.replace("resumeVideo:row.state.video_id,quickResume:true", "resumeVideo:row.state.video_id,quickResume:false")
 
 html = re.sub(r"Version 0\.\d+\.\d+ · Project Independence · [^<]{1,70}(?=</small>)",
-              'Version 0.7.1 · Visual Refinement · Build 5', html)
+              'Version 0.7.1 · Unified Home Edition · Build 6', html)
 html = html.replace("Stremio Lite PI", "Pixa").replace("Stremio Lite Home", "Pixa Home")
 html = html.replace("<h1>Stremio Lite</h1>", "<h1>Pixa</h1>").replace(" Stremio Lite</a>", " Pixa</a>")
 html = html.replace("<title>Stremio Lite</title>", "<title>Pixa</title>")
@@ -97,7 +97,7 @@ else:
                         "window.piMacForeground=function(){piCloudSchedule(true);};")
 about = """var pixaAbout=piSettingsCard('About Pixa');
 node('p','Your Personal Media Hub',pixaAbout);
-node('p','Version 0.7.1 · Visual Refinement · Build 5',pixaAbout);
+node('p','Version 0.7.1 · Unified Home Edition · Build 6',pixaAbout);
 """
 assert html.count("var saved=piProfile;") == 1
 html = html.replace("var saved=piProfile;", about + "var saved=piProfile;")
@@ -163,6 +163,31 @@ if platform == "mac":
                         "var pixaAboutIcon=node('img','',pixaAbout);pixaAboutIcon.src='PixaMacIcon.png';pixaAboutIcon.alt='Pixa';pixaAboutIcon.width=64;node('p','Your Personal Media Hub',pixaAbout);")
     html = re.sub(r"var defaultOrder=\['Popular Movies'.*?'Personalised Picks'\];",
                   "var defaultOrder=['Recommended Movies','Recommended TV Shows','Personalised Picks','Streaming Services','Dynamic personalised collections','Watched Movies','Watched TV Shows'];", html, count=1, flags=re.S)
+    # The Mac shell reuses the original release feeds and Continue Watching renderer.
+    marker = "var out=el('continueList');var items=libraryItems.filter(function(m){return m.type!=='other'&&(!m.removed||m.temp)&&m.state&&m.state.timeOffset>0})"
+    assert html.count(marker) == 1
+    html = html.replace(marker, marker.replace("return m.type", "return (pixaHomeMode()==='all'||piKind(m)===pixaHomeMode())&&m.type"))
+    start = html.index("function loadDiscoverHighlights()")
+    end = html.index("el('searchToggle').onclick", start)
+    highlights = html[start:end]
+    highlights = highlights.replace("var key=tmdbKey()", "var mode=pixaHomeMode(), key=tmdbKey()", 1)
+    highlights = highlights.replace("!el('discover').hidden", "!el('homePanel').hidden")
+    highlights = highlights.replace("generation!==discoverFeedGeneration", "mode!==pixaHomeMode()||generation!==discoverFeedGeneration")
+    highlights = highlights.replace("    section.hidden=!key;", """    section.hidden=!key||(mode==='tv'&&(section===movies||section===weeklyPicks))||
+      (mode==='movie'&&section===episodes)||section===recommendedMovies||section===recommendedTV;""")
+    highlights = highlights.replace("  loadWeeklyPicks();", "  if(!weeklyPicks.hidden)loadWeeklyPicks();")
+    highlights = highlights.replace("  feed(movies,", "  if(!movies.hidden)feed(movies,")
+    highlights = highlights.replace("  feed(episodes,", "  if(!episodes.hidden)feed(episodes,")
+    highlights = highlights.replace("'trending/all/week'", "'trending/'+mode+'/week'")
+    highlights = highlights.replace("enrich(rows.filter(function(title){return ['movie','tv'].indexOf(title.media_type)>=0})",
+        "enrich(rows.map(function(title){if(mode!=='all')title.media_type=mode;return title;}).filter(function(title){return ['movie','tv'].indexOf(title.media_type)>=0})")
+    highlights = highlights.replace("!fresh()||el('discover').hidden", "!fresh()||el('homePanel').hidden")
+    highlights = highlights.replace("  piDiscoverRecommendations();", "")
+    highlights = highlights.replace("    load();\n  }", "    pixaMacPresentation.lazy(rail,load);\n  }")
+    highlights = highlights.replace("          page++;", "          if(finished&&!shown)section.hidden=true;\n          page++;")
+    html = html[:start] + highlights + html[end:]
+    html = html.replace("discover:'discoverNav'", "discover:'homeNav'")
+    html = re.sub(r"#discover (?=(?:#discover(?:Episodes|Trailers) |\.discover(?:Shelf|Rail|Card|Art|Wide|PlayGlyph|Title|Meta|Status)))", "#discoverHighlights ", html)
     css = Path("mac-interface.css").read_text()
     js = "\n".join(Path(name).read_text() for name in ("intelligent-discovery.js", "mac-interface.js", "mac-library.js", "episode-reconcile-core.js", "mac-reconcile.js"))
     html = html.replace("</head>", "<style>" + css + "</style></head>")

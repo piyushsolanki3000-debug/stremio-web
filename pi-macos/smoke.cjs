@@ -109,7 +109,7 @@ const {webkit,chromium}=require('playwright-core');
     }
     await capture('title-1100');
     await page.getByRole('button',{name:'Close title details'}).click();
-    await click('discoverNav');
+    await page.locator('#discoverWeeklyPicks').scrollIntoViewIfNeeded();
     await page.locator('#discoverWeeklyPicks .discoverCard').first().waitFor();
     await capture('discover-1100');
     await click('homeSearchToggle');
