@@ -19,16 +19,27 @@ def legacy_css(css):
 def adapt(html):
     interface = Path("mac-interface.js").read_text()
     interface = interface.replace("var nav=el('discoverNav'), selector=node('div','',nav.parentNode)", "var nav=el('discoverNav'), selector=node('div','',el('homePanel').parentNode)")
-    interface = interface.replace("nav.hidden=true;", "el('homePanel').parentNode.insertBefore(selector,el('homePanel'));nav.hidden=true;")
+    interface = interface.replace("nav.hidden=true;", """el('homePanel').parentNode.insertBefore(selector,el('homePanel'));
+  var bar=nav.parentNode;
+  document.body.appendChild(bar);
+  bar.id='pixaIPadNav';
+  bar.style.setProperty('position','fixed','important');
+  bar.style.setProperty('top','auto','important');
+  bar.style.setProperty('bottom','0','important');
+  nav.hidden=true;""")
     interface = interface.replace("var gridHost=node('div','',parent), controller=null;", "var gridHost=node('div','',parent), dispose=null;")
     interface = interface.replace("if(controller)controller.abort();", "if(dispose)dispose();")
     interface = interface.replace("controller=new AbortController();", "")
     interface = interface.replace("remoteList(grid,Object.assign({},collection,filters),{expanded:true,vertical:true,signal:controller.signal});",
                                   "dispose=remoteList(grid,Object.assign({},collection,filters),{expanded:true,vertical:true});")
+    interface = interface.replace("var buffer=[], target=30;", "var buffer=[], target=30, activated=false;")
+    interface = interface.replace("if(busy||done||!rail.isConnected", "if(!activated||busy||done||!rail.isConnected")
+    interface = interface.replace("    lazy(rail,load);", "    lazy(rail,function(){activated=true;load();});",1)
+    interface = interface.replace("baselineScroll=window.scrollY;load();", "activated=true;baselineScroll=window.scrollY;load();")
     interface = interface.replace("addEventListener('scroll',nextGrid,{passive:true,signal:options.signal});",
                                   "addEventListener('scroll',nextGrid,{passive:true});")
-    interface = interface.replace("lazy(rail,function(){baselineScroll=window.scrollY;load();});\n      return;",
-                                  "lazy(rail,function(){baselineScroll=window.scrollY;load();});\n      return function(){removeEventListener('scroll',nextGrid);};")
+    interface = interface.replace("lazy(rail,function(){activated=true;baselineScroll=window.scrollY;load();});\n      return;",
+                                  "lazy(rail,function(){activated=true;baselineScroll=window.scrollY;load();});\n      return function(){removeEventListener('scroll',nextGrid);};")
     interface = interface.replace("var seeds=pixaMacTaste.seeds(pixaExperience.profile(),kinds(),Date.now(),8)",
                                   "var seeds=pixaIPad.snapshot('seeds:'+dashboardMode,function(){return pixaMacTaste.seeds(pixaExperience.profile(),kinds(),Date.now(),6);})")
     interface = interface.replace("var taste=pixaExperience.profile();", "var taste=pixaIPad.publishedTaste();")

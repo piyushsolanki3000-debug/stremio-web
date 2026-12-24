@@ -45,3 +45,7 @@ body:not(.signInView):not(.cleanPlayer) nav button span { display:none!important
 body:not(.signInView):not(.cleanPlayer) nav button svg { width:22px; height:22px; margin:0; }
 body:not(.signInView):not(.cleanPlayer) { padding-bottom:68px; }
 body.detailView nav { display:none!important; }
+body #pixaIPadNav { left:0; right:0; width:auto; }
+body.detailView #pixaIPadNav, body.cleanPlayer #pixaIPadNav, body.signInView #pixaIPadNav { display:none!important; }
+body #pixaIPadNav button svg { width:22px!important; height:22px!important; }
+body #homeCatalogs .shelfRow, body #pixaMacDestination .shelfRow, body #homeSearchPanel .shelfRow, body #libPanel .shelfRow { gap:0; }
