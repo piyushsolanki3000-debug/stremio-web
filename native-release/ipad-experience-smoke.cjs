@@ -349,11 +349,13 @@ const {webkit, chromium}=require('playwright-core');
     assert.equal(await page.locator('#homeCatalogs').evaluate(node=>node.firstChild===window.fixtureHomeShell),true);
     assert.ok(Math.abs(await page.evaluate(()=>window.scrollY)-previous)<5);
     assert.equal(await page.evaluate(()=>window.pixaFixture.warm()),777);
-    const reclaimed=await page.evaluate(()=>new Promise(resolve=>{
+    const reclaimed=await page.evaluate(()=>new Promise((resolve,reject)=>{
+      const timeout=setTimeout(()=>reject(new Error('Artwork fixture did not load.')),3500);
       const image=document.createElement('img');
       image.style.cssText='position:absolute;top:200000px;width:100px;height:150px';
       document.body.appendChild(image);
       image.addEventListener('load',()=>{
+        clearTimeout(timeout);
         image.pixaArtURL='https://image.tmdb.org/t/p/w342/fixture.svg';
         pixaIPad.track(image);
         pixaIPad.trimArtwork(true);

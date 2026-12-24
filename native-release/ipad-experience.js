@@ -1,4 +1,4 @@
-var pixaIPad=(function(){
+var pixaIPad=window.pixaIPad=(function(){
   var period=Math.floor(Date.now()/86400000), key='pixaIPadDiscoverySnapshotV1', previous=read(key,{});
   var state=previous.period===period?previous:{period:period,entries:{}};
   var holder=null, historySignature='', drawHistory=null;
