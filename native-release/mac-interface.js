@@ -60,7 +60,7 @@
     if(page==='discover'&&!route)page='homePanel';
     if(page!=='homeSearchPanel')piMacCancelSearch();
     var result=showPage(page);
-    selector.hidden=el('homePanel').hidden&&(discover.hidden||!route)||page==='detail'||page==='player';
+    selector.hidden=(el('homePanel').hidden&&el('cwPanel').hidden&&(discover.hidden||!route))||page==='detail'||page==='player';
     if(!discover.hidden&&route)el('homeNav').setAttribute('aria-current','page');
     return result;
   };
@@ -73,6 +73,7 @@
     discoverFeedGeneration++;discoverFeedTime=0;
     ['discoverTrailers','discoverEpisodes','discoverMovies','discoverWeeklyPicks'].forEach(function(id){el(id).hidden=true;});
     renderContinue();
+    if(!el('cwPanel').hidden)renderCwVertical();
     buildHome();
     if(!route||discover.hidden){window.scrollTo(0,0);return;}
     if(route.kind&&!allows(route.kind)){

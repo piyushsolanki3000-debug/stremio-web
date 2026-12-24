@@ -165,8 +165,10 @@ if platform == "mac":
                   "var defaultOrder=['Recommended Movies','Recommended TV Shows','Personalised Picks','Streaming Services','Dynamic personalised collections','Watched Movies','Watched TV Shows'];", html, count=1, flags=re.S)
     # The Mac shell reuses the original release feeds and Continue Watching renderer.
     marker = "var out=el('continueList');var items=libraryItems.filter(function(m){return m.type!=='other'&&(!m.removed||m.temp)&&m.state&&m.state.timeOffset>0})"
-    assert html.count(marker) == 1
-    html = html.replace(marker, marker.replace("return m.type", "return (pixaHomeMode()==='all'||piKind(m)===pixaHomeMode())&&m.type"))
+    expanded_marker = marker.replace("el('continueList');", "el('cwVertical');out.textContent='';")
+    for resume_marker in (marker, expanded_marker):
+        assert html.count(resume_marker) == 1
+        html = html.replace(resume_marker, resume_marker.replace("return m.type", "return (pixaHomeMode()==='all'||piKind(m)===pixaHomeMode())&&m.type"))
     start = html.index("function loadDiscoverHighlights()")
     end = html.index("el('searchToggle').onclick", start)
     highlights = html[start:end]
