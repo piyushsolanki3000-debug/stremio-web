@@ -1,7 +1,7 @@
-name: Pixa Mac Intelligent Discovery
+name: Pixa iPad Personalised Discovery
 on:
   push:
-    branches: [pixa-mac-experience-build7]
+    branches: [pixa-ipad-personalised-build2]
   workflow_dispatch:
 
 permissions:
@@ -18,32 +18,28 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Prepare Mac fixtures
+      - name: Test discovery, historical taste and sync
         run: |
           node native-release/sync-test.cjs
           node native-release/discovery-test.cjs
           node native-release/intelligent-discovery-test.cjs
           node native-release/mac-taste-test.cjs
-          node native-release/episode-reconcile-test.cjs
-          python3 native-release/stage.py mac "$RUNNER_TEMP/native-stage"
+          python3 native-release/stage.py ipad "$RUNNER_TEMP/native-stage"
           npm install --prefix "$RUNNER_TEMP/fixtures" --no-save playwright-core@1.55.0 @electric-sql/pglite@0.3.14
           "$RUNNER_TEMP/fixtures/node_modules/.bin/playwright-core" install --with-deps webkit
-      - name: Verify packaged shell and isolated database
+      - name: Verify iPad shell, isolated database and playback policies
         env:
-          PLATFORM: mac
+          PLATFORM: ipad
         run: |
           cd "$RUNNER_TEMP/native-stage"
           export NODE_PATH="$RUNNER_TEMP/fixtures/node_modules" PW_ENGINE=webkit PI_CAPTURE_DIR="$RUNNER_TEMP/pixa-fixtures"
           mkdir -p fixture/src "$PI_CAPTURE_DIR"
           python3 native/bundle-lite.py fixture/Lite/index.html
-          python3 macos/bundle.py fixture/Lite/index.html
-          python3 pi/adapt.py fixture --shell-only
-          python3 macos/adapt.py fixture/src
-          python3 pi-macos/adapt.py fixture fixture/src fixture
-          python3 pixa-finish.py mac fixture fixture fixture/src
-          node pi-macos/smoke.cjs fixture/Lite/index.html
-          node "$GITHUB_WORKSPACE/native-release/mac-interface-smoke.cjs" fixture/Lite/index.html
-          cp fixture/Lite/PixaMacIcon.png "$PI_CAPTURE_DIR/monochrome-app-icon.png"
+          python3 pi/adapt.py fixture fixture/src/main.m
+          python3 pi-phone/adapt.py migration fixture fixture/src
+          python3 pixa-finish.py ipad fixture fixture fixture/src
+          node pi/smoke.cjs fixture/Lite/index.html
+          node "$GITHUB_WORKSPACE/native-release/ipad-experience-smoke.cjs" fixture/Lite/index.html
           node pi/sync-sql.cjs
           cc -fsanitize=address,undefined native/tests/playback-clock.c native/MSPlaybackPolicy.c -lm -o "$RUNNER_TEMP/clock"
           "$RUNNER_TEMP/clock"
@@ -52,43 +48,35 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Pixa-Mac-Build7-rendered-fixtures
+          name: Pixa-iPad-Build2-rendered-fixtures
           path: ${{runner.temp}}/pixa-fixtures
   package:
-    timeout-minutes: 25
     runs-on: macos-26-intel
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Prepare the Mac baseline
-        run: python3 native-release/stage.py mac "$RUNNER_TEMP/native-stage"
-      - name: Test artwork decoder and package native ARM64 bundle
+      - name: Stage iOS 12 source
+        run: python3 native-release/stage.py ipad "$RUNNER_TEMP/native-stage"
+      - uses: actions/cache@v4
+        with:
+          path: ${{runner.temp}}/native-stage/.cache/vlckit
+          key: unified-mobilevlckit-3.7.4-arm64
+      - name: Build and verify the ARM64 Sideloadly IPA
         run: |
           cd "$RUNNER_TEMP/native-stage"
-          clang -fobjc-arc pi/artwork-test.m -framework Foundation -framework ImageIO -framework CoreGraphics -o "$RUNNER_TEMP/artwork"
-          "$RUNNER_TEMP/artwork"
-          mkdir -p store-fixture/src "$RUNNER_TEMP/PixaStoreTest.app/Contents/MacOS"
-          python3 native/bundle-lite.py store-fixture/Lite/index.html
-          python3 macos/bundle.py store-fixture/Lite/index.html
-          python3 pi/adapt.py store-fixture --shell-only
-          python3 macos/adapt.py store-fixture/src
-          python3 pi-macos/adapt.py store-fixture store-fixture/src store-fixture
-          python3 pixa-finish.py mac store-fixture store-fixture store-fixture/src
-          test_app="$RUNNER_TEMP/PixaStoreTest.app"
-          plutil -create xml1 "$test_app/Contents/Info.plist"
-          plutil -insert CFBundleIdentifier -string "com.pixa.build7.test.$GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT" "$test_app/Contents/Info.plist"
-          plutil -insert CFBundleExecutable -string StoreTest "$test_app/Contents/Info.plist"
-          clang -fobjc-arc -I pi -I pi-macos store-fixture/src/PIStore.m "$GITHUB_WORKSPACE/native-release/mac-reconcile-store-test.m" \
-            -framework Foundation -framework Security -lsqlite3 -o "$test_app/Contents/MacOS/StoreTest"
-          "$test_app/Contents/MacOS/StoreTest"
-          bash pi-macos/build.sh
+          python3 Vendor/MobileVLCKit/fetch-vlckit.py
+          bash pi-phone/build.sh migration
+          test "$(plutil -extract CFBundleVersion raw Payload/Pixa.app/Info.plist)" = 2
+          test -s Payload/Pixa.app/Lite/index.html
+          test -s Payload/Pixa.app/AppIcon76@2x.png
           shasum -a 256 -c Pixa-*.sha256
           cat Pixa-*.sha256 | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
-          name: Pixa-v0.7.1-Build7-mac-ARM64
+          name: Pixa-v0.7.1-Build2-iPad-ARM64
           path: |
-            ${{runner.temp}}/native-stage/Pixa-*.dmg
+            ${{runner.temp}}/native-stage/Pixa-*.ipa
             ${{runner.temp}}/native-stage/Pixa-*.sha256
           if-no-files-found: error

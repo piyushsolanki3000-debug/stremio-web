@@ -132,7 +132,13 @@ else:
     edit(script, 'Stremio-Lite-PI-v', 'Pixa-v')
     if platform == "ipad":
         edit("pi/smoke.cjs", "piLiked:true,piGenres:['Comedy']", "piLiked:true,piOriginalLanguage:'en',piGenres:['Comedy']")
-        edit(script, "Build8-iPad-Migration", "Build1-iPad")
+        edit(script, "Build8-iPad-Migration", f'Build{manifest["build"]}-iPad')
+        for asset in ("intelligent-discovery.js","mac-taste.js","mac-experience.js","mac-interface.js","mac-interface.css","mac-library.js","ipad-experience.py","ipad-experience.js","ipad-experience.css"):
+            shutil.copyfile(release / asset, tree / asset)
+        import runpy
+        runpy.run_path(str(release / "ipad-experience.py"))["update_baseline_test"](tree / "pi/smoke.cjs")
+        transport = (release.parent / "pi-macos/desktop.js").read_text().split("var piMacSearch=new Set()", 1)[1]
+        (tree / "ipad-search-transport.js").write_text("var piMacSearch=new Set()" + transport)
     else:
         edit(script, "Build5-iPhone", "Build1-iPhone")
     edit(script, 'python3 pi-phone/adapt.py "$MODE" "$APP" .cache/pi',

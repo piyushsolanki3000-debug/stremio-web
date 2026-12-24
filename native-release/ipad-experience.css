@@ -1,0 +1,47 @@
+:root { --mac-poster:120px; --mac-art-gap:10px; --mac-art-radius:8px; }
+@media(min-width:1000px) { :root { --mac-poster:135px; } }
+@media(max-width:650px) { :root { --mac-poster:98px; } }
+body .pixaHomeModes { display:flex; justify-content:flex-end; margin:4px 14px 8px; }
+body .pixaHomeModes[hidden] { display:none!important; }
+body .pixaHomeModes button { min-height:44px; margin:0 1px; font-size:13px; padding:6px 12px; background:#202020; color:#eee; }
+body .pixaHomeModes button[aria-pressed=true] { background:#434343; }
+#homeCatalogs .shelfRow, #pixaMacDestination .shelfRow, #libPanel .shelfRow, #homeSearchPanel .shelfRow {
+ display:flex!important; flex-wrap:nowrap!important; overflow-x:auto; -webkit-overflow-scrolling:touch;
+}
+body .shelfRow>.piMediaCard, body .shelfRow>.piSearchPerson {
+ flex:0 0 var(--mac-poster)!important; width:var(--mac-poster)!important; min-width:0!important;
+ margin:0 10px 0 0!important;
+}
+body .shelfRow .piArtFrame, body .pixaSmartGrid .piArtFrame { width:var(--mac-poster); height:calc(var(--mac-poster) * 1.5); }
+body #pixaMacDestination .pixaSmartGrid { display:grid; grid-template-columns:repeat(auto-fill,var(--mac-poster)); }
+body #pixaMacDestination .pixaSmartFilters select, body #pixaMacDestination .pixaSmartFilters input, body #pixaMacDestination .pixaSmartFilters button { min-height:44px; }
+body .pixaIPadLibraryTools { display:flex; align-items:center; margin-left:auto; width:auto; }
+body .pixaIPadLibraryTools input { width:130px; min-height:44px; font-size:16px; }
+body .pixaIPadLibraryTools button { min-width:44px; min-height:44px; }
+@media(max-width:650px) {
+ body .pixaIPadLibraryTools input { width:90px; }
+ body #libPanel .piLibrarySegment button { padding-inline:4px!important; font-size:12px; }
+}
+body #discoverNav, body #discoverCatalog, body #discover>.discoverHeader { display:none!important; }
+body #homeSearchResults { display:block!important; }
+body #homeSearchResults .homeShelf { max-width:100%; }
+body #pixaCalendar { background:none!important; }
+body #libPanel .pixaTabs button { min-height:44px!important; }
+body .pixaCategoryCard { min-height:72px; }
+body .pixaProviderBrand { min-height:84px; }
+/* iOS 12 has no CSS aspect-ratio or :focus-visible. Size the touch rails explicitly. */
+body .pixaCategoryCard { flex-basis:190px!important; width:190px!important; height:76px!important; font-size:18px; }
+body .pixaCategoryCard:focus { outline:2px solid #eee; }
+body:not(.signInView):not(.cleanPlayer) nav {
+  position:fixed!important; top:auto!important; bottom:0; left:0; right:0;
+  margin:0!important; padding:6px 10px 8px!important; z-index:50;
+  display:flex!important; justify-content:space-around; background:#101010!important;
+}
+body:not(.signInView):not(.cleanPlayer) nav button {
+  min-height:46px!important; min-width:44px; flex:1 1 0!important;
+  flex-direction:column!important; justify-content:center; align-items:center;
+}
+body:not(.signInView):not(.cleanPlayer) nav button span { display:none!important; }
+body:not(.signInView):not(.cleanPlayer) nav button svg { width:22px; height:22px; margin:0; }
+body:not(.signInView):not(.cleanPlayer) { padding-bottom:68px; }
+body.detailView nav { display:none!important; }

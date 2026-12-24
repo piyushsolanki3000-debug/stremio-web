@@ -165,6 +165,7 @@ if platform == "mac":
                   "var defaultOrder=['Recommended Movies','Recommended TV Shows','Personalised Picks','Streaming Services','Dynamic personalised collections','Watched Movies','Watched TV Shows'];", html, count=1, flags=re.S)
     html = html.replace("name:media.title,type:event.show?'series':'movie',_mtime:",
         "name:media.title,type:event.show?'series':'movie',piTMDB:Number.isInteger(media.ids.tmdb)?media.ids.tmdb:null,_mtime:")
+if platform in ("mac", "ipad"):
     # The Mac shell reuses the original release feeds and Continue Watching renderer.
     marker = "var out=el('continueList');var items=libraryItems.filter(function(m){return m.type!=='other'&&(!m.removed||m.temp)&&m.state&&m.state.timeOffset>0})"
     expanded_marker = marker.replace("el('continueList');", "el('cwVertical');out.textContent='';")
@@ -211,6 +212,11 @@ if platform == "mac":
         "var id=pixaMacTaste.identity(item.row,pixaExperience.metadata(item.row));if(seen.has(id))return;seen.add(id);\n"
         "          var rail=shelves[bucket]||(shelves[bucket]=piRail(holder,bucket));piCard(rail,Object.assign({},item.row,{id:item.row._id}));")
     html = html[:start] + calendar + html[end:]
+if platform == "ipad":
+    import runpy
+    html = runpy.run_path("ipad-experience.py")["adapt"](html)
+    shell.write_text(html)
+if platform == "mac":
     css = Path("mac-interface.css").read_text()
     js = "\n".join(Path(name).read_text() for name in ("intelligent-discovery.js", "mac-taste.js", "mac-experience.js", "mac-interface.js", "mac-library.js", "episode-reconcile-core.js", "mac-reconcile.js"))
     html = html.replace("</head>", "<style>" + css + "</style></head>")
