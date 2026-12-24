@@ -41,15 +41,15 @@
       ['networks','production_companies','created_by'].forEach(function(key){
         (data[key]||[]).forEach(function(item){traits.push(key+':'+item.id);});
       });
-      var credits=data.credits||{}, keywords=data.keywords||{}, providers=data['watch/providers'];
-      (credits.cast||[]).slice(0,8).forEach(function(item){traits.push('actor:'+item.id);});
-      (credits.crew||[]).filter(function(item){return item.job==='Director';}).forEach(function(item){traits.push('director:'+item.id);});
+      var credits=data.credits||{}, keywords=data.keywords||{}, providers=data['watch/providers'], names={};
+      (credits.cast||[]).slice(0,8).forEach(function(item){traits.push('actor:'+item.id);names['actor:'+item.id]=item.name;});
+      (credits.crew||[]).filter(function(item){return item.job==='Director';}).forEach(function(item){traits.push('director:'+item.id);names['director:'+item.id]=item.name;});
       (keywords.keywords||keywords.results||[]).slice(0,8).forEach(function(item){traits.push('keyword:'+item.id);});
       var regional=providers&&providers.results&&providers.results[pixaRegion()];
       (regional&&regional.flatrate||[]).forEach(function(item){traits.push('provider:'+item.provider_id);});
       if(data.belongs_to_collection)traits.push('collection:'+data.belongs_to_collection.id);
       metadata[row._id]={id:data.id,at:Date.now(),language:data.original_language,genres:(data.genres||[]).map(function(item){return item.name;}),
-        traits:traits,collection:data.belongs_to_collection};
+        traits:traits,names:names,collection:data.belongs_to_collection};
       revision++;
       clearTimeout(refresh);refresh=setTimeout(function(){
         var ids=Object.keys(metadata);

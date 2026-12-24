@@ -625,6 +625,20 @@
         if(known)render(null,{id:known});else tmdbFind({id:seed.row._id,type:seed.row.type},render);
       });
     });
+    if(allows('movie')){
+      var people=Array.from(taste.features.entries()).filter(function(entry){
+        return /^(actor|director):\d+$/.test(entry[0])&&entry[1]>0;
+      }).sort(function(a,b){return b[1]-a[1];}).slice(0,6);
+      if(people.length){
+        var person=people[Math.floor(Date.now()/86400000)%people.length][0];
+        var credit=taste.records.find(function(entry){return entry.metadata.names&&entry.metadata.names[person];});
+        if(credit){
+          var parts=person.split(':'), actor=parts[0]==='actor', name=credit.metadata.names[person];
+          catalogueRow(root,{kind:'movie',name:actor?'Films Featuring '+name:'Films with '+name+' in the Crew',
+            recommend:true,path:'discover/movie?sort_by=popularity.desc&'+(actor?'with_cast':'with_crew')+'='+parts[1]});
+        }
+      }
+    }
     if(preferred){
       var year=Number(preferred[0].split(':')[1]);
       combinedShelf(root,'From Your Favourite Decade · '+year+'s',kinds().map(function(media){

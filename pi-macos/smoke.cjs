@@ -30,7 +30,7 @@ const {webkit,chromium}=require('playwright-core');
       const people=path.includes('/person'),tv=path.includes('/tv');
       const batch=Number(url.searchParams.get('page'))||1;
       return route.fulfill({json:{total_pages:path.includes('/search/')?2:1,results:Array.from({length:6},(_,i)=>({
-        id:100*batch+i,media_type:people?'person':tv?'tv':'movie',name:people?'Person '+i:'Fixture series '+i,
+        id:100*batch+i,media_type:people?'person':tv?'tv':'movie',name:people?(path.includes('/search/')?'Search Person ':'Person ')+i:'Fixture series '+i,
         title:people?undefined:'Fixture movie '+i,poster_path:people?undefined:'/fixture.svg',
         profile_path:people?'/fixture.svg':undefined,original_language:'en',
         release_date:url.searchParams.has('release_date.gte')?new Date(Date.now()+864e5).toISOString().slice(0,10):'2024-01-01',
@@ -116,7 +116,7 @@ const {webkit,chromium}=require('playwright-core');
     await click('homeSearchToggle');
     await page.locator('#homeSearch').fill('fixture');
     const people=page.locator('#homeSearchResults .pixaSearchRail[aria-label="People results"]');
-    await people.locator('.piSearchPerson').first().waitFor();
+    await people.getByRole('button',{name:'Search Person 0',exact:true}).waitFor();
     await people.evaluate(rail=>{rail.scrollLeft=rail.scrollWidth;rail.dispatchEvent(new Event('scroll'));});
     await page.waitForFunction(()=>document.querySelectorAll('#homeSearchResults .piSearchPerson').length===12);
     await page.setViewportSize({width:680,height:500});
