@@ -42,13 +42,13 @@ function piClean(raw){
   if(Array.isArray(raw.piGenres))item.piGenres=raw.piGenres.slice(0,20).map(function(x){return piText(x,60);});
   if(raw.piEpisodes&&typeof raw.piEpisodes==='object'){
     item.piEpisodes={};
-    Object.keys(raw.piEpisodes).filter(piIdentifier).slice(0,1500).forEach(function(key){
+    Object.keys(raw.piEpisodes).filter(piIdentifier).forEach(function(key){
       item.piEpisodes[key]=!!raw.piEpisodes[key];
     });
   }
   if(Array.isArray(raw.piHistory)){
     var events=Object.create(null);
-    raw.piHistory.slice(-1000).forEach(function(event){
+    raw.piHistory.forEach(function(event){
       if(event&&piIdentifier(event.video)&&piDate(event.at)){
         var eventKey=event.video+'|'+piDate(event.at)+'|'+piText(event.id,80);
         events[eventKey]={video:event.video,at:piDate(event.at),id:piText(event.id,80)};

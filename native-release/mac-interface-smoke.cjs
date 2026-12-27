@@ -8,7 +8,7 @@ const {webkit, chromium}=require('playwright-core');
     const sizes={ipad:[1024,768],iphone:[393,852],mac:[1100,700]};
     const [width,height]=sizes[process.env.PLATFORM];
     const page=await browser.newPage({viewport:{width,height}});
-    const errors=[],urls=[];
+    const errors=[],urls=[],legacyRequests=[];
     page.on('pageerror',error=>errors.push(error.message));
     const document=fs.readFileSync(process.argv[2],'utf8').replace('var saved=piProfile;',
       'var originalFixtureCard=piCard;piCard=function(rail,title,mode){var card=originalFixtureCard(rail,title,mode);card.dataset.fixtureKind=piKind(title);return card;};window.pixaFixture={show:show,content:function(){settingsPage(settingsCards.indexOf(pixaContent));}};var saved=piProfile;');
@@ -16,6 +16,9 @@ const {webkit, chromium}=require('playwright-core');
     const recent=new Date(Date.now()-4*86400000).toISOString().slice(0,10);
     await page.route('**/*',async route=>{
       const url=new URL(route.request().url());
+      if(/(^|\.)(strem\.io|stremio\.com|trakt\.tv|trakt\.com)$/.test(url.hostname)){
+        legacyRequests.push(url.hostname);return route.abort();
+      }
       if(url.hostname==='fixture.test'){
         if(url.pathname.endsWith('/PixaMacIcon.png'))return route.fulfill({contentType:'image/png',
           path:require('node:path').join(require('node:path').dirname(process.argv[2]), 'PixaMacIcon.png')});
@@ -100,7 +103,7 @@ const {webkit, chromium}=require('playwright-core');
           }
           window.__piReply(id,action==='posterThumbnail'?value:settings[action]||{},'');
         },0);}},
-        stremioMedia:{postMessage(){}},stremioAPI:{postMessage(){}}
+        stremioMedia:{postMessage(){}},stremioAPI:{postMessage(){throw new Error('Legacy account bridge called');}}
       }}});
     });
     await page.goto('https://fixture.test/');
@@ -341,6 +344,7 @@ const {webkit, chromium}=require('playwright-core');
     await page.evaluate(()=>{window.XMLHttpRequest.prototype.send=function(){throw new Error('fixture send failure');};});
     await input.fill('cannot start');
     await searchStatus.getByText('Search could not start.',{exact:false}).waitFor();
+    assert.deepEqual(legacyRequests,[]);
     assert.deepEqual(errors,[]);
     console.log(process.env.PLATFORM+': native discovery shell, provider region and language filter, unrestricted personal library and release calendar passed.');
   }finally{await browser.close();}

@@ -182,7 +182,7 @@ function pixaProviders(done,requestedRegion){
 // Discover's monetization and provider filters do not identify the specific offer.
 var pixaOfferQueue=[],pixaOfferActive=0;
 function pixaDrainOffers(){
-  while(pixaOfferActive<3&&pixaOfferQueue.length){
+  while(!liteNativeIsolating()&&pixaOfferActive<3&&pixaOfferQueue.length){
     var job=pixaOfferQueue.shift();
     if(!job.active())continue;
     pixaOfferActive++;

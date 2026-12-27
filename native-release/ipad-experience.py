@@ -212,7 +212,6 @@ def adapt(html, platform="ipad", build="11"):
     return;
   }
   tmdbFind({id:rec.item,type:rec.mediaType},function(error,title){""",1)
-    html = html.replace("raw.piHistory.slice(-1000).forEach", "raw.piHistory.forEach",1)
     html = html.replace("if(state.timesWatched>0||state.flaggedWatched>0)return true;",
         """if(state.timesWatched>0||state.flaggedWatched>0||item.piWatched===true)return true;
   if(item.type==='series'&&pixaProgress.historyEpisodes(item).length)return true;""",1)

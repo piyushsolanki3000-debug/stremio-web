@@ -34,3 +34,22 @@ assert.equal(policy.included(availability,'GB',9),true);
 assert.equal(policy.included({},'US',350),false);
 for(const tag of ['en','eng','en-GB','EN_us','English'])assert.equal(policy.englishAudio(tag),true);
 for(const tag of ['','und','fr-CA','Bengali'])assert.equal(policy.englishAudio(tag),false);
+
+// Exercise the production personal record sanitizer without a device bridge.
+const fs=require('node:fs'), vm=require('node:vm');
+const personal=fs.readFileSync(require.resolve('../pi/independence.js'),'utf8');
+const cleaner=personal.slice(personal.indexOf('function piText('), personal.indexOf('function piPut('));
+const preference=personal.slice(personal.indexOf('function piPreference('),personal.indexOf('function piThumb('));
+const clean=vm.runInNewContext(cleaner+preference+'\npiClean');
+const piEpisodes={}, piHistory=[];
+for(let index=1;index<=1501;index++){
+  const video='tt123:1:'+index;
+  piEpisodes[video]=index%2===0;
+  piHistory.push({video,at:'2025-01-01T00:00:00.000Z'});
+}
+const sanitized=clean({_id:'tt123',type:'series',piEpisodes,piHistory});
+assert.equal(Object.keys(sanitized.piEpisodes).length,1501);
+assert.equal(sanitized.piEpisodes['tt123:1:1501'],false);
+assert.equal(sanitized.piHistory.length,1501);
+assert.ok(Buffer.byteLength(JSON.stringify(sanitized))<256*1024);
+console.log('Personal record preserves 1,501 episode decisions and dated history records within 256 KiB.');

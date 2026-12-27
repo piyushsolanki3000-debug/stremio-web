@@ -31,6 +31,9 @@ account = html.index("function api(path,body,cb)")
 account_end = html.index("function renderAccountAddons()", account)
 html = html[:account] + ("function api(path,body,cb){cb(new Error('Personal data is still opening.'));}"
     "function account(text){el('accountstatus').textContent=text;}") + html[account_end:]
+resume_offers = "  if(id==='homePanel'&&liteHomeBuildPending)buildHome();"
+assert resume_offers in html
+html = html.replace(resume_offers, resume_offers + "\n  if(id!=='player')pixaDrainOffers();",1)
 progress_start = html.index("function syncProgress(")
 progress_end = html.index("el('cloudProgress').onclick", progress_start)
 progress = html[progress_start:progress_end]

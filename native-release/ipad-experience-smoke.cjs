@@ -7,15 +7,18 @@ const {webkit, chromium}=require('playwright-core');
   try {
     const [width,height]=[768,1024];
     const page=await browser.newPage({viewport:{width,height},hasTouch:true});
-    const errors=[],urls=[];
+    const errors=[],urls=[],legacyRequests=[];
     let offline=false;
     page.on('pageerror',error=>errors.push(error.message));
     const document=fs.readFileSync(process.argv[2],'utf8').replace('var saved=piProfile;',
-      'var originalFixtureCard=piCard;piCard=function(rail,title,mode){var card=originalFixtureCard(rail,title,mode);card.dataset.fixtureKind=piKind(title);return card;};window.pixaFixture={warm:function(){var path="discover/movie?fixture_cache=1";piCollectionCache[path]={at:1,value:{results:[{id:777}]}};return new Promise(function(resolve){piCollectionFetch(path,function(error,data){resolve(error?null:data.results[0].id);});});},show:show,completeFixture:function(record,next){nextVideos[record.video]={id:record.item,resumeVideo:next};finishCloud(record);},journal:function(target){if(typeof pixaJournal==="undefined")return false;pixaJournal.show(target);return true;},record:function(record,pos,dur,done){pixaJournal.checkpoint(record,pos,dur,done);},endJournal:function(){pixaJournal.end();},cast:function(name,id){actorProfile({name:name,tmdbId:id},el("homePanel"));},presentation:function(){return typeof pixaHomePresentation==="undefined"?null:pixaHomePresentation.stats();},content:function(){settingsPage(settingsCards.indexOf(pixaContent));},learn:function(){libraryItems=libraryItems.map(function(row){return Object.assign({},row,{_mtime:new Date().toISOString()});});buildHome();}};var saved=piProfile;');
+      'var originalFixtureCard=piCard;piCard=function(rail,title,mode){var card=originalFixtureCard(rail,title,mode);card.dataset.fixtureKind=piKind(title);return card;};window.pixaFixture={warm:function(){var path="discover/movie?fixture_cache=1";piCollectionCache[path]={at:1,value:{results:[{id:777}]}};return new Promise(function(resolve){piCollectionFetch(path,function(error,data){resolve(error?null:data.results[0].id);});});},show:show,completeFixture:function(record,next){nextVideos[record.video]={id:record.item,resumeVideo:next};finishCloud(record);},journal:function(target){if(typeof pixaJournal==="undefined")return false;pixaJournal.show(target);return true;},mark:function(media,ids,targets,watched){return new Promise(function(resolve){cloudWatch(media,ids,targets,watched,resolve);});},record:function(record,pos,dur,done){pixaJournal.checkpoint(record,pos,dur,done);},endJournal:function(){pixaJournal.end();},cast:function(name,id){actorProfile({name:name,tmdbId:id},el("homePanel"));},presentation:function(){return typeof pixaHomePresentation==="undefined"?null:pixaHomePresentation.stats();},content:function(){settingsPage(settingsCards.indexOf(pixaContent));},learn:function(){libraryItems=libraryItems.map(function(row){return Object.assign({},row,{_mtime:new Date().toISOString()});});buildHome();}};var saved=piProfile;');
     const future=new Date(Date.now()+4*86400000).toISOString().slice(0,10);
     const recent=new Date(Date.now()-4*86400000).toISOString().slice(0,10);
     await page.route('**/*',async route=>{
       const url=new URL(route.request().url());
+      if(/(^|\.)(strem\.io|stremio\.com|trakt\.tv|trakt\.com)$/.test(url.hostname)){
+        legacyRequests.push(url.hostname);return route.abort();
+      }
       if(url.hostname==='fixture.test'){
         if(url.pathname.endsWith('/PixaMacIcon.png'))return route.fulfill({contentType:'image/png',
           path:require('node:path').join(require('node:path').dirname(process.argv[2]), 'PixaMacIcon.png')});
@@ -108,6 +111,7 @@ const {webkit, chromium}=require('playwright-core');
       const settings={libraryGet:library,addonsGet:[],tmdbGet:{key:'11111111111111111111111111111111'}};
       Object.defineProperty(window,'webkit',{value:{messageHandlers:{
         piData:{postMessage({id,action,value}){setTimeout(()=>{
+          if(action==='libraryGetOne')return window.__piReply(id,library.filter(row=>row._id===value),'');
           if(action==='libraryPut'){
             value.forEach(row=>{
               const index=library.findIndex(existing=>existing._id===row._id);
@@ -132,7 +136,7 @@ const {webkit, chromium}=require('playwright-core');
           }
           window.__piReply(id,action==='posterThumbnail'?value:settings[action]||{},'');
         },0);}},
-        stremioMedia:{postMessage(){}},stremioAPI:{postMessage(){}}
+        stremioMedia:{postMessage(){}},stremioAPI:{postMessage(){throw new Error('Legacy account bridge called');}}
       }}});
     });
     await page.goto('https://fixture.test/');
@@ -557,6 +561,17 @@ const {webkit, chromium}=require('playwright-core');
       console.log('Prepared shelf restoration (browser fixture): '+JSON.stringify(hydrated));
     }
 
+    const manualMarks=await page.evaluate(async()=>{
+      const id='tt8191001', media={id,type:'series',name:'Manual marks fixture'};
+      const ids=[1,2,3].map(index=>id+':1:'+index);
+      const before=localStorage.getItem('fixtureJournal');
+      const marked=await pixaFixture.mark(media,ids,ids.slice(0,2),true);
+      const unmarked=await pixaFixture.mark(media,ids,[ids[1]],false);
+      const row=fixtureLibrary.find(entry=>entry._id===id);
+      return {marked,unmarked,first:row.piEpisodes[ids[0]],second:row.piEpisodes[ids[1]],
+        history:(row.piHistory||[]).length,journalUnchanged:before===localStorage.getItem('fixtureJournal')};
+    });
+    assert.deepEqual(manualMarks,{marked:true,unmarked:true,first:true,second:false,history:0,journalUnchanged:true});
     const persisted=await page.evaluate(()=>JSON.parse(localStorage.getItem('pixaIPadDiscoverySnapshotV1')));
     const pickKey=Object.keys(snapshot.entries).find(key=>key.startsWith('picks:all'));
     assert.ok(persisted.entries[pickKey]||(persisted.fallback||{})[pickKey]);
@@ -604,6 +619,7 @@ const {webkit, chromium}=require('playwright-core');
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       await capture('iphone-portrait');
     }
+    assert.deepEqual(legacyRequests,[]);
     assert.deepEqual(errors,[]);
     console.log(process.env.PLATFORM+': native discovery shell, provider region and language filter, unrestricted personal library and release calendar passed.');
   }finally{await browser.close();}
