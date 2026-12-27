@@ -1,0 +1,26 @@
+# Pixa v0.7.1 iPad Build 6 · Project Fluidity & Reliability
+
+## Recovery
+
+Build 5 was produced from `b01d9623e8edb28e6128fdf32d6ae530490bf191` on `pixa-ipad-fluidity-build5`. The verified rollback is `pixa-ipad-v0.7.1-build5-fluidity`. [Build 5 IPA](https://github.com/piyushsolanki3000-debug/stremio-web/actions/runs/52058374464/artifacts/17955098338). The clean checkout included the subsequent Build 5 handover and regression fixture. Build 6 is on `pixa-ipad-fluidity-build6`. The exact legacy comparator is `pre-independence-stable-ipad-v0.5.2-build59` at `139793ce066c9c920962e3cf5859bf967771bae3`.
+
+## Source findings and changelog
+
+- **Artwork transport.** Stremio Lite v0.5.2 lazy-loaded stable artwork URLs into WebKit. Build 5 used explicit viewport eviction, image validation and a Base64 bridge that generated encoded strings per cached request. Build 6 uses an iOS 11+ WebKit URL scheme to deliver validated image bytes for TMDB artwork on the supported thumbnail paths. Identical in-flight scheme requests share one native fetch. The native request validator, existing cache directory, 300 MiB disk cache and 1 MiB native compressed memory budget carry forward. WebKit owns decoded residency. The shell uses a 24 MiB soft estimate and reclaims off-screen artwork under memory pressure. Open filmographies can exceed this estimate. The scheme preserves the dimensions in the requested URL. Non-TMDB and compatibility paths still use existing loaders. This does not establish the GPU cause of the physical partial-rendering defect.
+- **Filmographies and banners.** Filmography posters use normal-flow block images inside fixed 2:3 frames. Removed the inner absolute positioning and inherited maximum image dimensions from that path. Category images use explicit edges rather than the inset shorthand unavailable on iOS 12. No global compositing changes.
+- **Home startup.** Build 5 opened Home and entered account hydration before rendering its local progress. Build 6 reads the authoritative local SQLite records and renders Continue Watching and Home before add-on refresh. Valid same-day Picks use the existing versioned discovery snapshot directly. Other shelves use the existing persisted catalogue page and recommendation caches where available. This is a partial Home snapshot architecture. A single versioned record containing all shelves, provider contents and complete recommendations, including stale cross-day fallback, remains outstanding.
+- **Episode history.** The watch-state and completion-evidence resolvers can use TMDB-form episode identifiers when the same IMDb series record has a verified stored TMDB mapping. Direct explicit records take precedence. No speculative cross-series or missing-history inference. Existing cloud schema, local data and historical repair tools carry forward.
+- **Credits.** At guarded credits, the existing recommendation panel opens once when there is no known successor. It can use current published Picks instead of requesting recommendations in the credits window. Next Episode, autoplay, manual continuation and completion ordering retain their existing paths. Cross-device conflicts and native VLC/MP4 runtime behaviour still need validation with the device.
+- **Diagnostics.** Startup local readiness, first artwork, tracked decoded estimate and existing native disk hits/downloads are available for diagnosis. No physical memory or startup target is claimed. There is no separate native decoded bitmap cache or strict application-owned disk LRU. No physical thermal or battery measurement was performed.
+
+## Tests and physical acceptance
+
+The automated suite includes mapped and unmapped cross-format episode fixtures, explicit overrides, completion continuity, ten synthetic filmography scroll round trips, and a network-blocked browser reload that restores daily Picks and local Continue Watching. Browser fixtures do not exercise the native URL scheme or legacy iPad GPU rasterisation. The macOS CI package job compiles the native code and verifies the IPA.
+
+1. Export a backup and upgrade in place with the same Sideloadly signing identity and bundle identifier. Check data, settings, integrations and downloads.
+2. Compare a populated cold launch and an Airplane Mode relaunch. Verify cached artwork and Home actions. Time from launch to an interactive Home and repeat ten Home scroll round trips with tab and title navigation.
+3. Open a large filmography from The Big Bang Theory. Expand both Movies and TV appearances and scroll repeatedly before reopening. Check for partial pixels, blanking, white flash, and complete banner coverage in all media modes and both orientations.
+4. Test Good Doctor S7 E7–E10 with isolated imported/cross-device history. Verify season count, indicators, restart, offline sync, explicit unwatched, replay, and no stale Continue Watching resurrection.
+5. Play a normal episode, season finale, series finale and movie via VLC MKV and native MP4. Check credits timing, Next Episode, What's Next dismissal, completion persistence and thermal/battery behaviour during comparable playback.
+
+[Candidate build and regression run](https://github.com/piyushsolanki3000-debug/stremio-web/actions/runs/52062281727).
