@@ -130,3 +130,7 @@ body .pixaCastPoster > img {
 }
 .pixaCastPoster > img.piArtPending { visibility:hidden; }
 body.pixaCastVisible > header, body.pixaCastVisible #pixaIPadNav { display:none!important; }
+/* Title detail normally locks body scrolling and paints a fixed scrim.
+   A cast route owns the viewport until it closes. */
+body.pixaCastVisible { position:static!important; overflow:visible!important; }
+body.pixaCastVisible #desktopDetailShade { display:none!important; }
