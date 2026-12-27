@@ -6,7 +6,22 @@ var pixaCast=(function(){
     if(!person.tmdbId||!tmdbKey())return legacyActorProfile(person,parent);
     var origin=document.activeElement, scroll=window.scrollY;
     var previous=parent.closest('#detail,#homeSearchPanel,#searchPanel,#homePanel')||el('detail');
-    previous.classList.add('pixaCastCovered');
+    // The centered title leaves its originating browse panel visible under an inert scrim.
+    // Cover both panels while the actor route owns the document viewport.
+    var covered=[];
+    function cover(region){
+      if(!region||covered.indexOf(region)>=0)return;
+      covered.push(region);region.classList.add('pixaCastCovered');
+    }
+    function uncover(){
+      covered.forEach(function(region){region.classList.remove('pixaCastCovered');});
+      covered=[];
+    }
+    function coverTitleAndBrowse(){
+      cover(previous);
+      cover(el(lastBrowse));
+    }
+    coverTitleAndBrowse();
     document.body.classList.add('pixaCastVisible');
     var page=node('section','',document.body);
     page.id='actorProfile';page.className='pixaCastPage';
@@ -21,11 +36,10 @@ var pixaCast=(function(){
       pixaIPad.lazyArtwork(photo,portrait);
     }
     node('h2',person.name||'Actor',head);
-    var state=active={page:page,title:null,offset:0,close:dismiss};
+    var state=active={page:page,title:null,offset:0,close:dismiss,cover:function(){coverTitleAndBrowse();cover(el('detail'));}};
     function dismiss(){
       if(active!==state)return;
-      active=null;document.body.classList.remove('pixaCastVisible');page.remove();previous.classList.remove('pixaCastCovered');
-      el('detail').classList.remove('pixaCastCovered');
+      active=null;document.body.classList.remove('pixaCastVisible');page.remove();uncover();
       if(state.visited&&media)detail(media);
       else if(state.visited)show(lastBrowse);
       if(origin&&origin.isConnected)origin.focus();
@@ -68,7 +82,7 @@ var pixaCast=(function(){
                 state.visited=true;state.title=title.id;
                 page.hidden=true;
                 document.body.classList.remove('pixaCastVisible');
-                previous.classList.remove('pixaCastCovered');
+                uncover();
                 return true;
               });
             };
@@ -85,7 +99,7 @@ var pixaCast=(function(){
     if(!state||!state.title||!state.page.hidden)return;
     button.onclick=function(){
       if(active!==state)return;
-      el('detail').classList.add('pixaCastCovered');state.covered=el('detail');
+      state.cover();
       state.page.hidden=false;state.title=null;document.body.classList.add('pixaCastVisible');
       window.scrollTo(0,state.offset);
       requestAnimationFrame(function(){window.scrollTo(0,state.offset);});

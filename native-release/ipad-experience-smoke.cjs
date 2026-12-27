@@ -27,6 +27,8 @@ const {webkit, chromium}=require('playwright-core');
           ((Number((url.pathname.match(/(\d+)\.svg$/)||[])[1])||0)*49+160)%360+',25%,26%)"/><circle cx="100" cy="120" r="65" fill="#879392"/></svg>'});
       if(url.hostname!=='api.themoviedb.org')return route.abort();
       urls.push(url);
+      if(/\/(movie|tv)\/\d+\/(?:aggregate_)?credits$/.test(url.pathname))
+        return route.fulfill({json:{cast:[{id:1,name:'Jim Parsons',profile_path:'/9.svg'}],crew:[]}});
       if(/\/person\/\d+\/combined_credits$/.test(url.pathname)){
         const actor=Number(url.pathname.split('/').at(-2));
         return route.fulfill({json:{cast:['movie','tv'].flatMap((kind,series)=>
@@ -446,6 +448,15 @@ const {webkit, chromium}=require('playwright-core');
     }));
     assert.equal(reclaimed,true);
     if(await page.evaluate(()=>!!pixaFixture.presentation())){
+      await picks.first().click();
+      const castPhoto=page.locator('#detail .castCard img').first();
+      await castPhoto.click();
+      await page.locator('.pixaCastPage').getByRole('heading',{name:'Jim Parsons'}).waitFor();
+      assert.equal(await page.locator('#homePanel').isVisible(),false,'Centered title must not leave inert Home behind the cast page');
+      await page.locator('.pixaCastPage').getByRole('button',{name:'Close filmography'}).click();
+      await page.locator('#detail .detailBack').click();
+      await picks.nth(1).click();
+      await page.locator('#detail .detailBack').click();
       for(const [index,actor] of ['Jim Parsons','Kaley Cuoco','Jason Bateman','Freddie Highmore'].entries()){
         await page.evaluate(({actor,index})=>pixaFixture.cast(actor,index+1),{actor,index});
         const cast=page.locator('.pixaCastPage');
