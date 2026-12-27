@@ -31,6 +31,21 @@ account = html.index("function api(path,body,cb)")
 account_end = html.index("function renderAccountAddons()", account)
 html = html[:account] + ("function api(path,body,cb){cb(new Error('Personal data is still opening.'));}"
     "function account(text){el('accountstatus').textContent=text;}") + html[account_end:]
+# Independent metadata is provided by TMDB and explicitly configured add-ons.
+catalog = html.index("['movie','series'].forEach(function(t){['top','imdbRating']")
+catalog_end = html.index("addons.forEach(", catalog)
+html = html[:catalog] + html[catalog_end:]
+fallback = html.index("if(search){c={c:{id:'top',type:type}")
+fallback_end = html.index("else if(genre)", fallback)
+html = html[:fallback] + """if(search){
+  catalogBusy=false;
+  if(!tmdbKey()){status('Add a TMDB key in Settings to search titles.');return;}
+  var kind=type==='series'?'tv':'movie';
+  browseTmdbRows('search/'+kind+'?query='+encodeURIComponent(search),kind,el('serviceResults'));
+  return;
+}""" + html[fallback_end:]
+html = html.replace("urls=[base+tail,'https://cinemeta-live.strem.io'+tail]", "urls=[]",1)
+html = html.replace("var base='https://v3-cinemeta.strem.io',type=", "var type=",1)
 resume_offers = "  if(id==='homePanel'&&liteHomeBuildPending)buildHome();"
 assert resume_offers in html
 html = html.replace(resume_offers, resume_offers + "\n  if(id!=='player')pixaDrainOffers();",1)

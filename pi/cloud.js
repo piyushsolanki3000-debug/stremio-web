@@ -188,7 +188,7 @@ function piSync(config,session){
   var knownSettings=known['@settings']||{};
   var prefs=piCloudSettings(), prefsText=piCloudText(prefs);
   var settingsStamp=prefsText===knownSettings.text?knownSettings.stamp:new Date().toISOString();
-  var records=Object.create(null), original=null, received=0, needsRetry=false;
+  var records=Object.create(null), original=null, changed=Object.create(null), received=0, needsRetry=false;
   var token=session.access_token;
   function pull(){
     var path='/rest/v1/pi_records?select=record_id,revision,payload&profile=eq.'+encodeURIComponent(piProfile)+
@@ -209,7 +209,9 @@ function piSync(config,session){
         }else{
           var record=piClean(row.payload);
           if(!record||record._id!==row.record_id)return;
-          records[record._id]=piCloudMerge(records[record._id],record);
+          var previous=records[record._id], merged=piCloudMerge(previous,record);
+          if(!previous||piCloudText(previous)!==piCloudText(merged))changed[record._id]=true;
+          records[record._id]=merged;
           known[record._id]={revision:row.revision,text:piCloudText(record)};
         }
       });
@@ -234,7 +236,8 @@ function piSync(config,session){
     if(settings.text!==piCloudText(prefs))
       pending.push({record_id:'@settings',revision:settings.revision||0,payload:{stamp:settingsStamp,prefs:prefs}});
     // Persist imported state before uploading so an interrupted transfer can be repeated.
-    return piNativeAsync('libraryRemote',{expected:original,rows:rows}).then(function(){
+    var updates=rows.filter(function(row){return changed[row._id];});
+    return piNativeAsync('libraryRemote',{expected:original,rows:updates}).then(function(){
       piApplyingCloudSettings=true;
       try{piApplyCloudSettings(prefs);}finally{piApplyingCloudSettings=false;}
       function push(){
