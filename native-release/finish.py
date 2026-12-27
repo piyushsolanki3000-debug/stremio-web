@@ -178,6 +178,9 @@ if platform in ("mac", "ipad", "iphone"):
     end = html.index("el('searchToggle').onclick", start)
     highlights = html[start:end]
     highlights = highlights.replace("var key=tmdbKey()", "var mode=pixaHomeMode(), key=tmdbKey()", 1)
+    # The same catalogue key can be used in different media modes.
+    highlights = highlights.replace("week===discoverFeedWeek&&", "mode===loadDiscoverHighlights.mode&&week===discoverFeedWeek&&",1)
+    highlights = highlights.replace("  discoverFeedKey=key;", "  loadDiscoverHighlights.mode=mode;\n  discoverFeedKey=key;",1)
     highlights = highlights.replace("!el('discover').hidden", "!el('homePanel').hidden")
     highlights = highlights.replace("generation!==discoverFeedGeneration", "mode!==pixaHomeMode()||generation!==discoverFeedGeneration")
     highlights = highlights.replace("    section.hidden=!key;", """    section.hidden=!key||(mode==='tv'&&(section===movies||section===weeklyPicks))||
