@@ -169,6 +169,32 @@ def adapt(html):
         "if(event === 'ended' && rec.titleMeta && !rec.pixaPostPlay) litePostPlay(rec);",1)
     html = html.replace("if (event === 'ended' && rec.titleMeta) litePostPlay(rec);",
         "if (event === 'ended' && rec.titleMeta && !rec.pixaPostPlay) litePostPlay(rec);",1)
+    html = html.replace("else if(event==='ended')el('liteClose').click();",
+        "else if(event==='ended'&&!rec.pixaPostPlay)el('liteClose').click();",1)
+    custom_credits = "!el('player').hidden&&el('autoSync').checked)finishCloud(rec);"
+    html = html.replace(custom_credits, custom_credits + """
+  if(!rec.pixaPostPlay&&rec.titleMeta&&!v.paused&&!v.seeking&&
+    liteAtCredits(rec,time,duration)&&!el('player').hidden&&el('litePlayerPanel').hidden&&!nextVideos[rec.video]){
+    rec.pixaPostPlay=true;rec.creditsShown=true;
+    litePostPlay(rec);
+  }""",1)
+    html = html.replace("  tmdbFind({id:rec.item,type:rec.mediaType},function(error,title){",
+        """  var cachedPicks=pixaIPad.cached('picks:all')||[];
+  var eligible=cachedPicks.filter(function(title){
+    return title.id!==rec.item&&(!rec.titleMeta||title.name!==rec.titleMeta.name)&&
+      !libraryItems.some(function(item){
+        return item.piTMDB&&title.id==='tmdb:'+piKind(item)+':'+item.piTMDB&&piIsWatched(item);
+      });
+  }).slice(0,3);
+  if(eligible.length){
+    status.hidden=true;
+    eligible.forEach(function(title){
+      addCard(related,{id:title.id,name:title.name,poster:title.poster,type:title.type,
+        label:title.type==='series'?'TV show':'Movie',action:'View title'},function(){detail(title);});
+    });
+    return;
+  }
+  tmdbFind({id:rec.item,type:rec.mediaType},function(error,title){""",1)
     # Completion evidence follows the actual episode, even if Continue Watching advances to the next one.
     html = html.replace("if(watched)return 100;", """var history=libraryItems.find(function(row){return row._id===item;});
   var explicit=history&&(history.piEpisodes||{})[video];

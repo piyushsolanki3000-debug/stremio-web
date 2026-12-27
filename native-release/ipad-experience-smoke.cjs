@@ -8,6 +8,7 @@ const {webkit, chromium}=require('playwright-core');
     const [width,height]=[768,1024];
     const page=await browser.newPage({viewport:{width,height},hasTouch:true});
     const errors=[],urls=[];
+    let offline=false;
     page.on('pageerror',error=>errors.push(error.message));
     const document=fs.readFileSync(process.argv[2],'utf8').replace('var saved=piProfile;',
       'var originalFixtureCard=piCard;piCard=function(rail,title,mode){var card=originalFixtureCard(rail,title,mode);card.dataset.fixtureKind=piKind(title);return card;};window.pixaFixture={warm:function(){var path="discover/movie?fixture_cache=1";piCollectionCache[path]={at:1,value:{results:[{id:777}]}};return new Promise(function(resolve){piCollectionFetch(path,function(error,data){resolve(error?null:data.results[0].id);});});},show:show,content:function(){settingsPage(settingsCards.indexOf(pixaContent));},learn:function(){libraryItems=libraryItems.map(function(row){return Object.assign({},row,{_mtime:new Date().toISOString()});});buildHome();}};var saved=piProfile;');
@@ -20,6 +21,7 @@ const {webkit, chromium}=require('playwright-core');
           path:require('node:path').join(require('node:path').dirname(process.argv[2]), 'PixaMacIcon.png')});
         return route.fulfill({contentType:'text/html',body:document});
       }
+      if(offline)return route.abort('internetdisconnected');
       if(url.hostname==='image.tmdb.org')return route.fulfill({contentType:'image/svg+xml',
         body:'<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300"><rect width="200" height="300" fill="hsl('+
           ((Number((url.pathname.match(/(\d+)\.svg$/)||[])[1])||0)*49+160)%360+',25%,26%)"/><circle cx="100" cy="120" r="65" fill="#879392"/></svg>'});
@@ -401,8 +403,12 @@ const {webkit, chromium}=require('playwright-core');
     assert.equal(reclaimed,true);
     const snapshot=await page.evaluate(()=>JSON.parse(localStorage.getItem('pixaIPadDiscoverySnapshotV1')));
     assert.ok(Object.keys(snapshot.entries).some(key=>key.startsWith('picks:all')));
+    offline=true;
     await page.reload();
     await picks.first().waitFor();
+    await page.locator('#continueList .resumeCover').first().waitFor();
+    assert.equal(await page.locator('#homeNav').isEnabled(),true);
+    console.log('Offline Home restored daily picks and local Continue Watching.');
     const persisted=await page.evaluate(()=>JSON.parse(localStorage.getItem('pixaIPadDiscoverySnapshotV1')));
     assert.deepEqual(persisted.entries[Object.keys(snapshot.entries).find(key=>key.startsWith('picks:all'))],
       snapshot.entries[Object.keys(snapshot.entries).find(key=>key.startsWith('picks:all'))]);
