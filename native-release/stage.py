@@ -25,6 +25,9 @@ def edit(path, before, after):
 shutil.copyfile(release / "brand/Pixa-App-Icon.png", tree / "pi/AppIcon.png")
 for shared in ("cloud.js", "independence.js", "presentation.js", "collections.js", "discovery-core.js", "discovery-ui.js"):
     shutil.copyfile(release.parent / "pi" / shared, tree / "pi" / shared)
+if settings.get("playbackBaseline"):
+    independence = tree / "pi/independence.js"
+    independence.write_text("var pixaLegacyPlayback=true;\n" + independence.read_text())
 edit("pi/adapt.py", 'Path("pi/independence.js").read_text()', 'Path("pi/discovery-core.js").read_text() + "\\n" + Path("pi/independence.js").read_text()')
 edit("pi/adapt.py", 'Path("pi/collections.js").read_text() +', 'Path("pi/collections.js").read_text() + "\\n" + Path("pi/discovery-ui.js").read_text() +')
 
@@ -70,11 +73,12 @@ if platform != "mac":
 
 art.write_text(updated)
 
-for name in ("SLPlayer.h", "SLPlayer.m", "main.m", "lite-native.js"):
-    patch = release / ("audio-" + name + ".inc")
-    if patch.exists():
-        for before, after in json.loads(patch.read_text()):
-            edit("native/" + name, before, after)
+if not settings.get("playbackBaseline"):
+    for name in ("SLPlayer.h", "SLPlayer.m", "main.m", "lite-native.js"):
+        patch = release / ("audio-" + name + ".inc")
+        if patch.exists():
+            for before, after in json.loads(patch.read_text()):
+                edit("native/" + name, before, after)
 
 
 edit("native/main.m", 'if ([event isEqual:@"progress"] || [event hasPrefix:@"seek"]',
@@ -151,7 +155,7 @@ else:
         (tree / "pi/AppIcon.png").write_bytes(icon)
         edit("pi/smoke.cjs", "piLiked:true,piGenres:['Comedy']", "piLiked:true,piOriginalLanguage:'en',piGenres:['Comedy']")
         if platform == "ipad":
-            edit(script, "Build8-iPad-Migration", f'Build{manifest["build"]}-iPad')
+            edit(script, "Build8-iPad-Migration", f'Build{settings.get("build", manifest["build"])}-iPad')
         else:
             shutil.copyfile(release / "iphone-layout.css", tree / "iphone-layout.css")
             edit(script, "Build5-iPhone", f'Build{settings["build"]}-iPhone')

@@ -19,8 +19,9 @@ plist.write_bytes(plistlib.dumps(info))
 shell = resources / "Lite/index.html"
 html = shell.read_text()
 # A manual track selection owns the rest of this playback occurrence.
-html = html.replace("    liteStopAutoSync();\n    tracks[index].enabled=true;",
-    "    liteStopAutoSync();\n    if(playingRecord)playingRecord.pixaAudioSelected=true;\n    tracks[index].enabled=true;",1)
+if not settings.get("playbackBaseline"):
+    html = html.replace("    liteStopAutoSync();\n    tracks[index].enabled=true;",
+        "    liteStopAutoSync();\n    if(playingRecord)playingRecord.pixaAudioSelected=true;\n    tracks[index].enabled=true;",1)
 # Remove the legacy OAuth/scrobbling script while retaining the shared artwork setup.
 legacy = html.index("(function(){\nvar client=")
 start = html.index("})();", html.index("restoreSyncPrefs();setTimeout", legacy))
@@ -53,8 +54,9 @@ progress_start = html.index("function syncProgress(")
 progress_end = html.index("el('cloudProgress').onclick", progress_start)
 progress = html[progress_start:progress_end]
 assert "ids:[],all:true" in progress and "libraryItems=list.filter" in progress
-progress = progress.replace("ids:[],all:true", "onlyTitle:rec.item",1)
-progress = progress.replace("libraryItems=list.filter", "libraryItems=libraryItems.filter",1)
+if not settings.get("playbackBaseline"):
+    progress = progress.replace("ids:[],all:true", "onlyTitle:rec.item",1)
+    progress = progress.replace("libraryItems=list.filter", "libraryItems=libraryItems.filter",1)
 progress = progress.replace("Save current position to your Stremio account?", "Save current playback position?")
 html = html[:progress_start] + progress + html[progress_end:]
 html = html.replace("with_watch_monetization_types=flatrate%7Cfree%7Cads","with_watch_monetization_types=flatrate")

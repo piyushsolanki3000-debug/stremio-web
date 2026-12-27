@@ -72,7 +72,7 @@ api=function(path,body,done){
   if(path==='datastorePut'){
     var changes=Array.isArray(body.changes)?body.changes:[];
     // Keep a separate viewing event when the existing completion counter advances.
-    var single=changes.length===1&&piIdentifier(changes[0]&&changes[0]._id);
+    var single=typeof pixaLegacyPlayback==='undefined'&&changes.length===1&&piIdentifier(changes[0]&&changes[0]._id);
     return piData(single?'libraryGetOne':'libraryGet',single?changes[0]._id:null,function(err,current){
       if(err)return done(err);
       var prior=Object.create(null);
