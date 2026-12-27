@@ -20,6 +20,10 @@ const {webkit, chromium}=require('playwright-core');
         body:'<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300"><rect width="200" height="300" fill="#344b50"/><circle cx="100" cy="120" r="65" fill="#679595"/></svg>'});
       if(url.hostname!=='api.themoviedb.org')return route.abort();
       urls.push(url);
+      if(/\/(movie|tv)\/\d+\/watch\/providers$/.test(url.pathname)){
+        const offers={flatrate:[{provider_id:8},{provider_id:9},{provider_id:350}],rent:[{provider_id:10}]};
+        return route.fulfill({json:{results:{US:offers,IN:offers,GB:offers}}});
+      }
       if(url.pathname.includes('watch/providers'))return route.fulfill({json:{results:[{provider_id:8,provider_name:'Netflix'}]}});
       if(url.pathname.includes('/find/'))return route.fulfill({json:{movie_results:[{id:12,original_language:'hi'}],tv_results:[]}});
       if(url.pathname.endsWith('/movie/12'))return route.fulfill({json:{id:12,original_language:'hi',

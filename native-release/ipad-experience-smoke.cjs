@@ -62,6 +62,10 @@ const {webkit, chromium}=require('playwright-core');
       if(url.pathname.includes('/collection/'))return route.fulfill({json:{parts:[
         {id:201,title:'Franchise premiere',release_date:'2001-01-01',poster_path:'/4.svg',backdrop_path:'/14.svg'}
       ]}});
+      if(/\/(movie|tv)\/\d+\/watch\/providers$/.test(url.pathname)){
+        const offers={flatrate:[{provider_id:8},{provider_id:9},{provider_id:350}],rent:[{provider_id:10}]};
+        return route.fulfill({json:{results:{US:offers,IN:offers,GB:offers}}});
+      }
       if(url.pathname.includes('watch/providers'))return route.fulfill({json:{results:[{provider_id:8,provider_name:'Netflix',logo_path:'/8.svg'},{provider_id:9,provider_name:'Amazon Prime Video',logo_path:'/9.svg'}]}});
       if(url.pathname.endsWith('/find/tt0000124'))return route.fulfill({json:{tv_results:[{id:124,original_language:'en'}]}});
       if(url.pathname.endsWith('/tv/124'))return route.fulfill({json:{id:124,name:'Watched fixture series',

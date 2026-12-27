@@ -26,8 +26,14 @@ var pixaDiscovery = (function(){
     if(!/^(movie|tv)$/.test(kind)||!/^[A-Z]{2}$/.test(region)||!/^\d+$/.test(String(id)))return '';
     if(network&&kind!=='tv')return '';
     return 'discover/'+kind+'?include_adult=false&sort_by='+encodeURIComponent(sort||'popularity.desc')+
-      (network?'&with_networks='+id:'&watch_region='+region+'&with_watch_providers='+id)+
+      (network?'&with_networks='+id:'&watch_region='+region+'&with_watch_providers='+id+'&with_watch_monetization_types=flatrate')+
       (genre&&/^\d+$/.test(genre)?'&with_genres='+genre:'')+'&page='+Math.max(1,Number(page)||1);
+  }
+  function englishAudio(language){return /^(?:en|eng|english)(?:[-_][a-z0-9]+)*$/i.test(String(language||'').trim());}
+  function included(availability, region, id){
+    var results=availability&&availability.results;
+    var offers=results&&results[region]&&results[region].flatrate;
+    return Array.isArray(offers)&&offers.some(function(offer){return offer&&String(offer.provider_id)===String(id);});
   }
   function mergeSettings(a,b){
     var combined=Object.create(null);
@@ -42,6 +48,6 @@ var pixaDiscovery = (function(){
     });
     return combined;
   }
-  return {codes:codes,eligible:eligible,signal:signal,query:query,mergeSettings:mergeSettings};
+  return {codes:codes,eligible:eligible,signal:signal,query:query,included:included,englishAudio:englishAudio,mergeSettings:mergeSettings};
 })();
 if(typeof module==='object'&&module.exports)module.exports=pixaDiscovery;

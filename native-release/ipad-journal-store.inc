@@ -1,7 +1,9 @@
 // Additive journal table. Old clients still open the same user_version.
 static id PIJournal(sqlite3 *db, NSString *action, id value) {
     if (!SQL(db,"CREATE TABLE IF NOT EXISTS viewing_journal (id TEXT PRIMARY KEY NOT NULL, session TEXT NOT NULL, stamp INTEGER NOT NULL, deleted INTEGER NOT NULL, dirty INTEGER NOT NULL, json BLOB NOT NULL);"
-                "CREATE INDEX IF NOT EXISTS viewing_session ON viewing_journal(session,stamp);")) return nil;
+                "CREATE INDEX IF NOT EXISTS viewing_session ON viewing_journal(session,stamp);"
+                "CREATE INDEX IF NOT EXISTS viewing_timeline ON viewing_journal(stamp DESC,id) WHERE deleted=0;"
+                "CREATE INDEX IF NOT EXISTS viewing_pending ON viewing_journal(stamp) WHERE dirty=1;")) return nil;
     sqlite3_stmt *stmt=NULL;
     if ([action isEqual:@"journalStats"]) {
         NSDictionary *stats=nil;

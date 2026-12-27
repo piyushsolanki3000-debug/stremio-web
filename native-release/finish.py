@@ -18,6 +18,28 @@ info.update(CFBundleName=manifest["name"], CFBundleDisplayName=manifest["name"],
 plist.write_bytes(plistlib.dumps(info))
 shell = resources / "Lite/index.html"
 html = shell.read_text()
+# A manual track selection owns the rest of this playback occurrence.
+html = html.replace("    liteStopAutoSync();\n    tracks[index].enabled=true;",
+    "    liteStopAutoSync();\n    if(playingRecord)playingRecord.pixaAudioSelected=true;\n    tracks[index].enabled=true;",1)
+# Remove the legacy OAuth/scrobbling script while retaining the shared artwork setup.
+legacy = html.index("(function(){\nvar client=")
+start = html.index("})();", html.index("restoreSyncPrefs();setTimeout", legacy))
+html = html[:legacy] + html[start + len("})();"):]
+# The local data adapter supplies api() before startup. Remove its legacy transport
+# and credential submission code from independent packages.
+account = html.index("function api(path,body,cb)")
+account_end = html.index("function renderAccountAddons()", account)
+html = html[:account] + ("function api(path,body,cb){cb(new Error('Personal data is still opening.'));}"
+    "function account(text){el('accountstatus').textContent=text;}") + html[account_end:]
+progress_start = html.index("function syncProgress(")
+progress_end = html.index("el('cloudProgress').onclick", progress_start)
+progress = html[progress_start:progress_end]
+assert "ids:[],all:true" in progress and "libraryItems=list.filter" in progress
+progress = progress.replace("ids:[],all:true", "onlyTitle:rec.item",1)
+progress = progress.replace("libraryItems=list.filter", "libraryItems=libraryItems.filter",1)
+progress = progress.replace("Save current position to your Stremio account?", "Save current playback position?")
+html = html[:progress_start] + progress + html[progress_end:]
+html = html.replace("with_watch_monetization_types=flatrate%7Cfree%7Cads","with_watch_monetization_types=flatrate")
 # These legacy queries are bundled into native apps only.
 html = html.replace("watch_region=IN&", "watch_region='+pixaRegion()+'&")
 html = html.replace("JustWatch via TMDB · India", "JustWatch via TMDB · '+pixaRegion()+'")
@@ -223,11 +245,29 @@ if platform in ("mac","ipad","iphone"):
     shell.write_text(html)
     store_path=generated / "PIStore.m"
     store=store_path.read_text()
-    store=store.replace("void PIDataRequest(", Path("ipad-journal-store.inc").read_text()+"\nvoid PIDataRequest(",1)
+    lookup = """
+static id PIFindLibraryTitle(sqlite3 *db, id identifier) {
+    if (![identifier isKindOfClass:NSString.class] || [identifier length] > 160) return nil;
+    sqlite3_stmt *stmt = NULL;
+    if (sqlite3_prepare_v2(db, "SELECT json FROM library WHERE id=?", -1, &stmt, NULL) != SQLITE_OK) return nil;
+    sqlite3_bind_text(stmt, 1, [identifier UTF8String], -1, SQLITE_TRANSIENT);
+    int step = sqlite3_step(stmt);
+    id result = nil;
+    if (step == SQLITE_DONE) result = @[];
+    if (step == SQLITE_ROW) {
+        id row = ReadJSON([NSData dataWithBytes:sqlite3_column_blob(stmt, 0) length:sqlite3_column_bytes(stmt, 0)]);
+        if (row) result = @[row];
+    }
+    sqlite3_finalize(stmt);
+    return result;
+}
+"""
+    store=store.replace("void PIDataRequest(", Path("ipad-journal-store.inc").read_text()+lookup+"\nvoid PIDataRequest(",1)
     dispatch = '            else if ([action isEqual:@"libraryGet"])'
     assert store.count(dispatch)==1
     store=store.replace(dispatch,'''            else if ([@[@"journalGet",@"journalStats",@"journalPending",@"journalPut",@"journalRemote",@"journalAck"] containsObject:action ?: @""])
                 result=PIJournal(db,action,message[@"value"]);
+            else if ([action isEqual:@"libraryGetOne"]) result=PIFindLibraryTitle(db,message[@"value"]);
 '''+dispatch,1)
     store_path.write_text(store)
 if platform in ("ipad","iphone"):
@@ -305,4 +345,17 @@ if platform in ("ipad","iphone"):
             stats[@"failed"] = @(PixaSchemeFailures);
             reply(stats,error);
         });""")
+# Remove account bridge entry points after platform adapters finish generating them.
+def without_span(source, start, end):
+    first = source.index(start)
+    return source[:first] + source[source.index(end, first + len(start)):]
+
+native = without_span(native, "- (void)accountRequest:", "- (void)URLSession:")
+native = without_span(native, "- (void)dismissTrakt", "- (void)userContentController:")
+native = without_span(native, '    if ([message.name isEqual:@"stremioAPI"])', '    NSString *action =')
+native = re.sub(r'    } else if \(\[action isEqual:@"connectTrakt"\]\) \{\n[^\n]+\n', '', native, count=1)
+native = without_span(native, '    if (webView == self.traktWeb)', '    if ([self isShell:url]')
+native = re.sub(r'^@property[^\n]*\btrakt(?:Web|Navigation);\n', '', native, flags=re.M)
+native = native.replace('@"stremioAPI", ', '')
+assert '@"connectTrakt"' not in native and 'api.strem.io' not in native and 'api.trakt.tv' not in native
 main.write_text(native.replace('Stremio Lite PI', 'Pixa'))

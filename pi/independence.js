@@ -1,6 +1,6 @@
 // Use the existing library/progress UI with a separate local account namespace.
 var piProfile='pi-local-v1', piSequence=0, piPending=Object.create(null);
-var piAddons=[], piLegacyAPI=api, piRequest=request, piLegacyFind=tmdbFind;
+var piAddons=[], piRequest=request, piLegacyFind=tmdbFind;
 window.__piReply=function(id,value,error){
   var cb=piPending[id]; delete piPending[id];
   if(cb)cb(error?new Error(error):null,value);
@@ -65,11 +65,15 @@ function piPut(rows,done){
   });
 }
 api=function(path,body,done){
-  if(path==='datastoreGet')return piData('libraryGet',null,done);
+  if(path==='datastoreGet'){
+    var id=body&&body.onlyTitle;
+    return piIdentifier(id)?piData('libraryGetOne',id,done):piData('libraryGet',null,done);
+  }
   if(path==='datastorePut'){
     var changes=Array.isArray(body.changes)?body.changes:[];
     // Keep a separate viewing event when the existing completion counter advances.
-    return piData('libraryGet',null,function(err,current){
+    var single=changes.length===1&&piIdentifier(changes[0]&&changes[0]._id);
+    return piData(single?'libraryGetOne':'libraryGet',single?changes[0]._id:null,function(err,current){
       if(err)return done(err);
       var prior=Object.create(null);
       current.forEach(function(item){prior[item._id]=item;});
@@ -262,7 +266,7 @@ function piTraktRows(source){
 }
 function piPreferences(){
   var preferences={};
-  ['preferredProvider','posterMode','homeLayout','hideCompleted','shelfOrder','hiddenShelves','piLanguages','piGenres','piDismissed'].forEach(function(key){
+  ['preferredProvider','posterMode','homeLayout','hideCompleted','shelfOrder','hiddenShelves','piLanguages','piGenres','piDismissed','pixaDisableEnglishAudio'].forEach(function(key){
     var value=pref(key,null);
     if(value!==null)preferences[key]=value;
   });
@@ -280,7 +284,7 @@ function piPreview(incoming,replace,status,preferences){
       status.textContent=err?err.message:summary;
       if(!err){
         if(preferences&&typeof preferences==='object'){
-          Object.keys(piPreferences()).concat(['preferredProvider','posterMode','homeLayout','hideCompleted','shelfOrder','hiddenShelves','piLanguages','piGenres','piDismissed'])
+          Object.keys(piPreferences()).concat(['preferredProvider','posterMode','homeLayout','hideCompleted','shelfOrder','hiddenShelves','piLanguages','piGenres','piDismissed','pixaDisableEnglishAudio'])
             .forEach(function(key){if(Object.prototype.hasOwnProperty.call(preferences,key))putPref(key,preferences[key]);});
         }
         piReload();
@@ -362,78 +366,6 @@ function piSecretEntry(parent,title,placeholder,submit){
   };
   return function(){form.hidden=false;input.focus();};
 }
-piButton(piSettings,'Read Stremio Library',piSecretEntry(piSettings,'Preview Library','Stremio authentication key',function(key){
-  piDataStatus.textContent='Reading Stremio library…';
-  piLegacyAPI('datastoreGet',{authKey:key,collection:'libraryItem',ids:[],all:true},function(error,rows){
-    if(error||!Array.isArray(rows)){piDataStatus.textContent='Stremio library could not be read.';return;}
-    piPreview(rows,false,piDataStatus);
-  });
-}));
-piButton(piSettings,'Read Stremio Add-ons',piSecretEntry(piSettings,'Preview Add-ons','Stremio authentication key',function(key){
-  piDataStatus.textContent='Reading Stremio add-ons…';
-  piLegacyAPI('addonCollectionGet',{type:'AddonCollectionGet',authKey:key,update:false},function(error,result){
-    var list=Array.isArray(result)?result:result&&result.addons;
-    if(error||!Array.isArray(list)){piDataStatus.textContent='Stremio add-ons could not be read.';return;}
-    var valid=list.filter(function(a){return a&&piValidAddon(a.transportUrl)&&a.manifest&&a.manifest.id;});
-    var fresh=valid.filter(function(a){return !piAddons.some(function(b){return b.url===a.transportUrl;});});
-    if(!confirm('Import '+fresh.length+' add-ons? '+(list.length-fresh.length)+' already present or unsupported.'))return;
-    piSaveAddons(piAddons.concat(fresh.map(function(a){return {url:a.transportUrl,name:piText(a.manifest.name,120)||'Add-on',
-      manifest:a.manifest,enabled:true};})),piDataStatus);
-  });
-}));
-
-var piAdvanced=node('details','',piSettings);
-node('summary','Advanced migration tools',piAdvanced);
-var piTraktForm=node('form','',piAdvanced);
-piTraktForm.hidden=true;
-function piTraktField(title){
-  var field=node('input','',node('label',title,piTraktForm));
-  field.type='password';field.autocomplete='off';field.required=true;
-  return field;
-}
-var piTraktKey=piTraktField('Trakt client ID'), piTraktToken=piTraktField('Authorized Trakt access token');
-node('button','Preview Trakt Import',piTraktForm).type='submit';
-piButton(piAdvanced,'Read Trakt Data',function(){piTraktForm.hidden=false;piTraktKey.focus();});
-piButton(piTraktForm,'Cancel',function(){piTraktKey.value=piTraktToken.value='';piTraktForm.hidden=true;});
-piTraktForm.onsubmit=function(event){
-  event.preventDefault();
-  var key=piTraktKey.value.trim(), token=piTraktToken.value.trim();
-  piTraktKey.value=piTraktToken.value='';piTraktForm.hidden=true;
-  if(!key||!token||key.length>4096||token.length>4096||/\s/.test(key+token))return;
-  var paths=['history','watchlist','ratings','playback'], rows=[], failures=[];
-  function page(path,number,done){
-    var x=new XMLHttpRequest();
-    x.open('GET','https://api.trakt.tv/sync/'+path+'?page='+number+'&limit=100',true);
-    x.setRequestHeader('trakt-api-version','2');
-    x.setRequestHeader('trakt-api-key',key);
-    x.setRequestHeader('Authorization','Bearer '+token);
-    function fail(){failures.push(path);done();}
-    x.onerror=x.ontimeout=fail;
-    x.onload=function(){
-      if(x.status<200||x.status>=300)return fail();
-      var list;
-      try{list=JSON.parse(x.responseText);}catch(error){return fail();}
-      if(!Array.isArray(list))return fail();
-      rows=rows.concat(piTraktRows(list));
-      if(list.length<100)return done();
-      if(number>=120||rows.length>=12000)return fail();
-      page(path,number+1,done);
-    };
-    x.send();
-  }
-  function next(){
-    if(paths.length&&rows.length<12000){
-      var path=paths.shift();piDataStatus.textContent='Reading Trakt '+path+'…';page(path,1,next);return;
-    }
-    if(paths.length)failures=failures.concat(paths);
-    if(!rows.length&&failures.length){piDataStatus.textContent='Trakt read failed. Verify token and client ID.';return;}
-    if(failures.length&&!confirm('Some Trakt records were unavailable ('+failures.join(', ')+'). Preview the partial import?')){
-      piDataStatus.textContent='Partial Trakt import cancelled.';return;
-    }
-    piPreview(rows.slice(0,12000),false,piDataStatus);
-  }
-  next();
-};
 var piAddonCard=piSettingsCard('Add-ons Manager');
 var piAddonStatus=node('p','',piAddonCard), piAddonRows=node('div','',piAddonCard);
 function piSaveAddons(rows,status){
@@ -519,6 +451,53 @@ function piUpdateTitle(m,meta,edit,done){
     });
   });
 }
+// Contextual marks change the same lifetime state as the title-page tick.
+watchState=function(id,ids){
+  var row=libraryItems.find(function(item){return item._id===id;});
+  var legacy={};
+  try{legacy=decodeWatch(row&&row.state&&row.state.watched,ids);}catch(error){}
+  if(typeof pixaProgress!=='undefined')return pixaProgress.watchedMap(row,ids,legacy);
+  if(!row)return legacy;
+  (row.piHistory||[]).forEach(function(event){if(ids.indexOf(event.video)>=0)legacy[event.video]=true;});
+  ids.forEach(function(video){
+    if((row.piEpisodes||{})[video]===true)legacy[video]=true;
+    if((row.piEpisodes||{})[video]===false)delete legacy[video];
+  });
+  return legacy;
+};
+cloudWatch=function(media,ids,targets,watched,done){
+  var known=new Set(ids);
+  var movie=media.type==='movie';
+  if(!movie&&(!targets.length||targets.some(function(video){return !known.has(video)||!piIdentifier(video);}))){
+    if(done)done(false);
+    return;
+  }
+  piUpdateTitle(media,{},function(row,now){
+    if(movie){
+      row.piWatched=watched;row.piWatchedAt=now;
+    }else{
+      row.piEpisodes=Object.assign({},row.piEpisodes);
+      targets.forEach(function(video){row.piEpisodes[video]=watched;});
+    }
+    var state=row.state||{};
+    var active=state.video_id||row._id;
+    if(!watched||!state.timeOffset||(!movie&&targets.indexOf(active)<0))return;
+    var previous=watchState(media.id,ids), index=ids.indexOf(active);
+    var next=index<0?null:ids.slice(index+1).find(function(video){
+      var episode=media.liteEpisodes&&media.liteEpisodes[video];
+      return episode&&episode.season>0&&(!episode.released||Date.parse(episode.released)<=Date.now())&&
+        !previous[video]&&targets.indexOf(video)<0;
+    });
+    state.video_id=next||active;
+    state.timeOffset=next?1:0;
+    state.duration=0;
+    state.timeWatched=0;
+    row.state=state;row.piProgressAt=now;
+  },function(error){
+    if(error)alert(error.message);
+    if(done)done(!error);
+  });
+};
 function piPreference(row){
   if(!row)return 'neutral';
   return ['neutral','liked','disliked'].indexOf(row.piPreference)>=0?row.piPreference:row.piLiked?'liked':'neutral';
@@ -667,10 +646,20 @@ function piFill(rail,kind,path,recommend,curated,genre){
       });
       return;
     }
+    var providerQuery=new URLSearchParams(query.split('?')[1]);
+    var providerID=providerQuery.get('with_watch_providers'), region=providerQuery.get('watch_region');
+    if(providerID&&region){
+      busy=true;
+      pixaIncludedTitles(data.results||[],kind,region,providerID,render,function(){
+        return generation===rail.pixaFillGeneration&&rail.isConnected;
+      });
+    }else render(data.results||[]);
+    function render(rows){
+    busy=false;
     finished=!curated||page>=Math.min(Number(data.total_pages)||1,500);
     page++;
     var genreList=tmdbGenreLists[kind==='tv'?'series':'movie']||[];
-    var titles=(data.results||[]).filter(function(row){
+    var titles=rows.filter(function(row){
       return (!genre||(row.genre_ids||[]).indexOf(genre)>=0)&&(!/^(discover|trending)\//.test(path)||pixaDiscovery.eligible(row.original_language,languages,policy.unknown))&&
         !(recommend&&(row.genre_ids||[]).some(function(id){return policy.excludedGenres.indexOf(String(id))>=0;}));
     }).map(function(row){
@@ -694,6 +683,7 @@ function piFill(rail,kind,path,recommend,curated,genre){
     });
     if(curated&&!finished&&rail.scrollWidth<=rail.clientWidth){
       var more=piButton(rail,'Continue browsing',function(){more.remove();loadPage();});
+    }
     }
     });
   }

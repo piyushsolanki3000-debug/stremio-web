@@ -23,3 +23,14 @@ assert.deepEqual(merged,policy.mergeSettings(b,a));
 assert.deepEqual(merged,policy.mergeSettings({},merged));
 assert.equal(movie.state.timeOffset,120000);
 console.log('Language eligibility, explicit seed exclusion, reset boundary, provider/network separation and per-field merge passed.');
+
+assert.ok(policy.query('tv','US',350,false).includes('with_watch_monetization_types=flatrate'));
+const availability={results:{US:{flatrate:[{provider_id:350}],rent:[{provider_id:9}],buy:[{provider_id:10}]},GB:{flatrate:[{provider_id:9}]}}};
+assert.equal(policy.included(availability,'US',350),true);
+assert.equal(policy.included(availability,'US',9),false);
+assert.equal(policy.included(availability,'US',10),false);
+assert.equal(policy.included(availability,'GB',350),false);
+assert.equal(policy.included(availability,'GB',9),true);
+assert.equal(policy.included({},'US',350),false);
+for(const tag of ['en','eng','en-GB','EN_us','English'])assert.equal(policy.englishAudio(tag),true);
+for(const tag of ['','und','fr-CA','Bengali'])assert.equal(policy.englishAudio(tag),false);

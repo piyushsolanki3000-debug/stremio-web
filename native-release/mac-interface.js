@@ -131,8 +131,7 @@
     window.scrollTo(0,0);
   }
   function primaryEntry(entry,network,kind,sort){
-    return pixaDiscovery.query(kind,entry.region||pixaRegion(),entry.id,network,sort).replace(/&page=1$/,'')+
-      (network?'':'&with_watch_monetization_types=flatrate');
+    return pixaDiscovery.query(kind,entry.region||pixaRegion(),entry.id,network,sort).replace(/&page=1$/,'');
   }
   function remoteList(rail,collection,options){
     var page=1,busy=false,done=false,seen=Object.create(null), policy=pixaPolicy();
@@ -181,6 +180,13 @@
             return !!(state&&state.timeOffset>0&&(!state.duration||state.timeOffset<state.duration)&&!watched);
           });
         }
+        var query=new URLSearchParams(url.split('?')[1]);
+        var providerID=query.get('with_watch_providers'), region=query.get('watch_region');
+        if(providerID&&region){
+          pixaIncludedTitles(entries,collection.kind,region,providerID,function(confirmed){verifyDetails(confirmed);},
+            function(){return rail.isConnected;});
+        }else verifyDetails(entries);
+        function verifyDetails(entries){
         if(collection.runtime||collection.recent){
           var pending=entries.length, valid=[], index=0;
           if(!pending){append(valid);return;}
@@ -214,6 +220,7 @@
           verify();verify();verify();return;
         }
         append(entries);
+        }
         function append(rows){
           if(!rail.isConnected){busy=false;return;}
           var genres=tmdbGenreLists[collection.kind==='tv'?'series':'movie']||[];

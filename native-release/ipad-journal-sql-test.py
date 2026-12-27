@@ -49,3 +49,14 @@ assert db.execute("SELECT dirty FROM viewing_journal WHERE id=?", (rewatch["id"]
 assert db.execute("SELECT json FROM library").fetchone() == ("own data",)
 assert db.execute("PRAGMA user_version").fetchone() == (2,)
 print("Native journal SQL: duplicate, rewatch, event/session tombstones, stale delivery and acknowledgement passed.")
+
+# Count distinct records through the native UI's existing page size.
+large_session = str(uuid4())
+for stamp in range(1000, 2201):
+    put(dict(id=str(uuid4()), session=large_session, stamp=stamp))
+pages = [json.loads(payload) for offset in range(0, 1320, 120)
+         for payload, in db.execute(select, (offset,))]
+assert len(pages) == 1202
+assert len({row["id"] for row in pages}) == len(pages)
+assert all(a["stamp"] > b["stamp"] for a, b in zip(pages, pages[1:]))
+print("Native journal SQL: 1,202 visible events through 11 pages without truncation.")

@@ -1,3 +1,17 @@
+function litePreferEnglishAudio(){return !pref('pixaDisableEnglishAudio',false);}
+function pixaSelectBrowserAudio(){
+  var record=playingRecord, tracks=v.audioTracks;
+  if(!record||record.native||record.pixaAudioSelected||!tracks||!litePreferEnglishAudio())return;
+  var selected=Array.prototype.find.call(tracks,function(track){return track.enabled;});
+  if(selected&&pixaDiscovery.englishAudio(selected.language)){record.pixaAudioSelected=true;return;}
+  var english=Array.prototype.find.call(tracks,function(track){return pixaDiscovery.englishAudio(track.language);});
+  if(!english)return;
+  record.pixaAudioSelected=true;
+  english.enabled=true;
+  Array.prototype.forEach.call(tracks,function(track){if(track!==english)track.enabled=false;});
+}
+v.addEventListener('loadedmetadata',pixaSelectBrowserAudio);
+if(v.audioTracks&&v.audioTracks.addEventListener)v.audioTracks.addEventListener('addtrack',pixaSelectBrowserAudio);
 function pixaSettings(){return pref('pixaDiscoveryV1',{})||{};}
 function pixaSetting(key,fallback){
   var entry=pixaSettings()[key];
@@ -94,9 +108,14 @@ function pixaCatalogue(kind,id,network){
     if(policy.languages.length===1&&!policy.unknown)base+='&with_original_language='+policy.languages[0];
     piCollectionFetch(base,function(error,result){
       if(generation!==selected.generation)return;
-      busy=false;selected.more.disabled=false;
-      if(error){selected.more.textContent='Retry';return;}
+      if(error){busy=false;selected.more.disabled=false;selected.more.textContent='Retry';return;}
       var rows=(result.results||[]).filter(function(row){return pixaDiscovery.eligible(row.original_language,policy.languages,policy.unknown);});
+      if(!network&&!selected.rule){
+        pixaIncludedTitles(rows,kind,selected.region||pixaRegion(),id,render,
+          function(){return generation===selected.generation;});
+      }else render(rows);
+      function render(rows){
+      busy=false;selected.more.disabled=false;
       var titles=rows.map(function(row){
         var title=piTitle(row,kind);
         title.genres=(tmdbGenreLists[kind==='tv'?'series':'movie']||[]).filter(function(genre){
@@ -119,6 +138,7 @@ function pixaCatalogue(kind,id,network){
       selected.more.textContent='Show more';
       selected.status.textContent=Object.keys(seen).length?'':'No titles with these filters.';
       page++;piRequestGrid();
+      }
     });
   }
   selected.more.onclick=load;load();
@@ -158,6 +178,35 @@ function pixaProviders(done,requestedRegion){
       cached.wait.forEach(function(callback){callback(rows);});
     });
   });
+}
+// Discover's monetization and provider filters do not identify the specific offer.
+var pixaOfferQueue=[],pixaOfferActive=0;
+function pixaDrainOffers(){
+  while(pixaOfferActive<3&&pixaOfferQueue.length){
+    var job=pixaOfferQueue.shift();
+    if(!job.active())continue;
+    pixaOfferActive++;
+    run(job);
+  }
+  function run(job){
+    piCollectionFetch(job.path,function(error,data){
+      pixaOfferActive--;
+      if(job.active())job.complete(!error&&pixaDiscovery.included(data,job.region,job.id));
+      pixaDrainOffers();
+    });
+  }
+}
+function pixaIncludedTitles(rows,kind,region,id,done,active){
+  if(!rows.length)return done([]);
+  var remaining=rows.length, confirmed=Object.create(null);
+  rows.forEach(function(row){
+    pixaOfferQueue.push({path:kind+'/'+row.id+'/watch/providers',region:region,id:id,active:active,
+      complete:function(included){
+        if(included)confirmed[row.id]=true;
+        if(--remaining===0)done(rows.filter(function(item){return confirmed[item.id];}));
+      }});
+  });
+  pixaDrainOffers();
 }
 function pixaSelectedProviders(rows){
   var defaults=/^(Netflix|HBO Max|Max|Disney(?: Plus|\+)|Hulu|(?:Amazon )?Prime Video|Apple TV(?: Plus|\+)?|Paramount(?: Plus|\+)|Peacock(?: Premium)?|AMC\+|Starz)$/i;
@@ -533,3 +582,8 @@ filterLibrary=function(){pixaPreviousFilter();pixaLibraryView();};
 var pixaPreviousMode=piLibraryMode;
 piLibraryMode=function(liked){pixaPreviousMode(liked);pixaLibraryView();};
 pixaLibraryView();
+
+var pixaAudioSettings=piSettingsCard('Audio');
+pixaCheck(pixaAudioSettings,'Prefer English Audio',litePreferEnglishAudio(),function(on){
+  putPref('pixaDisableEnglishAudio',!on);
+});

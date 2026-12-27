@@ -70,6 +70,13 @@ if platform != "mac":
 
 art.write_text(updated)
 
+for name in ("SLPlayer.h", "SLPlayer.m", "main.m", "lite-native.js"):
+    patch = release / ("audio-" + name + ".inc")
+    if patch.exists():
+        for before, after in json.loads(patch.read_text()):
+            edit("native/" + name, before, after)
+
+
 edit("native/main.m", 'if ([event isEqual:@"progress"] || [event hasPrefix:@"seek"]',
      'if ([event isEqual:@"progress"] || [event isEqual:@"checkpoint"] || [event hasPrefix:@"seek"]')
 
