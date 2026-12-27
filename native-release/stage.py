@@ -141,6 +141,7 @@ else:
         if platform == "ipad":
             edit(script, "Build8-iPad-Migration", f'Build{manifest["build"]}-iPad')
         else:
+            shutil.copyfile(release / "iphone-layout.css", tree / "iphone-layout.css")
             edit(script, "Build5-iPhone", f'Build{settings["build"]}-iPhone')
         for asset in ("intelligent-discovery.js","mac-taste.js","mac-experience.js","mac-interface.js","mac-interface.css","mac-library.js","ipad-experience.py","ipad-experience.js","ipad-journal.js","ipad-journal-store.inc","ipad-home-presentation.js","ipad-cast-page.js","ipad-experience.css","ipad-progress.js","episode-reconcile-core.js","mac-reconcile.js","mac-reconcile-store.inc"):
             shutil.copyfile(release / asset, tree / asset)

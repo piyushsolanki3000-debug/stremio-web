@@ -34,6 +34,13 @@ def adapt(html, platform="ipad", build="11"):
         start = interface.index("    var filters=piRail(root,'Smart Filters');")
         end = interface.index("  function curatedShelves(", start)
         interface = interface[:start] + "  }\n" + interface[end:]
+    if platform=="iphone":
+        start=interface.index("var brand=el('brandHome'), heading=brand.parentNode;")
+        end=interface.index("nav.hidden=true;",start)
+        interface=interface[:start]+"""var header=el('brandHome').closest('header');
+      header.classList.add('pixaIPhoneHomeHeader');
+      header.appendChild(selector);
+      """+interface[end:]
     interface = interface.replace("var buffer=[], target=30;", "var buffer=[], target=30, activated=false, emptyPages=0;")
     interface = interface.replace("if(busy||done||!rail.isConnected", "if(!activated||busy||done||!rail.isConnected")
     interface = interface.replace("    lazy(rail,load);", "    lazy(rail,function(){activated=true;load();});", 1)
@@ -513,10 +520,7 @@ document.addEventListener('visibilitychange',function(){if(document.hidden&&pixa
         css=Path("mac-interface.css").read_text()+"\n.pixaCastCovered"+Path("ipad-experience.css").read_text().split(".pixaCastCovered",1)[1]
         html=html.replace("location.protocol==='file:'&&window.liteNativeUIKit","false&&window.liteNativeUIKit")
     if platform=="iphone":
-        css+="""@media(max-width:620px){
-          body .pixaIPadHomeHeader #pixaIPadNav{margin-left:4px!important;}
-          body .pixaIPadHomeHeader .pixaHomeModes{flex-basis:100%;justify-content:flex-end;}
-        }"""
+        css+=Path("iphone-layout.css").read_text()
     return html.replace("</head>","<style>"+css+"</style></head>")
 
 

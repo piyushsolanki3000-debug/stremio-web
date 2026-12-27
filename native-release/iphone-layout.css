@@ -1,0 +1,95 @@
+/* Build 1 dimensions are defined by the original phone.css tokens. */
+html.piPhone {
+  --mac-poster:var(--phone-poster);
+  --mac-art-gap:var(--phone-gap);
+  --mac-art-radius:var(--phone-radius);
+}
+
+.piPhone body > header.pixaIPhoneHomeHeader {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:nowrap;
+  gap:8px;
+}
+.piPhone .pixaIPhoneHomeHeader h1 { flex:0 0 auto; }
+.piPhone .pixaIPhoneHomeHeader .pixaHomeModes {
+  flex:0 1 auto;
+  min-width:0;
+  gap:4px;
+  margin:0;
+}
+.piPhone .pixaIPhoneHomeHeader .pixaHomeModes button {
+  min-height:36px;
+  width:clamp(62px,18vw,76px);
+  margin:0;
+  padding:4px 8px;
+  white-space:nowrap;
+}
+@media(max-width:360px) {
+  .piPhone .pixaIPhoneHomeHeader .pixaHomeModes button { padding-inline:5px; font-size:12px; }
+}
+
+/* Retain the original bottom dock and make Downloads accessible alongside the other tabs. */
+.piPhone body:not(.cleanPlayer):not(.signInView) #liteMainNav button[aria-label="Downloads"]:not([hidden]) {
+  display:flex!important;
+}
+.piPhone body.pixaCastVisible #liteMainNav { display:none!important; }
+
+.piPhone body #homePanel #continueList .resumeTile {
+  width:var(--phone-resume-width)!important;
+  flex-basis:var(--phone-resume-width)!important;
+  margin:0 var(--phone-gap) 0 0!important;
+}
+.piPhone body #homePanel #continueList .resumeCover,
+.piPhone body #homePanel #continueList .resumeCover img {
+  width:var(--phone-resume-width)!important;
+  height:var(--phone-resume-height)!important;
+}
+
+.piPhone body :is(.shelfRow,.piPhoneLibraryContinue,#discoverHighlights .discoverRail) {
+  gap:var(--phone-gap)!important;
+  padding-inline:var(--phone-gutter)!important;
+}
+.piPhone body #pixaMacDestination .shelfRow,
+.piPhone body #pixaCalendar .shelfRow {
+  box-sizing:border-box;
+}
+.piPhone body :is(.shelfRow,.piPhoneLibraryContinue) :is(.piMediaCard,.piSearchPerson) {
+  flex:0 0 var(--phone-poster)!important;
+  width:var(--phone-poster)!important;
+  min-width:var(--phone-poster)!important;
+  max-width:var(--phone-poster)!important;
+  margin:0!important;
+  padding:0!important;
+}
+.piPhone body :is(.shelfRow,.piPhoneLibraryContinue) .piArtFrame,
+.piPhone body #discoverHighlights .discoverCard:not(.discoverWide) .discoverArt {
+  width:var(--phone-poster)!important;
+  height:var(--phone-poster-height)!important;
+  border-radius:var(--phone-radius);
+}
+.piPhone body #discoverHighlights .discoverRail .discoverCard:not(.discoverWide) {
+  flex:0 0 var(--phone-poster)!important;
+  width:var(--phone-poster)!important;
+  padding:0!important;
+  margin:0!important;
+}
+.piPhone body #homeCatalogs .homeShelf,
+.piPhone body #discoverHighlights .discoverShelf { margin:0 0 20px!important; }
+.piPhone body #homeCatalogs .homeShelf h2 { margin-bottom:10px!important; }
+
+/* The new document-flow cast page uses the same poster size and gap. */
+.piPhone body .pixaCastGrid { gap:var(--phone-gap);margin:0; }
+.piPhone body .pixaCastPoster {
+  flex-basis:var(--phone-poster);
+  height:var(--phone-poster-height);
+  min-height:var(--phone-poster-height);
+  margin:0;
+}
+.piPhone body .pixaCastPoster,
+.piPhone body .pixaCastPoster > img {
+  width:var(--phone-poster);
+  height:var(--phone-poster-height);
+  border-radius:var(--phone-radius);
+}

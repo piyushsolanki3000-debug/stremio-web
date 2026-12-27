@@ -476,18 +476,19 @@ const {webkit, chromium}=require('playwright-core');
           const poster=cast.locator('.pixaCastPoster img').first();
           await poster.evaluate(image=>image.scrollIntoView({block:'center'}));
           await page.waitForFunction(()=>{const image=document.querySelector('.pixaCastPoster img');return image&&image.complete&&image.naturalHeight>0;});
-          assert.equal(await poster.evaluate(image=>image.getBoundingClientRect().height),189);
-          const immutable=await poster.evaluate(async image=>{
+          const expectedHeight=process.env.PLATFORM==='iphone'?162:189;
+          assert.equal(await poster.evaluate(image=>image.getBoundingClientRect().height),expectedHeight);
+          const immutable=await poster.evaluate(async (image,expectedHeight)=>{
             const start=window.scrollY,source=image.getAttribute('src');
             for(let trip=0;trip<30;trip++){
               window.scrollTo(0,document.body.scrollHeight);
               await new Promise(resolve=>requestAnimationFrame(resolve));
               window.scrollTo(0,start);
               await new Promise(resolve=>requestAnimationFrame(resolve));
-              if(image.getAttribute('src')!==source||image.getBoundingClientRect().height!==189)return false;
+              if(image.getAttribute('src')!==source||image.getBoundingClientRect().height!==expectedHeight)return false;
             }
             return true;
-          });
+          },expectedHeight);
           assert.equal(immutable,true);
           await capture('cast-document-flow');
           await cast.locator('.pixaCastPoster').first().click();
@@ -574,10 +575,24 @@ const {webkit, chromium}=require('playwright-core');
     await page.locator('#continueList button[aria-label="Continue playing Credits handoff fixture"]').waitFor();
     console.log('Credits handoff kept legacy history and queued the known next episode in Continue Watching.');
     if(process.env.PLATFORM==='iphone'){
-      await page.setViewportSize({width:390,height:844});
+      await page.setViewportSize({width:393,height:852});
       await page.evaluate(()=>window.scrollTo(0,0));
       await page.locator('#homeNav').waitFor();
       const controls=page.getByRole('group',{name:'Home content'});
+      await headerGeometry();
+      const dock=await page.locator('#liteMainNav').boundingBox();
+      assert.ok(dock.y>750&&dock.y+dock.height<=852);
+      await page.locator('#liteMainNav [aria-label="Downloads"]').waitFor();
+      const geometry=await page.evaluate(()=>{
+        function dimensions(selector){return [...document.querySelectorAll(selector)].slice(0,2).map(el=>{
+          const b=el.getBoundingClientRect();return [b.x,b.width,b.height];
+        });}
+        return {posters:dimensions('[data-shelf="Picks of the Day"] .piArtFrame'),resume:dimensions('#continueList .resumeCover')};
+      });
+      assert.deepEqual(geometry.posters.map(box=>box.slice(1)),[[108,162],[108,162]]);
+      assert.equal(Math.round(geometry.posters[1][0]-geometry.posters[0][0]),118);
+      assert.deepEqual(geometry.resume[0].slice(1),[270,152]);
+      assert.equal(Math.round(geometry.resume[1][0]-geometry.resume[0][0]),280);
       await controls.getByRole('button',{name:'Movies',exact:true}).click();
       await page.waitForFunction(()=>document.querySelectorAll('[data-shelf="Picks of the Day"] .piMediaCard').length===10);
       assert.ok(await page.locator('#continueList').isVisible());
