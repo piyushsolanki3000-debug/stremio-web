@@ -3,10 +3,11 @@ var pixaCast=(function(){
   var active=null;
   function open(person,parent,media){
     if(active)active.close();
-    if(!person.tmdbId)return legacyActorProfile(person,parent);
+    if(!person.tmdbId||!tmdbKey())return legacyActorProfile(person,parent);
     var origin=document.activeElement, scroll=window.scrollY;
-    var previous=parent.closest('#detail,#homeSearchPanel,#searchPanel')||el('detail');
+    var previous=parent.closest('#detail,#homeSearchPanel,#searchPanel,#homePanel')||el('detail');
     previous.classList.add('pixaCastCovered');
+    document.body.classList.add('pixaCastVisible');
     var page=node('section','',document.body);
     page.id='actorProfile';page.className='pixaCastPage';
     page.setAttribute('aria-label',person.name||'Actor filmography');
@@ -23,7 +24,7 @@ var pixaCast=(function(){
     var state=active={page:page,title:null,offset:0,close:dismiss};
     function dismiss(){
       if(active!==state)return;
-      active=null;page.remove();previous.classList.remove('pixaCastCovered');
+      active=null;document.body.classList.remove('pixaCastVisible');page.remove();previous.classList.remove('pixaCastCovered');
       el('detail').classList.remove('pixaCastCovered');
       if(state.visited&&media)detail(media);
       else if(state.visited)show(lastBrowse);
@@ -63,7 +64,7 @@ var pixaCast=(function(){
             card.onclick=function(){
               state.offset=window.scrollY;
               state.visited=true;state.title=title.id;
-              page.hidden=true;previous.classList.remove('pixaCastCovered');
+              page.hidden=true;document.body.classList.remove('pixaCastVisible');previous.classList.remove('pixaCastCovered');
               detail(title);
             };
           });
@@ -80,7 +81,7 @@ var pixaCast=(function(){
     button.onclick=function(){
       if(active!==state)return;
       el('detail').classList.add('pixaCastCovered');state.covered=el('detail');
-      state.page.hidden=false;state.title=null;
+      state.page.hidden=false;state.title=null;document.body.classList.add('pixaCastVisible');
       window.scrollTo(0,state.offset);
       requestAnimationFrame(function(){window.scrollTo(0,state.offset);});
     };

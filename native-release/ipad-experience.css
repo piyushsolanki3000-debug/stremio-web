@@ -129,3 +129,4 @@ body .pixaCastPoster > img {
   object-fit:cover; border-radius:6px; background:#222;
 }
 .pixaCastPoster > img.piArtPending { visibility:hidden; }
+body.pixaCastVisible > header, body.pixaCastVisible #pixaIPadNav { display:none!important; }

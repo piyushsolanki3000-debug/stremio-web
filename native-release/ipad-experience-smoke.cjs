@@ -462,6 +462,12 @@ const {webkit, chromium}=require('playwright-core');
           });
           assert.equal(immutable,true);
           await capture('cast-document-flow');
+          await cast.locator('.pixaCastPoster').first().click();
+          await page.locator('#detail .detailBack').waitFor();
+          await page.locator('#detail .detailBack').click();
+          await cast.getByRole('heading',{name:actor}).waitFor();
+          assert.equal(await cast.locator('.pixaCastPoster').count(),96);
+
         }
         await cast.getByRole('button',{name:'Close filmography'}).click();
         assert.equal(await cast.count(),0);
