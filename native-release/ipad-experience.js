@@ -1,6 +1,14 @@
 var pixaIPad=window.pixaIPad=(function(){
   var period=Math.floor(Date.now()/86400000), key='pixaIPadDiscoverySnapshotV1', previous=read(key,{});
-  var state=previous.period===period?previous:{period:period,entries:{}};
+  var state=previous.period===period?previous:{period:period,entries:{},fallback:{}};
+  if(previous.period!==period){
+    Object.keys(previous.entries||{}).forEach(function(name){
+      if(name.indexOf('picks:')===0)state.fallback[name]=previous.entries[name];
+    });
+    Object.keys(previous.fallback||{}).forEach(function(name){
+      if(!state.fallback[name])state.fallback[name]=previous.fallback[name];
+    });
+  }
   var hydrationKey='pixaIPadHydrationV2:'+piProfile;
   var hydration=read(hydrationKey,{savedAt:0,pages:{}});
   var resolver=tmdb, hydrationTimer=0, hydrationHits=0, homeRebuilds=0;
@@ -255,5 +263,5 @@ var pixaIPad=window.pixaIPad=(function(){
       history:{titles:libraryItems.length,watchedMovies:movies,explicitWatchedEpisodes:episodes,events:events,oldest:oldest,latest:latest},
       sync:cloud,pendingUploads:pending?Object.keys(pending).length:null};
   }
-  return {diagnostics:diagnostics,rebuiltHome:function(){homeRebuilds++;},localReady:function(ms){localReadyMs=ms;},cached:function(key){var name=snapshotKey(key);return state.entries[name]||(previous.entries||{})[name];},metrics:function(){return {localReadyMs:localReadyMs,firstArtworkMs:firstArtwork,imagesLoaded:loaded,trackedDecodedBytes:pixels,peakTrackedDecodedBytes:highWater};},period:period,read:read,artwork:artwork,lazyArtwork:lazyArtwork,track:track,trimArtwork:trimArtwork,persistCatalogue:persistCatalogue,homePolicy:homePolicy,snapshot:snapshot,publishedTaste:publishedTaste,attachHistory:attachHistory,refreshHistory:refreshHistory,librarySearch:librarySearch};
+  return {diagnostics:diagnostics,rebuiltHome:function(){homeRebuilds++;},fresh:function(key){return !!state.entries[snapshotKey(key)];},localReady:function(ms){localReadyMs=ms;},cached:function(key){var name=snapshotKey(key);return state.entries[name]||(state.fallback||{})[name];},metrics:function(){return {localReadyMs:localReadyMs,firstArtworkMs:firstArtwork,imagesLoaded:loaded,trackedDecodedBytes:pixels,peakTrackedDecodedBytes:highWater};},period:period,read:read,artwork:artwork,lazyArtwork:lazyArtwork,track:track,trimArtwork:trimArtwork,persistCatalogue:persistCatalogue,homePolicy:homePolicy,snapshot:snapshot,publishedTaste:publishedTaste,attachHistory:attachHistory,refreshHistory:refreshHistory,librarySearch:librarySearch};
 })();

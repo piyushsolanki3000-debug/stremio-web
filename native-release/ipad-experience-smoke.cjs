@@ -351,6 +351,26 @@ const {webkit, chromium}=require('playwright-core');
     assert.equal(await page.locator('#homeCatalogs').evaluate(node=>node.firstChild===window.fixtureHomeShell),true);
     assert.ok(Math.abs(await page.evaluate(()=>window.scrollY)-previous)<5);
     assert.equal(await page.evaluate(()=>window.pixaFixture.warm()),777);
+    const retained = await firstPick.locator('img').evaluate(async image=>{
+      const rail=image.closest('.shelfRow');
+      const source=image.getAttribute('src');
+      const viewport=window.scrollY;
+      const horizontal=rail.scrollLeft;
+      for(let pass=0;pass<30;pass++){
+        window.scrollTo(0,document.body.scrollHeight);
+        await new Promise(resolve=>requestAnimationFrame(resolve));
+        window.scrollTo(0,viewport);
+        if(pass<20){
+          rail.scrollLeft=rail.scrollWidth;
+          await new Promise(resolve=>requestAnimationFrame(resolve));
+          rail.scrollLeft=horizontal;
+        }
+        await new Promise(resolve=>requestAnimationFrame(resolve));
+        if(!source||image.getAttribute('src')!==source||!image.isConnected)return false;
+      }
+      return true;
+    });
+    assert.equal(retained,true,'A production Home poster retains its source across repeated scrolls');
     const stableFilmography = await page.evaluate(async ()=>{
       const modal=document.createElement('div');
       modal.className='actorPanel';
@@ -403,6 +423,11 @@ const {webkit, chromium}=require('playwright-core');
     assert.equal(reclaimed,true);
     const snapshot=await page.evaluate(()=>JSON.parse(localStorage.getItem('pixaIPadDiscoverySnapshotV1')));
     assert.ok(Object.keys(snapshot.entries).some(key=>key.startsWith('picks:all')));
+    await page.evaluate(()=>{
+      const key='pixaIPadDiscoverySnapshotV1';
+      const older=JSON.parse(localStorage.getItem(key));older.period--;
+      localStorage.setItem(key,JSON.stringify(older));
+    });
     offline=true;
     await page.reload();
     await picks.first().waitFor();
@@ -410,8 +435,9 @@ const {webkit, chromium}=require('playwright-core');
     assert.equal(await page.locator('#homeNav').isEnabled(),true);
     console.log('Offline Home restored daily picks and local Continue Watching.');
     const persisted=await page.evaluate(()=>JSON.parse(localStorage.getItem('pixaIPadDiscoverySnapshotV1')));
-    assert.deepEqual(persisted.entries[Object.keys(snapshot.entries).find(key=>key.startsWith('picks:all'))],
-      snapshot.entries[Object.keys(snapshot.entries).find(key=>key.startsWith('picks:all'))]);
+    const pickKey=Object.keys(snapshot.entries).find(key=>key.startsWith('picks:all'));
+    assert.ok(persisted.entries[pickKey]||(persisted.fallback||{})[pickKey]);
+    assert.equal(await picks.count(),10);
     assert.deepEqual(errors,[]);
     console.log(process.env.PLATFORM+': native discovery shell, provider region and language filter, unrestricted personal library and release calendar passed.');
   }finally{await browser.close();}

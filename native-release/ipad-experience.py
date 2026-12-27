@@ -154,9 +154,16 @@ def adapt(html):
     if(saved&&saved.length){
       saved.forEach(function(title){piCard(rail,title);});
       status.hidden=true;
-    }else lazy(rail,load);
+    }
+    if(!saved||!pixaIPad.fresh('picks:'+dashboardMode))lazy(rail,load);
   }
   function activityRows""",1)
+    interface = interface.replace("            selection.forEach(function(title){piCard(rail,title);});",
+        """            if(saved&&saved.length){
+              if(!selection.length||JSON.stringify(saved)===JSON.stringify(selection))return;
+              Array.prototype.forEach.call(rail.querySelectorAll('.piMediaCard'),function(card){card.remove();});
+            }
+            selection.forEach(function(title){piCard(rail,title);});""",1)
     # A native wallpaper or poster URL stays stable in WebKit and does not cross the JavaScript bridge as Base64.
     thumbnail = "function piThumbnail(url,done){"
     assert html.count(thumbnail) == 1
@@ -280,8 +287,13 @@ def adapt(html):
 });
 v.addEventListener('seeking',function(){if(playingRecord){playingRecord.pixaSample=null;playingRecord.pixaContinuous=0;}});
 v.addEventListener('seeked',saveLocal);""",1)
+    html = html.replace("function piSync(config,session){", "function piSync(config,session,fullHistory){",1)
+    html = html.replace("var cursor=Number(saved.cursor)||0, known=", "var cursor=fullHistory===true?0:Number(saved.cursor)||0, known=",1)
+    html = html.replace("function piRunSync(){", "function piRunSync(fullHistory){",1)
+    html = html.replace("return piSync(config,session);", "return piSync(config,session,fullHistory===true);",1)
     html = html.replace("var saved=piProfile;", """
 var fluidDiagnostics=piSettingsCard('Build 7 Diagnostics');
+piButton(fluidDiagnostics,'Reconcile Available Cloud History',function(){piRunSync(true);});
 var fluidExport=node('textarea','',fluidDiagnostics);
 fluidExport.readOnly=true;fluidExport.hidden=true;
 fluidExport.setAttribute('aria-label','Copy diagnostic report');
