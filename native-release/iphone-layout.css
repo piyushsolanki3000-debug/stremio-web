@@ -34,7 +34,8 @@ html.piPhone {
 .piPhone body:not(.cleanPlayer):not(.signInView) #liteMainNav button[aria-label="Downloads"]:not([hidden]) {
   display:flex!important;
 }
-.piPhone body.pixaCastVisible #liteMainNav { display:none!important; }
+.piPhone body.pixaCastVisible:not(.cleanPlayer):not(.signInView) #liteMainNav,
+.piPhone body.pixaCastVisible .piPhoneSetup { display:none!important; }
 
 .piPhone body #homePanel #continueList .resumeTile {
   width:var(--phone-resume-width)!important;
