@@ -14,7 +14,7 @@ info = plistlib.loads(plist.read_bytes())
 assert info["CFBundleIdentifier"] == settings["bundle"], info["CFBundleIdentifier"]
 assert info.get("MinimumOSVersion", info.get("LSMinimumSystemVersion")) == settings["minimum"]
 info.update(CFBundleName=manifest["name"], CFBundleDisplayName=manifest["name"],
-            CFBundleShortVersionString=manifest["version"], CFBundleVersion=manifest["build"])
+            CFBundleShortVersionString=manifest["version"], CFBundleVersion=settings.get("build",manifest["build"]))
 plist.write_bytes(plistlib.dumps(info))
 shell = resources / "Lite/index.html"
 html = shell.read_text()
@@ -132,7 +132,7 @@ if platform == "mac":
     html = html.replace("if(on)map[id]=true;else delete map[id]", """if(on)map[id]=true;else delete map[id];
       item.piEpisodes=Object.assign({},item.piEpisodes);item.piEpisodes[id]=on;
       if(item.piInferredEpisodes)delete item.piInferredEpisodes[id]""", 1)
-if platform in ("mac", "ipad"):
+if platform in ("mac", "ipad", "iphone"):
     begin = html.index("  function feed(section,path,process,empty){")
     end = html.index("  function enrich(rows,lookup,done)", begin)
     feed = html[begin:end]
@@ -167,7 +167,7 @@ if platform == "mac":
                   "var defaultOrder=['Recommended Movies','Recommended TV Shows','Personalised Picks','Streaming Services','Dynamic personalised collections','Watched Movies','Watched TV Shows'];", html, count=1, flags=re.S)
     html = html.replace("name:media.title,type:event.show?'series':'movie',_mtime:",
         "name:media.title,type:event.show?'series':'movie',piTMDB:Number.isInteger(media.ids.tmdb)?media.ids.tmdb:null,_mtime:")
-if platform in ("mac", "ipad"):
+if platform in ("mac", "ipad", "iphone"):
     # The Mac shell reuses the original release feeds and Continue Watching renderer.
     marker = "var out=el('continueList');var items=libraryItems.filter(function(m){return m.type!=='other'&&(!m.removed||m.temp)&&m.state&&m.state.timeOffset>0})"
     expanded_marker = marker.replace("el('continueList');", "el('cwVertical');out.textContent='';")
@@ -214,9 +214,9 @@ if platform in ("mac", "ipad"):
         "var id=pixaMacTaste.identity(item.row,pixaExperience.metadata(item.row));if(seen.has(id))return;seen.add(id);\n"
         "          var rail=shelves[bucket]||(shelves[bucket]=piRail(holder,bucket));piCard(rail,Object.assign({},item.row,{id:item.row._id}));")
     html = html[:start] + calendar + html[end:]
-if platform == "ipad":
+if platform in ("mac","ipad","iphone"):
     import runpy
-    html = runpy.run_path("ipad-experience.py")["adapt"](html)
+    html=runpy.run_path("ipad-experience.py")["adapt"](html,platform,settings.get("build",manifest["build"]))
     shell.write_text(html)
     store_path=generated / "PIStore.m"
     store=store_path.read_text()
@@ -226,6 +226,8 @@ if platform == "ipad":
     store=store.replace(dispatch,'''            else if ([@[@"journalGet",@"journalStats",@"journalPending",@"journalPut",@"journalRemote",@"journalAck"] containsObject:action ?: @""])
                 result=PIJournal(db,action,message[@"value"]);
 '''+dispatch,1)
+    store_path.write_text(store)
+if platform in ("ipad","iphone"):
     marker='            else if ([action isEqual:@"libraryPut"] || [action isEqual:@"libraryRestore"]) {'
     assert store.count(marker)==1
     repair=Path("mac-reconcile-store.inc").read_text()
@@ -268,23 +270,18 @@ if platform == "ipad":
     marker = "    WKWebViewConfiguration *config = [WKWebViewConfiguration new];"
     assert native_main.count(marker) == 1
     native_main = native_main.replace(marker, marker + '\n    [config setURLSchemeHandler:[PixaArtworkScheme new] forURLScheme:@"pixa-artwork"];')
-    launch = "- (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {"
-    assert native_main.count(launch) == 1
-    native_main = native_main.replace(launch, launch + "\n    NSTimeInterval pixaSetupStart = NSProcessInfo.processInfo.systemUptime;")
-    loading = "    [self.web loadFileURL:self.shellURL allowingReadAccessToURL:[self.shellURL URLByDeletingLastPathComponent]];"
-    assert native_main.count(loading) == 1
-    native_main = native_main.replace(loading, """    NSTimeInterval setupMs = (NSProcessInfo.processInfo.systemUptime - pixaSetupStart) * 1000;
-    NSString *setupMetric = [NSString stringWithFormat:@"window.pixaNativeSetupMs = %.2f;", setupMs];
-    [config.userContentController addUserScript:[[WKUserScript alloc] initWithSource:setupMetric
-        injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
-""" + loading)
+    if platform=="ipad":
+        launch = "- (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {"
+        assert native_main.count(launch) == 1
+        native_main = native_main.replace(launch, launch + "\n    NSTimeInterval pixaSetupStart = NSProcessInfo.processInfo.systemUptime;")
+        loading = "    [self.web loadFileURL:self.shellURL allowingReadAccessToURL:[self.shellURL URLByDeletingLastPathComponent]];"
+        assert native_main.count(loading) == 1
+        native_main = native_main.replace(loading, """    NSTimeInterval setupMs = (NSProcessInfo.processInfo.systemUptime - pixaSetupStart) * 1000;
+        NSString *setupMetric = [NSString stringWithFormat:@"window.pixaNativeSetupMs = %.2f;", setupMs];
+        [config.userContentController addUserScript:[[WKUserScript alloc] initWithSource:setupMetric
+            injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
+    """ + loading)
     main_path.write_text(native_main)
-if platform == "mac":
-    css = Path("mac-interface.css").read_text()
-    js = "\n".join(Path(name).read_text() for name in ("intelligent-discovery.js", "mac-taste.js", "mac-experience.js", "mac-interface.js", "mac-library.js", "episode-reconcile-core.js", "mac-reconcile.js"))
-    html = html.replace("</head>", "<style>" + css + "</style></head>")
-    html = html.replace("var saved=piProfile;", js + "\nvar saved=piProfile;")
-    shell.write_text(html)
 
 main = generated / "main.m"
 native = main.read_text()
@@ -294,7 +291,7 @@ if platform != "mac":
     native = native.replace(marker, """        else if ([String(body[@"action"]) isEqual:@"artworkStats"] ||
                  [String(body[@"action"]) isEqual:@"artworkClear"]) PIMacArtworkControl(String(body[@"action"]), reply);
 """ + marker)
-if platform == "ipad":
+if platform in ("ipad","iphone"):
     stats = 'PIMacArtworkControl(String(body[@"action"]), reply);'
     assert native.count(stats) == 1
     native = native.replace(stats, """PIMacArtworkControl(String(body[@"action"]), ^(id summary, NSString *error) {

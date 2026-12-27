@@ -78,7 +78,7 @@ const {webkit, chromium}=require('playwright-core');
     await page.addInitScript(()=>{
       localStorage.setItem('liteTmdbKey','11111111111111111111111111111111');
       const library=[{_id:'tt0000123',type:'movie',name:'Personal Hindi film',piOriginalLanguage:'hi',piLiked:true,
-        poster:'https://image.tmdb.org/t/p/w342/a.svg',piWatched:true,state:{video_id:'tt0000123',timeOffset:140000,duration:240000,lastWatched:'2025-07-03'}},
+        poster:'https://image.tmdb.org/t/p/w342/a.svg',piWatched:true,piWatchedAt:'2025-07-01',piPlayback:{video:'tt0000123',started:1751414400000,sequence:1,session:'fixture-rewatch',replay:true},state:{video_id:'tt0000123',timeOffset:140000,duration:240000,lastWatched:'2025-07-03'}},
         {_id:'tt0000124',type:'series',name:'Watched fixture series',
           piEpisodes:{'tt0000124:1:2':false},state:{video_id:'tt0000124:1:4',timeOffset:36000,duration:140000,lastWatched:'2025-07-04',timesWatched:1}},
         ...Array.from({length:25},(_,index)=>({_id:'tt'+(30000+index),type:'movie',name:'Older watched title '+index,
@@ -137,8 +137,8 @@ const {webkit, chromium}=require('playwright-core');
     assert.equal(await modes.getByRole('button',{name:'All',exact:true}).getAttribute('aria-pressed'),'true');
     assert.equal(new Set(await picks.evaluateAll(cards=>cards.map(card=>card.dataset.fixtureKind))).size,2);
     for(const [label,kind,shelf,other,remaining] of [
-      ['Movies','movie','Browse Movie Genres','Browse TV Show Genres','Personal Hindi film'],
-      ['TV Shows','tv','Browse TV Show Genres','Browse Movie Genres','Watched fixture series']
+      ['Movies','movie','Browse by Genre','Browse TV Show Genres','Personal Hindi film'],
+      ['TV Shows','tv','Browse by Genre','Browse Movie Genres','Watched fixture series']
     ]){
       await choose(label);
       await page.waitForFunction(()=>document.querySelectorAll('[data-shelf="Picks of the Day"] .piMediaCard').length===10);
@@ -213,10 +213,9 @@ const {webkit, chromium}=require('playwright-core');
       assert.deepEqual(style,['center','center','2.5 / 1','0.23']);
       return button;
     }
-    await category('#homeCatalogs','Browse Movie Genres','Comedy');
-    await category('#homeCatalogs','Browse TV Show Genres','Comedy');
+    await category('#homeCatalogs','Browse by Genre','Comedy');
     await capture('home-genres');
-    await category('#homeCatalogs','Browse Movies by Decade','1990–1999');
+    await category('#homeCatalogs','Browse by Decade','1990–1999');
     await capture('home-decades');
     const watchedRail=page.locator('[data-shelf="Watch History"] .shelfRow');
     await page.evaluate(()=>document.querySelector('[data-shelf="Watch History"] .shelfRow').scrollIntoView());
@@ -248,12 +247,13 @@ const {webkit, chromium}=require('playwright-core');
     await page.locator('#discoverMovieRows').evaluate(rail=>{rail.scrollLeft=rail.scrollWidth;rail.dispatchEvent(new Event('scroll'));});
     await page.waitForFunction(()=>document.querySelectorAll('#discoverMovies .discoverCard').length>0);
     await capture('unified-highlights');
-    const decade=await category('#homeCatalogs','Browse Movies by Decade','1990–1999');
+    const decade=await category('#homeCatalogs','Browse by Decade','1990–1999');
     await decade.click();
     await page.locator('#pixaMacDestination .piMediaCard').first().waitFor();
     await capture('decade-catalogue');
     await choose('TV Shows');
-    assert.equal(await page.locator('#homePanel').isVisible(),true);
+    await page.waitForFunction(()=>{const cards=[...document.querySelectorAll('#pixaMacDestination .piMediaCard')];return cards.length&&cards.every(card=>card.dataset.fixtureKind==='tv');});
+    await page.getByRole('button',{name:'‹ Back',exact:true}).click();
     await choose('All');
     await page.getByRole('button',{name:'Harry Potter',exact:true}).click();
     await page.getByRole('heading',{name:'Main Franchise Movies'}).waitFor();

@@ -16,26 +16,29 @@ def legacy_css(css):
         expand(match) if ":is(" in match[1] and not match[1].lstrip().startswith("@") else match[0], css)
 
 
-def adapt(html):
+def adapt(html, platform="ipad", build="11"):
     interface = Path("mac-interface.js").read_text()
-    interface = interface.replace("var nav=el('discoverNav'), selector=node('div','',nav.parentNode)", "var nav=el('discoverNav'), selector=node('div','',el('homePanel').parentNode)")
-    interface = interface.replace("nav.hidden=true;", """var brand=el('brandHome'), heading=brand.parentNode;
-  heading.parentNode.classList.add('pixaIPadHomeHeader');
-  heading.parentNode.appendChild(selector);
-  var bar=nav.parentNode;
-  heading.parentNode.insertBefore(bar,selector);
-  bar.id='pixaIPadNav';
-  nav.hidden=true;""")
-    start = interface.index("  function smartFilters(")
-    end = interface.index("  function catalogueRow(", start)
-    interface = interface[:start] + interface[end:]
-    interface = interface.replace("    if(collection.smart){smartFilters(collection);return;}\n", "")
-    start = interface.index("    var filters=piRail(root,'Smart Filters');")
-    end = interface.index("  function curatedShelves(", start)
-    interface = interface[:start] + "  }\n" + interface[end:]
+    if platform!="mac":
+        interface = interface.replace("var nav=el('discoverNav'), selector=node('div','',nav.parentNode)", "var nav=el('discoverNav'), selector=node('div','',el('homePanel').parentNode)")
+        interface = interface.replace("nav.hidden=true;", """var brand=el('brandHome'), heading=brand.parentNode;
+      heading.parentNode.classList.add('pixaIPadHomeHeader');
+      heading.parentNode.appendChild(selector);
+      var bar=nav.parentNode;
+      heading.parentNode.insertBefore(bar,selector);
+      bar.id='pixaIPadNav';
+      nav.hidden=true;""")
+        start = interface.index("  function smartFilters(")
+        end = interface.index("  function catalogueRow(", start)
+        interface = interface[:start] + interface[end:]
+        interface = interface.replace("    if(collection.smart){smartFilters(collection);return;}\n", "")
+        start = interface.index("    var filters=piRail(root,'Smart Filters');")
+        end = interface.index("  function curatedShelves(", start)
+        interface = interface[:start] + "  }\n" + interface[end:]
     interface = interface.replace("var buffer=[], target=30;", "var buffer=[], target=30, activated=false, emptyPages=0;")
     interface = interface.replace("if(busy||done||!rail.isConnected", "if(!activated||busy||done||!rail.isConnected")
     interface = interface.replace("    lazy(rail,load);", "    lazy(rail,function(){activated=true;load();});", 1)
+    interface = interface.replace("lazy(rail,function(){baselineScroll=window.scrollY;load();});",
+        "lazy(rail,function(){activated=true;baselineScroll=window.scrollY;load();});",1)
     interface = interface.replace("          cards.forEach(function(title){", "          var countBefore=Object.keys(seen).length;\n          cards.forEach(function(title){", 1)
     interface = interface.replace("          else if(rail.scrollWidth-rail.scrollLeft-rail.clientWidth<150)",
         """          else if(Object.keys(seen).length===countBefore&&++emptyPages>=2){
@@ -102,7 +105,7 @@ def adapt(html):
     experience = experience.replace("if(!el('homePanel').hidden&&!window.scrollY&&Date.now()-lastHomeRefresh>30000){lastHomeRefresh=Date.now();buildHome();}", "")
     library = Path("mac-library.js").read_text().replace("  applyMode();piRenderLibraryExtras();",
         "  pixaIPad.librarySearch(piLibraryHeader,dashboard,calendar,function(){return tab;},applyMode);\n  applyMode();piRenderLibraryExtras();")
-    html = html.replace("Dynamic Personalisation & Experience · Build 7", "Project Fluidity & Reliability · iPad Build 11")
+    html = html.replace("Dynamic Personalisation & Experience · Build 7", f"Project Fluidity & Reliability · {dict(ipad='iPad', iphone='iPhone', mac='Mac')[platform]} Build {build}")
     html = html.replace("meta.id=m.id;", "meta.id=m.id;meta.episodeIdentity=data.external_ids&&data.external_ids.imdb_id;",1)
     html = html.replace("  if(Array.isArray(raw.piHistory)){", """  if(raw.piInferredEpisodes&&typeof raw.piInferredEpisodes==='object'){
     item.piInferredEpisodes={};
@@ -499,11 +502,20 @@ document.addEventListener('visibilitychange',function(){if(document.hidden&&pixa
     html = html.replace("function closeNativePlayback() {", "function closeNativePlayback() {\n  if(playingRecord&&playingRecord.native&&playingRecord.native.phase!=='closed')pixaIPad.phase('playerClose');",1)
     html = html.replace("  if(event==='closed'&&!rec.offline&&!el('player').hidden){",
         "  if(event==='closed')pixaIPad.phase('playerClose');\n  if(event==='closed'&&!rec.offline&&!el('player').hidden){",1)
-    js = "\n".join(Path(name).read_text() for name in ("ipad-progress.js","ipad-journal.js","ipad-experience.js","ipad-home-presentation.js","ipad-cast-page.js","ipad-search-transport.js","intelligent-discovery.js","mac-taste.js"))
+    files = ("ipad-progress.js","ipad-journal.js","ipad-experience.js","ipad-home-presentation.js","ipad-cast-page.js","ipad-search-transport.js","intelligent-discovery.js","mac-taste.js")
+    js = "\n".join(Path(name).read_text() for name in files if platform!="mac" or name!="ipad-search-transport.js")
     js += "\nfunction actorProfile(person,parent,media){pixaCast.open(person,parent,media);}"
     js += "\n"+experience+"\n"+interface+"\n"+library+"\n"+Path("episode-reconcile-core.js").read_text()+"\n"+Path("mac-reconcile.js").read_text()
     html = html.replace("var saved=piProfile;",js+"\nvar saved=piProfile;",1)
     css = legacy_css(Path("mac-interface.css").read_text())+Path("ipad-experience.css").read_text()
+    if platform=="mac":
+        css=Path("mac-interface.css").read_text()+"\n.pixaCastCovered"+Path("ipad-experience.css").read_text().split(".pixaCastCovered",1)[1]
+        html=html.replace("location.protocol==='file:'&&window.liteNativeUIKit","false&&window.liteNativeUIKit")
+    if platform=="iphone":
+        css+="""@media(max-width:620px){
+          body .pixaIPadHomeHeader #pixaIPadNav{margin-left:4px!important;}
+          body .pixaIPadHomeHeader .pixaHomeModes{flex-basis:100%;justify-content:flex-end;}
+        }"""
     return html.replace("</head>","<style>"+css+"</style></head>")
 
 

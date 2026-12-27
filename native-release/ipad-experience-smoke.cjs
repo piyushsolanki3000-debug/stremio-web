@@ -573,6 +573,17 @@ const {webkit, chromium}=require('playwright-core');
     assert.equal(handoff.temp,true);
     await page.locator('#continueList button[aria-label="Continue playing Credits handoff fixture"]').waitFor();
     console.log('Credits handoff kept legacy history and queued the known next episode in Continue Watching.');
+    if(process.env.PLATFORM==='iphone'){
+      await page.setViewportSize({width:390,height:844});
+      await page.evaluate(()=>window.scrollTo(0,0));
+      await page.locator('#homeNav').waitFor();
+      const controls=page.getByRole('group',{name:'Home content'});
+      await controls.getByRole('button',{name:'Movies',exact:true}).click();
+      await page.waitForFunction(()=>document.querySelectorAll('[data-shelf="Picks of the Day"] .piMediaCard').length===10);
+      assert.ok(await page.locator('#continueList').isVisible());
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      await capture('iphone-portrait');
+    }
     assert.deepEqual(errors,[]);
     console.log(process.env.PLATFORM+': native discovery shell, provider region and language filter, unrestricted personal library and release calendar passed.');
   }finally{await browser.close();}

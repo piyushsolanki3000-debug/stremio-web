@@ -109,6 +109,10 @@ edit("pi/independence.js", "if(!error&&typeof piCloudSchedule==='function')piClo
       if(urgent)record.pixaPriorityCheckpoint=false;
       piCloudSchedule(urgent===true);
     }""")
+for asset in ("ipad-experience.py","ipad-experience.js","ipad-experience.css","ipad-progress.js",
+              "ipad-home-presentation.js","ipad-cast-page.js","ipad-journal.js","ipad-journal-store.inc"):
+    shutil.copyfile(release / asset, tree / asset)
+
 if platform == "mac":
     shutil.copyfile(tree / "native/AppIcon.png", tree / "pi/AppIcon.png")
     for overlay in ("desktop.js","smoke.cjs"):
@@ -124,17 +128,20 @@ if platform == "mac":
          'python3 pi-macos/adapt.py "$resources" "$work/src" "$app/Contents"\npython3 pixa-finish.py mac "$resources" "$app/Contents" "$work/src"')
     edit(script, 'Stremio Lite PI', 'Pixa')
     edit(script, '= 0.6.0', '= ' + manifest["version"])
-    edit(script, 'CFBundleVersion raw "$app/Contents/Info.plist")" = 1', f'CFBundleVersion raw "$app/Contents/Info.plist")" = {manifest["build"]}')
-    edit(script, 'Stremio-Lite-PI-0.6.0-Build1-macOS-arm64.dmg', f'Pixa-{manifest["version"]}-Build{manifest["build"]}-macOS-arm64.dmg')
+    edit(script, 'CFBundleVersion raw "$app/Contents/Info.plist")" = 1', f'CFBundleVersion raw "$app/Contents/Info.plist")" = {settings.get("build", manifest["build"])}')
+    edit(script, 'Stremio-Lite-PI-0.6.0-Build1-macOS-arm64.dmg', f'Pixa-{manifest["version"]}-Build{settings.get("build", manifest["build"])}-macOS-arm64.dmg')
 else:
     script = "pi-phone/build.sh"
     edit(script, 'APP="Payload/Stremio Lite PI.app"', 'APP="Payload/Pixa.app"')
     edit(script, 'Stremio-Lite-PI-v', 'Pixa-v')
-    if platform == "ipad":
+    if platform in ("ipad", "iphone"):
         icon = subprocess.check_output(["git","show","pre-independence-stable-ipad-v0.5.2-build59:native/AppIcon.png"],cwd=release.parent)
         (tree / "pi/AppIcon.png").write_bytes(icon)
         edit("pi/smoke.cjs", "piLiked:true,piGenres:['Comedy']", "piLiked:true,piOriginalLanguage:'en',piGenres:['Comedy']")
-        edit(script, "Build8-iPad-Migration", f'Build{manifest["build"]}-iPad')
+        if platform == "ipad":
+            edit(script, "Build8-iPad-Migration", f'Build{manifest["build"]}-iPad')
+        else:
+            edit(script, "Build5-iPhone", f'Build{settings["build"]}-iPhone')
         for asset in ("intelligent-discovery.js","mac-taste.js","mac-experience.js","mac-interface.js","mac-interface.css","mac-library.js","ipad-experience.py","ipad-experience.js","ipad-journal.js","ipad-journal-store.inc","ipad-home-presentation.js","ipad-cast-page.js","ipad-experience.css","ipad-progress.js","episode-reconcile-core.js","mac-reconcile.js","mac-reconcile-store.inc"):
             shutil.copyfile(release / asset, tree / asset)
         shutil.copyfile(release / "ipad-artwork-scheme.inc", tree / "ipad-artwork-scheme.inc")
@@ -164,8 +171,6 @@ void PIArtworkRequest(id value, void (^reply)(id, NSString *)) {
         runpy.run_path(str(release / "ipad-experience.py"))["update_baseline_test"](tree / "pi/smoke.cjs")
         transport = (release.parent / "pi-macos/desktop.js").read_text().split("var piMacSearch=new Set()", 1)[1]
         (tree / "ipad-search-transport.js").write_text("var piMacSearch=new Set()" + transport)
-    else:
-        edit(script, "Build5-iPhone", "Build1-iPhone")
     edit(script, 'python3 pi-phone/adapt.py "$MODE" "$APP" .cache/pi',
          f'python3 pi-phone/adapt.py "$MODE" "$APP" .cache/pi\npython3 pixa-finish.py {platform} "$APP" "$APP" .cache/pi')
     if platform == "iphone":
