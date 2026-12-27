@@ -1,0 +1,56 @@
+// iPad progress policy. The existing player, record database and cloud schema own storage.
+var pixaProgress=(function(){
+  function date(value){return Date.parse(value||'')||0;}
+  function evidence(row,video){
+    if(!row||!video)return {watched:false,at:0};
+    var explicit=(row.piEpisodes||{})[video], newest=0;
+    (row.piHistory||[]).forEach(function(event){
+      if(event.video===video)newest=Math.max(newest,date(event.at));
+    });
+    if(row.type==='movie'&&row.piWatched===false||explicit===false)return {watched:false,at:0};
+    var movie=row.type==='movie'&&row.piWatched===true;
+    return {watched:movie||explicit===true||newest>0,
+      at:Math.max(newest,movie?date(row.piWatchedAt):0)};
+  }
+  function unfinished(row){
+    var state=row.state||{}, video=state.video_id||row._id;
+    if(!state.timeOffset)return false;
+    var done=evidence(row,video), event=row.piPlayback;
+    if(!done.watched)return true;
+    return !!(done.at&&event&&event.video===video&&event.started>done.at&&event.replay);
+  }
+  function reconcile(local,remote,merged){
+    if(!local||!remote||!merged)return merged;
+    var a=local.piPlayback,b=remote.piPlayback;
+    if(a&&b&&a.session===b.session&&a.video===b.video&&a.sequence!==b.sequence){
+      var latest=a.sequence>b.sequence?local:remote;
+      merged.state=Object.assign({},merged.state,{
+        video_id:latest.state.video_id,timeOffset:latest.state.timeOffset,
+        duration:latest.state.duration,timeWatched:latest.state.timeWatched
+      });
+      merged.piProgressAt=latest.piProgressAt;merged.piPlayback=latest.piPlayback;
+    }else{
+      var first=String(remote.piProgressAt||remote._mtime||'')>String(local.piProgressAt||local._mtime||'')?remote:local;
+      merged.piPlayback=first.piPlayback;
+    }
+    if(merged.state&&merged.state.timeOffset>0&&!unfinished(merged)){
+      merged.state.timeOffset=0;merged.state.duration=0;
+    }
+    return merged;
+  }
+  function observe(rec,time,now){
+    if(!rec||!isFinite(time)||time<0)return;
+    var sample=rec.pixaSample, elapsed=sample?(now-sample.now)/1000:0;
+    var advanced=sample?time-sample.time:0;
+    var continuous=elapsed>0&&elapsed<18&&advanced>0&&advanced<=Math.max(1.5,elapsed*3);
+    rec.pixaContinuous=continuous?(rec.pixaContinuous||0)+advanced:0;
+    rec.pixaSample={time:time,now:now};
+  }
+  function credits(rec,time,duration,marker){
+    if(!rec||rec.awaitResume||!isFinite(time)||!isFinite(duration)||duration<=0)return false;
+    if(marker>0)return time>=marker&&(rec.pixaContinuous||0)>=2;
+    return duration>=300&&time/duration>=.95&&(rec.pixaContinuous||0)>=8;
+  }
+  return {evidence:evidence,unfinished:unfinished,reconcile:reconcile,observe:observe,credits:credits};
+})();
+if(typeof module==='object'&&module.exports)module.exports=pixaProgress;

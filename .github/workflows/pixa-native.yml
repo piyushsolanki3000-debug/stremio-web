@@ -1,7 +1,7 @@
 name: Pixa iPad Personalised Discovery
 on:
   push:
-    branches: [pixa-ipad-refinement-build3]
+    branches: [pixa-ipad-fluidity-build4]
   workflow_dispatch:
 
 permissions:
@@ -24,6 +24,8 @@ jobs:
           node native-release/discovery-test.cjs
           node native-release/intelligent-discovery-test.cjs
           node native-release/mac-taste-test.cjs
+          node native-release/ipad-progress-test.cjs
+          node native-release/episode-reconcile-test.cjs
           python3 native-release/stage.py ipad "$RUNNER_TEMP/native-stage"
           npm install --prefix "$RUNNER_TEMP/fixtures" --no-save playwright-core@1.55.0 @electric-sql/pglite@0.3.14
           "$RUNNER_TEMP/fixtures/node_modules/.bin/playwright-core" install --with-deps webkit
@@ -48,7 +50,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Pixa-iPad-Build3-rendered-fixtures
+          name: Pixa-iPad-Build4-rendered-fixtures
           path: ${{runner.temp}}/pixa-fixtures
   package:
     runs-on: macos-26-intel
@@ -68,14 +70,14 @@ jobs:
           cd "$RUNNER_TEMP/native-stage"
           python3 Vendor/MobileVLCKit/fetch-vlckit.py
           bash pi-phone/build.sh migration
-          test "$(plutil -extract CFBundleVersion raw Payload/Pixa.app/Info.plist)" = 3
+          test "$(plutil -extract CFBundleVersion raw Payload/Pixa.app/Info.plist)" = 4
           test -s Payload/Pixa.app/Lite/index.html
           test -s Payload/Pixa.app/AppIcon76@2x.png
           shasum -a 256 -c Pixa-*.sha256
           cat Pixa-*.sha256 | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
-          name: Pixa-v0.7.1-Build3-iPad-ARM64
+          name: Pixa-v0.7.1-Build4-iPad-ARM64
           path: |
             ${{runner.temp}}/native-stage/Pixa-*.ipa
             ${{runner.temp}}/native-stage/Pixa-*.sha256

@@ -23,11 +23,8 @@ def adapt(html):
   heading.parentNode.classList.add('pixaIPadHomeHeader');
   heading.parentNode.appendChild(selector);
   var bar=nav.parentNode;
-  document.body.appendChild(bar);
+  heading.parentNode.insertBefore(bar,selector);
   bar.id='pixaIPadNav';
-  bar.style.setProperty('position','fixed','important');
-  bar.style.setProperty('top','auto','important');
-  bar.style.setProperty('bottom','0','important');
   nav.hidden=true;""")
     start = interface.index("  function smartFilters(")
     end = interface.index("  function catalogueRow(", start)
@@ -50,7 +47,7 @@ def adapt(html):
     interface = interface.replace("image.src=tmdbImage(row.backdrop_path,'w780');", "pixaIPad.artwork(image,tmdbImage(row.backdrop_path,'w300'));")
     interface = interface.replace("artwork.src=tmdbImage(path,'w780');", "pixaIPad.artwork(artwork,tmdbImage(path,'w300'));")
     interface = interface.replace("var seeds=pixaMacTaste.seeds(pixaExperience.profile(),kinds(),Date.now(),8)",
-                                  "var seeds=pixaIPad.snapshot('seeds:'+dashboardMode,function(){return pixaMacTaste.seeds(pixaExperience.profile(),kinds(),Date.now(),6);})")
+                                  "var seeds=pixaIPad.snapshot('seeds:'+dashboardMode,function(){return pixaMacTaste.seeds(pixaExperience.profile(),kinds(),Date.now(),10);})")
     interface = interface.replace("var taste=pixaExperience.profile();", "var taste=pixaIPad.publishedTaste();")
     start = interface.index("    var policy=pixaPolicy(), known=pixaLanguageCache();")
     end = interface.index("    homeSignature=equivalent;", start)
@@ -71,6 +68,33 @@ def adapt(html):
     interface = interface.replace("    remoteList(rail,collection,{expanded:false});\n  }\n  function provider",
         "    remoteList(rail,collection,{expanded:false,keepEmpty:el('pixaMacDestination').contains(root)});\n  }\n  function provider")
     interface = interface.replace("!options.expanded)rail.parentNode.hidden=true", "!options.expanded&&!options.keepEmpty)rail.parentNode.hidden=true")
+    interface = interface.replace("var rail=piRail(root,decades?", "var rail=sharedRail||piRail(root,decades?")
+    interface = interface.replace("function browseCards(root,kind,decades,service){", "function browseCards(root,kind,decades,service,sharedRail){")
+    interface = interface.replace("browseCards(slot,kind,false,service);", "browseCards(slot,kind,false,service,sharedRail);")
+    interface = interface.replace("      var button=piButton(rail,spec[0],function(){expand(collection);});", """      var pool=sharedRail&&(rail.pixaCategories||(rail.pixaCategories=Object.create(null)));
+      var existing=pool&&pool[spec[0]];
+      if(existing){existing.push(collection);return;}
+      var choices=[collection];
+      if(pool)pool[spec[0]]=choices;
+      var button=piButton(rail,spec[0],function showHub(replace){
+        if(choices.length===1){expand(collection);return;}
+        open(collection.name,'',function(destination){
+          ['Popular','Recommended for You','Top Rated'].forEach(function(label,index){
+            combinedShelf(destination,label,choices.map(function(entry){
+              var settings=index===2?{sort_by:'vote_average.desc','vote_count.gte':100}:{sort_by:'popularity.desc'};
+              return Object.assign(contextualShelf(entry,label,settings),{recommend:index===1});
+            }));
+          });
+        },null,function(){showHub(true);},replace===true);
+      });""")
+    interface = interface.replace("kinds().forEach(function(kind){browseCards(root,kind,false);});",
+        "var rail=piRail(root,'Browse by Genre');kinds().forEach(function(kind){browseCards(root,kind,false,null,rail);});")
+    interface = interface.replace("if(tmdbKey())kinds().forEach(function(kind){browseCards(root,kind,true);});",
+        "if(tmdbKey()){var rail=piRail(root,'Browse by Decade');kinds().forEach(function(kind){browseCards(root,kind,true,null,rail);});}")
+    interface = interface.replace("var curated=piPersonalCollections().concat(", "var curated=[].concat(")
+    interface = interface.replace("    curated.concat(kinds().reduce", "    var recommended=piPersonalCollections();\n"
+        "    if(recommended.length)combinedShelf(root,'Recommended for You',recommended);\n"
+        "    curated.concat(kinds().reduce",1)
     experience = Path("mac-experience.js").read_text().replace("putPref('piMacTasteMetadata',metadata);",
         "try{localStorage.setItem('piIPadTasteMetadata',JSON.stringify(metadata));}catch(error){}")
     experience = experience.replace("pref('piMacTasteMetadata',{})||{}", "pixaIPad.read('piIPadTasteMetadata',{})")
@@ -78,8 +102,65 @@ def adapt(html):
     experience = experience.replace("if(!el('homePanel').hidden&&!window.scrollY&&Date.now()-lastHomeRefresh>30000){lastHomeRefresh=Date.now();buildHome();}", "")
     library = Path("mac-library.js").read_text().replace("  applyMode();piRenderLibraryExtras();",
         "  pixaIPad.librarySearch(piLibraryHeader,dashboard,calendar,function(){return tab;},applyMode);\n  applyMode();piRenderLibraryExtras();")
-    html = html.replace("Dynamic Personalisation & Experience · Build 7", "iPad UI and Performance Refinement · Build 3")
-    html = html.replace("piArtActive<4", "piArtActive<2")
+    html = html.replace("Dynamic Personalisation & Experience · Build 7", "Project Fluidity · iPad Build 4")
+    html = html.replace("meta.id=m.id;", "meta.id=m.id;meta.episodeIdentity=data.external_ids&&data.external_ids.imdb_id;",1)
+    html = html.replace("  if(Array.isArray(raw.piHistory)){", """  if(raw.piInferredEpisodes&&typeof raw.piInferredEpisodes==='object'){
+    item.piInferredEpisodes={};
+    Object.keys(raw.piInferredEpisodes).filter(piIdentifier).slice(0,1500).forEach(function(id){
+      if(raw.piInferredEpisodes[id]&&(!item.piEpisodes||item.piEpisodes[id]!==false))item.piInferredEpisodes[id]=true;
+    });
+  }
+  if(Array.isArray(raw.piHistory)){""",1)
+    html = html.replace("'piHistory','piEpisodes','piLikedAt'", "'piHistory','piEpisodes','piInferredEpisodes','piLikedAt'",1)
+    html = html.replace("if(on)map[id]=true;else delete map[id]", """if(on)map[id]=true;else delete map[id];
+      item.piEpisodes=Object.assign({},item.piEpisodes);item.piEpisodes[id]=on;
+      if(item.piInferredEpisodes)delete item.piInferredEpisodes[id]""",1)
+    # Completion evidence follows the actual episode, even if Continue Watching advances to the next one.
+    html = html.replace("if(watched)return 100;", """var history=libraryItems.find(function(row){return row._id===item;});
+  var explicit=history&&(history.piEpisodes||{})[video];
+  if(explicit!==false&&(watched||pixaProgress.evidence(history,video).watched))return 100;""",1)
+    html = html.replace("m.state&&m.state.timeOffset>0}).sort", "m.state&&pixaProgress.unfinished(m)}).sort",2)
+    html = html.replace("      watched[rec.video]=true;", """      watched[rec.video]=true;
+      item.piEpisodes=Object.assign({},item.piEpisodes);
+      item.piEpisodes[rec.video]=true;""",1)
+    html = html.replace("    item._mtime=new Date().toISOString();\n    api('datastorePut',{authKey:key,collection:'libraryItem',changes:[item]},function(error){",
+        "    item.pixaCompletedVideo=rec.video;\n    item.piHistory=(item.piHistory||[]).concat([{video:rec.video,at:job.at}]);\n"
+        "    item._mtime=new Date().toISOString();\n    api('datastorePut',{authKey:key,collection:'libraryItem',changes:[item]},function(error){",1)
+    html = html.replace("if(state.timesWatched>Number(old&&old.state&&old.state.timesWatched||0)&&piDate(state.lastWatched)){",
+        "if(!item.pixaCompletedVideo&&state.timesWatched>Number(old&&old.state&&old.state.timesWatched||0)&&piDate(state.lastWatched)){")
+    html = html.replace("      piPut(changes,done);", """      changes.forEach(function(item){
+        var rec=typeof playingRecord!=='undefined'&&playingRecord;
+        if(!item.pixaCompletedVideo&&rec&&!rec.completionQueued&&rec.item===item._id&&item.state&&item.state.video_id===rec.video){
+          var old=prior[item._id], state=old&&old.state;
+          if(!state||state.timeOffset!==item.state.timeOffset||state.video_id!==item.state.video_id){
+            if(!rec.pixaPlaybackStarted)rec.pixaPlaybackStarted=rec.started||Date.now();
+            rec.pixaPlaybackSequence=(rec.pixaPlaybackSequence||0)+1;
+            item.piPlayback={started:rec.pixaPlaybackStarted,session:String(rec.pixaPlaybackStarted)+':'+rec.video,
+              sequence:rec.pixaPlaybackSequence,video:rec.video,replay:(rec.pixaContinuous||0)>=8};
+          }
+        }
+      });
+      piPut(changes,done);""",1)
+    html = html.replace("  item.piProgressAt=piDate(raw.piProgressAt)||item._mtime;", """  item.piProgressAt=piDate(raw.piProgressAt)||item._mtime;
+  var event=raw.piPlayback;
+  if(event&&piIdentifier(event.video)&&Number.isSafeInteger(event.started)&&Number.isSafeInteger(event.sequence)&&event.sequence>0){
+    item.piPlayback={video:event.video,started:event.started,sequence:event.sequence,
+      session:piText(event.session,120),replay:event.replay===true};
+  }""")
+    start = html.index("function piCloudMerge(")
+    stop = html.index("function piSync(",start)
+    html = html[:start]+html[start:stop].replace("return piClean(result);","return piClean(pixaProgress.reconcile(local,remote,result));")+html[stop:]
+    html = html.replace("  if(known)return time>=known;\n  return duration-time<=Math.min(duration*.05,rec.mediaType==='movie'?300:90);",
+        "  return pixaProgress.credits(rec,time,duration,known);")
+    html = html.replace("  if (event === 'progress' || seekResult) {", """  if (event === 'progress' || seekResult) {
+    if(seekResult){rec.pixaSample=null;rec.pixaContinuous=0;}
+    else if(!rec.awaitResume&&!state.paused)pixaProgress.observe(rec,time,Date.now());""",1)
+    html = html.replace("v.addEventListener('seeked',saveLocal);", """v.addEventListener('timeupdate',function(){
+  if(playingRecord&&!playingRecord.native&&!v.paused&&!v.seeking)pixaProgress.observe(playingRecord,v.currentTime,Date.now());
+});
+v.addEventListener('seeking',function(){if(playingRecord){playingRecord.pixaSample=null;playingRecord.pixaContinuous=0;}});
+v.addEventListener('seeked',saveLocal);""",1)
+    html = html.replace("section===recommendedMovies||section===recommendedTV;", "section===recommendedMovies||section===recommendedTV||section===episodes;")
     html = html.replace("function deferArtwork(im,url){", "function deferArtwork(im,url){if(piPoster(url)){pixaIPad.lazyArtwork(im,url);return;}")
 
     html = html.replace("label.hidden=true;piRememberPoster(id,url);complete();",
@@ -91,8 +172,8 @@ def adapt(html):
     html = html.replace("if(paths.length>60)", "if(paths.length>120)")
     html = html.replace("try{localStorage.setItem('piCollectionPagesV1',JSON.stringify(piCollectionCache));}catch(failure){}",
         "pixaIPad.persistCatalogue(piCollectionCache);")
-    js = "\n".join(Path(name).read_text() for name in ("ipad-experience.js","ipad-search-transport.js","intelligent-discovery.js","mac-taste.js"))
-    js += "\n"+experience+"\n"+interface+"\n"+library
+    js = "\n".join(Path(name).read_text() for name in ("ipad-progress.js","ipad-experience.js","ipad-search-transport.js","intelligent-discovery.js","mac-taste.js"))
+    js += "\n"+experience+"\n"+interface+"\n"+library+"\n"+Path("episode-reconcile-core.js").read_text()+"\n"+Path("mac-reconcile.js").read_text()
     html = html.replace("var saved=piProfile;",js+"\nvar saved=piProfile;",1)
     css = legacy_css(Path("mac-interface.css").read_text())+Path("ipad-experience.css").read_text()
     return html.replace("</head>","<style>"+css+"</style></head>")

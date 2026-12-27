@@ -218,6 +218,13 @@ if platform == "ipad":
     import runpy
     html = runpy.run_path("ipad-experience.py")["adapt"](html)
     shell.write_text(html)
+    store_path=generated / "PIStore.m"
+    store=store_path.read_text()
+    marker='            else if ([action isEqual:@"libraryPut"] || [action isEqual:@"libraryRestore"]) {'
+    assert store.count(marker)==1
+    repair=Path("mac-reconcile-store.inc").read_text()
+    repair=repair.replace('                NSURL *journal', '                [NSFileManager.defaultManager createDirectoryAtURL:directory withIntermediateDirectories:YES attributes:nil error:NULL];\n                NSURL *journal',1)
+    store_path.write_text(store.replace(marker,repair+marker))
     main_path = generated / "main.m"
     native_main = main_path.read_text()
     assert native_main.count("@implementation App\n") == 1
@@ -229,6 +236,27 @@ if platform == "ipad":
     }
 }
 """)
+    start = '            if ([self.playerToken isEqual:token] && [event isEqual:@"closed"]) [self dismissPlayback];\n'
+    assert native_main.count(start) == 1
+    native_main = native_main.replace(start, "")
+    callback = '            [self send:@"liteNativePlayback" arguments:@[token, event, @(time), @(duration), @(sequence)]];'
+    assert native_main.count(callback) == 1
+    native_main = native_main.replace(callback, """            if ([event isEqual:@"closed"] && [self.playerToken isEqual:token] && [self isShell:self.web.URL]) {
+                NSData *payload = [NSJSONSerialization dataWithJSONObject:@[token,event,@(time),@(duration),@(sequence)] options:0 error:NULL];
+                NSString *json = [[NSString alloc] initWithData:payload encoding:NSUTF8StringEncoding];
+                if (json) {
+                    NSString *script = [NSString stringWithFormat:@"window.liteNativePlayback && window.liteNativePlayback.apply(null,%@)",json];
+                    [self.web evaluateJavaScript:script completionHandler:^(id result, NSError *error){
+                        if ([self.playerToken isEqual:token]) [self dismissPlayback];
+                    }];
+                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+                        if ([self.playerToken isEqual:token]) [self dismissPlayback];
+                    });
+                    return;
+                }
+                [self dismissPlayback];
+            }
+            [self send:@"liteNativePlayback" arguments:@[token, event, @(time), @(duration), @(sequence)]];""")
     main_path.write_text(native_main)
 if platform == "mac":
     css = Path("mac-interface.css").read_text()

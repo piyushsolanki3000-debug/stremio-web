@@ -68,3 +68,26 @@ body #homeCatalogs .shelfRow>.pixaCategoryCard, body #pixaMacDestination .shelfR
 @media(max-width:460px) {
   body .pixaIPadHomeHeader .pixaHomeModes button { width:73px!important; padding:0 4px!important; }
 }
+
+body #pixaIPadNav {
+  position:static!important; width:auto!important; flex:0 1 auto;
+  justify-content:flex-start!important; background:transparent!important; padding:0!important;
+}
+body #pixaIPadNav button { flex:0 0 45px!important; width:45px!important; min-height:44px!important; }
+body .pixaIPadHomeHeader { justify-content:flex-start; }
+body:not(.signInView):not(.cleanPlayer) { padding-bottom:0!important; }
+@media(max-width:620px) {
+  body .pixaIPadHomeHeader { flex-wrap:wrap!important; }
+  body #pixaIPadNav { flex-grow:1; }
+}
+body .actorPanel .actorTitles .actorTitle {
+  width:var(--mac-poster)!important; min-width:var(--mac-poster)!important;
+  flex:0 0 var(--mac-poster)!important;
+}
+body .actorPanel .actorTitle .piArtFrame {
+  display:block!important; position:relative; flex:none; width:var(--mac-poster)!important;
+  min-height:calc(var(--mac-poster) * 1.5)!important; height:calc(var(--mac-poster) * 1.5)!important;
+}
+body .actorPanel .actorTitle .piArtFrame img {
+  width:100%!important; height:100%!important; object-fit:cover;
+}

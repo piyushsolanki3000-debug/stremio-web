@@ -103,7 +103,7 @@ var pixaIPad=window.pixaIPad=(function(){
   }
   // The bridge holds compressed data. Bound the decoded artwork resident in the DOM separately.
   var images=new Map(), pixels=0, observer=null, catalogueTimer=0, catalogue=null;
-  var budget=24*1024*1024;
+  var budget=24*1024*1024, firstArtwork=0, loaded=0, highWater=0;
   function release(image,state){
     if(!state.cost)return;
     pixels-=state.cost;state.cost=0;state.evicted=true;
@@ -115,7 +115,10 @@ var pixaIPad=window.pixaIPad=(function(){
       if(!image.isConnected){
         if(observer)observer.unobserve(image);
         pixels-=state.cost;images.delete(image);
-      }else if(!state.visible&&(pressure||pixels>budget))release(image,state);
+      }else if(!state.visible&&(pressure||pixels>budget)){
+        var bounds=image.getBoundingClientRect();
+        if(pressure||bounds.bottom < -innerHeight||bounds.top > innerHeight*2)release(image,state);
+      }
     });
   }
   function watch(image,url){
@@ -146,7 +149,9 @@ var pixaIPad=window.pixaIPad=(function(){
     state.evicted=false;
     state.cost=image.naturalWidth*image.naturalHeight*4;
     pixels+=state.cost;
-    trimArtwork(false);
+    loaded++;if(!firstArtwork)firstArtwork=performance.now();
+    highWater=Math.max(highWater,pixels);
+    if(pixels>budget)trimArtwork(false);
   }
   function artwork(image,url){
     if(!url)return;
@@ -185,5 +190,5 @@ var pixaIPad=window.pixaIPad=(function(){
       return settings[key]&&settings[key].value;
     });
   }
-  return {period:period,read:read,artwork:artwork,lazyArtwork:lazyArtwork,track:track,trimArtwork:trimArtwork,persistCatalogue:persistCatalogue,homePolicy:homePolicy,snapshot:snapshot,publishedTaste:publishedTaste,attachHistory:attachHistory,refreshHistory:refreshHistory,librarySearch:librarySearch};
+  return {metrics:function(){return {firstArtworkMs:firstArtwork,imagesLoaded:loaded,trackedDecodedBytes:pixels,peakTrackedDecodedBytes:highWater};},period:period,read:read,artwork:artwork,lazyArtwork:lazyArtwork,track:track,trimArtwork:trimArtwork,persistCatalogue:persistCatalogue,homePolicy:homePolicy,snapshot:snapshot,publishedTaste:publishedTaste,attachHistory:attachHistory,refreshHistory:refreshHistory,librarySearch:librarySearch};
 })();

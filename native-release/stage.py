@@ -131,9 +131,11 @@ else:
     edit(script, 'APP="Payload/Stremio Lite PI.app"', 'APP="Payload/Pixa.app"')
     edit(script, 'Stremio-Lite-PI-v', 'Pixa-v')
     if platform == "ipad":
+        icon = subprocess.check_output(["git","show","pre-independence-stable-ipad-v0.5.2-build59:native/AppIcon.png"],cwd=release.parent)
+        (tree / "pi/AppIcon.png").write_bytes(icon)
         edit("pi/smoke.cjs", "piLiked:true,piGenres:['Comedy']", "piLiked:true,piOriginalLanguage:'en',piGenres:['Comedy']")
         edit(script, "Build8-iPad-Migration", f'Build{manifest["build"]}-iPad')
-        for asset in ("intelligent-discovery.js","mac-taste.js","mac-experience.js","mac-interface.js","mac-interface.css","mac-library.js","ipad-experience.py","ipad-experience.js","ipad-experience.css"):
+        for asset in ("intelligent-discovery.js","mac-taste.js","mac-experience.js","mac-interface.js","mac-interface.css","mac-library.js","ipad-experience.py","ipad-experience.js","ipad-experience.css","ipad-progress.js","episode-reconcile-core.js","mac-reconcile.js","mac-reconcile-store.inc"):
             shutil.copyfile(release / asset, tree / asset)
         import runpy
         runpy.run_path(str(release / "ipad-experience.py"))["update_baseline_test"](tree / "pi/smoke.cjs")
