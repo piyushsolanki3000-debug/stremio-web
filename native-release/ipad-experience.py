@@ -350,6 +350,7 @@ var saved=piProfile;""",1)
         "busy=false;status.hidden=hasSnapshot||Object.keys(seen).length>0;",1)
     interface = interface.replace("if(!--remaining&&!total)rail.parentNode.hidden=true;",
         "if(!--remaining&&!total&&!rail.querySelector('.piMediaCard'))rail.parentNode.hidden=true;",1)
+    interface = interface.replace("feeds.className='pixaHomeFeeds';", "feeds.className='pixaHomeFeeds';feeds.style.minHeight='1px';",1)
     interface = interface.replace("    pixaExperience.enrich();", "",1)
     interface = interface.replace("    pixaHomePresentation.built(performance.now()-buildStart);",
         "    pixaHomePresentation.built(performance.now()-buildStart);\n    setTimeout(function(){if(fragment.isConnected&&!liteNativeIsolating())pixaExperience.enrich();},0);",1)
