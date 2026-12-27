@@ -129,6 +129,9 @@ if platform == "mac":
     edit("macos/SLMacPlatform.m", 'initWithTitle:@"Stremio Lite"', 'initWithTitle:@"Pixa"')
     edit("macos/SLMacPlatform.m", 'addItemWithTitle:@"Quit Stremio Lite"', 'addItemWithTitle:@"Quit Pixa"')
     script = "pi-macos/build.sh"
+    edit(script, " native/account-bridge.js", "")
+    edit(script, "curl -fsSL --retry 3", "curl -fsSL --connect-timeout 15 --max-time 150 --retry 3 --retry-max-time 250")
+
     edit(script, 'git diff --exit-code "$baseline" -- native lite',
          'git diff --exit-code "$baseline" HEAD -- native lite')
     edit(script, 'python3 pi-macos/adapt.py "$resources" "$work/src" "$app/Contents"',
@@ -139,6 +142,8 @@ if platform == "mac":
     edit(script, 'Stremio-Lite-PI-0.6.0-Build1-macOS-arm64.dmg', f'Pixa-{manifest["version"]}-Build{settings.get("build", manifest["build"])}-macOS-arm64.dmg')
 else:
     script = "pi-phone/build.sh"
+    edit(script, " native/account-bridge.js", "")
+
     edit(script, 'APP="Payload/Stremio Lite PI.app"', 'APP="Payload/Pixa.app"')
     edit(script, 'Stremio-Lite-PI-v', 'Pixa-v')
     if platform in ("ipad", "iphone"):

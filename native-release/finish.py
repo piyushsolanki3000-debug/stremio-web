@@ -369,12 +369,18 @@ def without_span(source, start, end):
     first = source.index(start)
     return source[:first] + source[source.index(end, first + len(start)):]
 
-native = without_span(native, "- (void)accountRequest:", "- (void)URLSession:")
+native = without_span(native, "- (void)accountRequest:", "- (NSDictionary *)media:")
 native = without_span(native, "- (void)dismissTrakt", "- (void)userContentController:")
 native = without_span(native, '    if ([message.name isEqual:@"stremioAPI"])', '    NSString *action =')
 native = re.sub(r'    } else if \(\[action isEqual:@"connectTrakt"\]\) \{\n[^\n]+\n', '', native, count=1)
 native = without_span(native, '    if (webView == self.traktWeb)', '    if ([self isShell:url]')
 native = re.sub(r'^@property[^\n]*\btrakt(?:Web|Navigation);\n', '', native, flags=re.M)
 native = native.replace('@"stremioAPI", ', '')
+native = re.sub(r'^.*(?:\bNSURLSession \*accounts;|self\.accounts =|NSURL \*bridge = \[bundle URLForResource:@"account-bridge"|NSString \*source = \[NSString stringWithContentsOfURL:bridge).*\n',
+                '', native, flags=re.M)
+native = re.sub(r'^    \[config\.userContentController addUserScript:\[\[WKUserScript alloc\] initWithSource:source\n'
+                r'[^\n]+\n', '', native, flags=re.M)
+assert 'account-bridge' not in native and 'self.accounts' not in native
+
 assert '@"connectTrakt"' not in native and 'api.strem.io' not in native and 'api.trakt.tv' not in native
 main.write_text(native.replace('Stremio Lite PI', 'Pixa'))
