@@ -390,6 +390,49 @@ var saved=piProfile;""",1)
         """return piSync(config,session,fullHistory===true).then(function(status){
           return pixaJournal.sync(config,session).then(function(){return status;});
         });""",1)
+    title_start=html.index("var piOriginalDetail=detail;")
+    title_end=html.index("request=function(url,done){",title_start)
+    html=html[:title_start]+"""var piOriginalDetail=detail, pixaTitleIntent=0, pixaStaleTitles=0;
+detail=function(media,prepare){
+  var ticket=++pixaTitleIntent, m=Object.assign({},media);
+  function display(){
+    if(ticket!==pixaTitleIntent){pixaStaleTitles++;return;}
+    if(prepare&&prepare()===false)return;
+    piOriginalDetail(m);
+  }
+  if(!piTMDBID(m)){display();return;}
+  tmdb(piKind(m)+'/'+piTMDBID(m)+'/external_ids',function(error,record){
+    if(!error&&record&&/^tt[0-9]+$/.test(record.imdb_id||''))m.id=record.imdb_id;
+    display();
+  });
+};
+"""+html[title_end:]
+    html=html.replace("function show(id){", "function show(id){if(typeof pixaTitleIntent==='number')pixaTitleIntent++;",1)
+    html=html.replace("seasonText.textContent=seasonName(selected);",
+        "if(seasonText.textContent!==seasonName(selected))seasonText.textContent=seasonName(selected);",1)
+    html=html.replace("seasonPicker.value=selected||'';", "if(seasonPicker.value!==(selected||''))seasonPicker.value=selected||'';",1)
+    html=html.replace("function syncSeason(){", "function syncSeason(){var previousSeason=selected;",1)
+    html=html.replace("  seasonHeading();\n  updateEpisodeControls();\n}\nepisodes.addEventListener('scroll'",
+        "  if(previousSeason!==selected){seasonHeading();updateEpisodeControls();}\n}\nepisodes.addEventListener('scroll'",1)
+    html=html.replace("function refreshWatched(){try{history=watchState(m.id,ids);historyError=''}catch(ex){historyError=ex.message}renderEpisodes()}",
+        """function refreshWatched(){
+  try{history=watchState(m.id,ids);historyError='';}catch(ex){historyError=ex.message;}
+  Array.prototype.forEach.call(episodes.querySelectorAll('.episodeCard'),function(card){
+    var id=card.getAttribute('data-video'), entry=m.liteEpisodes[id], watched=!!history[id];
+    if(!entry)return;
+    var circle=card.querySelector('.episodeSelectCircle'), mark=card.querySelector('.episodeMark');
+    if(circle){circle.classList.toggle('alreadyWatched',watched);var tick=picked[id]||watched?'✓':'';if(circle.textContent!==tick)circle.textContent=tick;}
+    if(mark){var label=historyError?'History unavailable':watched?'✓ Watched':'○ Mark watched';if(mark.textContent!==label)mark.textContent=label;}
+    var line=card.querySelector('.episodeText small');
+    if(line){var text='S'+entry.season+' · E'+entry.episode+(watched?' · Watched ✓':id===m.resumeVideo?' · Continue watching':'');if(line.textContent!==text)line.textContent=text;}
+    drawEpisodeProgress(card.querySelector('.episodePic'),entry);
+  });
+  seasonHeading();updateEpisodeControls();
+}""",1)
+    html=html.replace("  seasonHeading();\n  liteEpisodeContext.reveal();", "  refreshWatched();\n  liteEpisodeContext.reveal();",1)
+    html=html.replace("else if(state&&state.video_id&&state.video_id!==rec.video)liteEpisodeContext.refresh(state.video_id,Number(state.timeOffset)/1000);",
+        """else if(state&&state.video_id&&state.video_id!==rec.video)liteEpisodeContext.refresh(state.video_id,Number(state.timeOffset)/1000);
+      else liteEpisodeContext.refresh(rec.video,0);""",1)
     js = "\n".join(Path(name).read_text() for name in ("ipad-progress.js","ipad-journal.js","ipad-experience.js","ipad-home-presentation.js","ipad-cast-page.js","ipad-search-transport.js","intelligent-discovery.js","mac-taste.js"))
     js += "\nfunction actorProfile(person,parent,media){pixaCast.open(person,parent,media);}"
     js += "\n"+experience+"\n"+interface+"\n"+library+"\n"+Path("episode-reconcile-core.js").read_text()+"\n"+Path("mac-reconcile.js").read_text()

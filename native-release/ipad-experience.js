@@ -280,7 +280,8 @@ var pixaIPad=window.pixaIPad=(function(){
         webNavigationMs:Math.round(performance.timing.domInteractive-performance.timing.navigationStart),
         accountMs:accountMs,catalogueRequests:requests,catalogueRequestMs:requestMs,rebuilds:homeRebuilds,localReadyMs:localReadyMs,snapshotAt:hydration.savedAt,catalogueHits:hydrationHits},
       history:{titles:libraryItems.length,watchedMovies:movies,explicitWatchedEpisodes:episodes,events:events,oldest:oldest,latest:latest},
-      sync:cloud,pendingUploads:pending?Object.keys(pending).length:null};
+      navigation:{staleTitles:typeof pixaStaleTitles==='number'?pixaStaleTitles:0},
+      journalWriteOrSyncErrors:pixaJournal.faults(),sync:cloud,pendingUploads:pending?Object.keys(pending).length:null};
   }
   return {accountReady:function(ms){accountMs=ms;},filmography:filmography,diagnostics:diagnostics,rebuiltHome:function(){homeRebuilds++;},fresh:function(key){return !!state.entries[snapshotKey(key)];},localReady:function(ms){localReadyMs=ms;},cached:function(key){var name=snapshotKey(key);return state.entries[name]||(state.fallback||{})[name];},metrics:function(){return {localReadyMs:localReadyMs,firstArtworkMs:firstArtwork,imagesLoaded:loaded,trackedDecodedBytes:pixels,peakTrackedDecodedBytes:highWater};},period:period,read:read,artwork:artwork,lazyArtwork:lazyArtwork,track:track,trimArtwork:trimArtwork,persistCatalogue:persistCatalogue,homePolicy:homePolicy,snapshot:snapshot,publishedTaste:publishedTaste,attachHistory:attachHistory,refreshHistory:refreshHistory,librarySearch:librarySearch};
 })();

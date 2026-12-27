@@ -62,10 +62,15 @@ var pixaCast=(function(){
             var image=node('img','',card);image.alt='';
             piPosterImage(title,image,fallback);
             card.onclick=function(){
-              state.offset=window.scrollY;
-              state.visited=true;state.title=title.id;
-              page.hidden=true;document.body.classList.remove('pixaCastVisible');previous.classList.remove('pixaCastCovered');
-              detail(title);
+              detail(title,function(){
+                if(active!==state||page.hidden)return false;
+                state.offset=window.scrollY;
+                state.visited=true;state.title=title.id;
+                page.hidden=true;
+                document.body.classList.remove('pixaCastVisible');
+                previous.classList.remove('pixaCastCovered');
+                return true;
+              });
             };
           });
           grid.appendChild(batch);offset+=24;more.hidden=offset>=rows.length;
