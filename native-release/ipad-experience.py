@@ -102,7 +102,7 @@ def adapt(html):
     experience = experience.replace("if(!el('homePanel').hidden&&!window.scrollY&&Date.now()-lastHomeRefresh>30000){lastHomeRefresh=Date.now();buildHome();}", "")
     library = Path("mac-library.js").read_text().replace("  applyMode();piRenderLibraryExtras();",
         "  pixaIPad.librarySearch(piLibraryHeader,dashboard,calendar,function(){return tab;},applyMode);\n  applyMode();piRenderLibraryExtras();")
-    html = html.replace("Dynamic Personalisation & Experience · Build 7", "Project Fluidity & Reliability · iPad Build 7")
+    html = html.replace("Dynamic Personalisation & Experience · Build 7", "Project Fluidity & Reliability · iPad Build 8")
     html = html.replace("meta.id=m.id;", "meta.id=m.id;meta.episodeIdentity=data.external_ids&&data.external_ids.imdb_id;",1)
     html = html.replace("  if(Array.isArray(raw.piHistory)){", """  if(raw.piInferredEpisodes&&typeof raw.piInferredEpisodes==='object'){
     item.piInferredEpisodes={};
@@ -320,7 +320,33 @@ var saved=piProfile;""",1)
     html = html.replace("if(paths.length>60)", "if(paths.length>120)")
     html = html.replace("try{localStorage.setItem('piCollectionPagesV1',JSON.stringify(piCollectionCache));}catch(failure){}",
         "pixaIPad.persistCatalogue(piCollectionCache);")
-    js = "\n".join(Path(name).read_text() for name in ("ipad-progress.js","ipad-experience.js","ipad-search-transport.js","intelligent-discovery.js","mac-taste.js"))
+    actor = "function actorProfile(person,parent){"
+    assert html.count(actor) == 1
+    html = html.replace(actor, "function legacyActorProfile(person,parent){",1)
+    html = html.replace("actorProfile({name:p.name,tmdbId:p.id,image:{medium:url}},parent)",
+                        "actorProfile({name:p.name,tmdbId:p.id,image:{medium:url}},parent,m)")
+    html = html.replace("back.setAttribute('aria-label','Close title details');",
+                        "pixaCast.titleBack(back);back.setAttribute('aria-label','Close title details');",1)
+    interface = interface.replace("    var fragment=node('div','',content);",
+        """    var buildStart=performance.now(),fragment=node('div','',content);
+    pixaHomePresentation.begin(fragment,dashboardMode,pixaIPad.homePolicy());""",1)
+    interface = interface.replace("    });\n  };\n  function shortcuts(root){",
+        "    });\n    pixaHomePresentation.built(performance.now()-buildStart);\n  };\n  function shortcuts(root){",1)
+    interface = interface.replace("    status.classList.add('pixaRailStatus');",
+        """    status.classList.add('pixaRailStatus');
+    var hasSnapshot=!!rail.querySelector('.piMediaCard');
+    if(hasSnapshot)status.hidden=true;""",1)
+    interface = interface.replace("busy=false;status.hidden=false;status.textContent='Could not load this collection.';",
+        "busy=false;status.hidden=hasSnapshot;status.textContent='Could not load this collection.';",1)
+    interface = interface.replace("busy=false;status.hidden=Object.keys(seen).length>0;",
+        "busy=false;status.hidden=hasSnapshot||Object.keys(seen).length>0;",1)
+    interface = interface.replace("if(!--remaining&&!total)rail.parentNode.hidden=true;",
+        "if(!--remaining&&!total&&!rail.querySelector('.piMediaCard'))rail.parentNode.hidden=true;",1)
+    interface = interface.replace("    pixaExperience.enrich();", "",1)
+    interface = interface.replace("    pixaHomePresentation.built(performance.now()-buildStart);",
+        "    pixaHomePresentation.built(performance.now()-buildStart);\n    setTimeout(function(){if(fragment.isConnected&&!liteNativeIsolating())pixaExperience.enrich();},0);",1)
+    js = "\n".join(Path(name).read_text() for name in ("ipad-progress.js","ipad-experience.js","ipad-home-presentation.js","ipad-cast-page.js","ipad-search-transport.js","intelligent-discovery.js","mac-taste.js"))
+    js += "\nfunction actorProfile(person,parent,media){pixaCast.open(person,parent,media);}"
     js += "\n"+experience+"\n"+interface+"\n"+library+"\n"+Path("episode-reconcile-core.js").read_text()+"\n"+Path("mac-reconcile.js").read_text()
     html = html.replace("var saved=piProfile;",js+"\nvar saved=piProfile;",1)
     css = legacy_css(Path("mac-interface.css").read_text())+Path("ipad-experience.css").read_text()

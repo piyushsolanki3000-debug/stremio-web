@@ -11,7 +11,7 @@ const {webkit, chromium}=require('playwright-core');
     let offline=false;
     page.on('pageerror',error=>errors.push(error.message));
     const document=fs.readFileSync(process.argv[2],'utf8').replace('var saved=piProfile;',
-      'var originalFixtureCard=piCard;piCard=function(rail,title,mode){var card=originalFixtureCard(rail,title,mode);card.dataset.fixtureKind=piKind(title);return card;};window.pixaFixture={warm:function(){var path="discover/movie?fixture_cache=1";piCollectionCache[path]={at:1,value:{results:[{id:777}]}};return new Promise(function(resolve){piCollectionFetch(path,function(error,data){resolve(error?null:data.results[0].id);});});},show:show,content:function(){settingsPage(settingsCards.indexOf(pixaContent));},learn:function(){libraryItems=libraryItems.map(function(row){return Object.assign({},row,{_mtime:new Date().toISOString()});});buildHome();}};var saved=piProfile;');
+      'var originalFixtureCard=piCard;piCard=function(rail,title,mode){var card=originalFixtureCard(rail,title,mode);card.dataset.fixtureKind=piKind(title);return card;};window.pixaFixture={warm:function(){var path="discover/movie?fixture_cache=1";piCollectionCache[path]={at:1,value:{results:[{id:777}]}};return new Promise(function(resolve){piCollectionFetch(path,function(error,data){resolve(error?null:data.results[0].id);});});},show:show,cast:function(name,id){actorProfile({name:name,tmdbId:id},el('homePanel'));},presentation:function(){return typeof pixaHomePresentation==='undefined'?null:pixaHomePresentation.stats();},content:function(){settingsPage(settingsCards.indexOf(pixaContent));},learn:function(){libraryItems=libraryItems.map(function(row){return Object.assign({},row,{_mtime:new Date().toISOString()});});buildHome();}};var saved=piProfile;');
     const future=new Date(Date.now()+4*86400000).toISOString().slice(0,10);
     const recent=new Date(Date.now()-4*86400000).toISOString().slice(0,10);
     await page.route('**/*',async route=>{
@@ -27,6 +27,18 @@ const {webkit, chromium}=require('playwright-core');
           ((Number((url.pathname.match(/(\d+)\.svg$/)||[])[1])||0)*49+160)%360+',25%,26%)"/><circle cx="100" cy="120" r="65" fill="#879392"/></svg>'});
       if(url.hostname!=='api.themoviedb.org')return route.abort();
       urls.push(url);
+      if(/\/person\/\d+\/combined_credits$/.test(url.pathname)){
+        const actor=Number(url.pathname.split('/').at(-2));
+        return route.fulfill({json:{cast:['movie','tv'].flatMap((kind,series)=>
+          Array.from({length:53},(_,index)=>({
+            id:100000+actor*200+series*60+index,media_type:kind,
+            title:kind==='movie'?'Movie credit '+index:undefined,name:kind==='tv'?'TV credit '+index:undefined,
+            poster_path:'/'+(index+1)+'.svg',release_date:'2020-05-11',first_air_date:'2020-05-11'
+          }))
+        ),crew:[]}});
+      }
+      if(/\/(movie|tv)\/\d+\/external_ids$/.test(url.pathname))
+        return route.fulfill({json:{imdb_id:'tt0000123'}});
       if(url.pathname.includes('/search/')){
         const query=url.searchParams.get('query');
         if(query==='Disconnected'||query==='Partial'&&url.pathname.endsWith('/person'))return route.abort('internetdisconnected');
@@ -102,6 +114,8 @@ const {webkit, chromium}=require('playwright-core');
     await page.goto('https://fixture.test/');
     const capture=async name=>{if(process.env.PI_CAPTURE_DIR)await page.screenshot({path:process.env.PI_CAPTURE_DIR+'/pixa71-'+name+'.png',fullPage:name==='home'});};
     await page.locator('#homeCatalogs .piMediaCard').first().waitFor();
+    if(process.env.PI_TIMINGS)console.log('First Home card observed (browser fixture ms): '+await page.evaluate(()=>Math.round(performance.now())));
+
     await page.locator('#homeCatalogs').getByRole('button',{name:'Netflix',exact:true}).waitFor();
     const homeHeadings=await page.locator('#homeCatalogs h2').allTextContents();
     assert.deepEqual(homeHeadings.slice(0,2),['Picks of the Day','Your Next Watch']);
@@ -421,6 +435,39 @@ const {webkit, chromium}=require('playwright-core');
       image.src='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="150"/>');
     }));
     assert.equal(reclaimed,true);
+    if(await page.evaluate(()=>!!pixaFixture.presentation())){
+      for(const [index,actor] of ['Jim Parsons','Kaley Cuoco','Jason Bateman','Freddie Highmore'].entries()){
+        await page.evaluate(({actor,index})=>pixaFixture.cast(actor,index+1),{actor,index});
+        const cast=page.locator('.pixaCastPage');
+        await cast.getByRole('heading',{name:actor}).waitFor();
+        assert.equal(await cast.locator('.pixaCastPoster').count(),48);
+        await cast.getByRole('button',{name:'Show more titles'}).first().click();
+        await cast.getByRole('button',{name:'Show more titles'}).last().click();
+        assert.equal(await cast.locator('.pixaCastPoster').count(),96);
+        if(index===0){
+          const poster=cast.locator('.pixaCastPoster img').first();
+          await poster.evaluate(image=>image.scrollIntoView({block:'center'}));
+          await page.waitForFunction(()=>{const image=document.querySelector('.pixaCastPoster img');return image&&image.complete&&image.naturalHeight>0;});
+          assert.equal(await poster.evaluate(image=>image.getBoundingClientRect().height),189);
+          const immutable=await poster.evaluate(async image=>{
+            const start=window.scrollY,source=image.getAttribute('src');
+            for(let trip=0;trip<30;trip++){
+              window.scrollTo(0,document.body.scrollHeight);
+              await new Promise(resolve=>requestAnimationFrame(resolve));
+              window.scrollTo(0,start);
+              await new Promise(resolve=>requestAnimationFrame(resolve));
+              if(image.getAttribute('src')!==source||image.getBoundingClientRect().height!==189)return false;
+            }
+            return true;
+          });
+          assert.equal(immutable,true);
+          await capture('cast-document-flow');
+        }
+        await cast.getByRole('button',{name:'Close filmography'}).click();
+        assert.equal(await cast.count(),0);
+      }
+      console.log('Document-flow filmography fixture: four 106-credit profiles, pagination, and 30 scroll round trips.');
+    }
     const snapshot=await page.evaluate(()=>JSON.parse(localStorage.getItem('pixaIPadDiscoverySnapshotV1')));
     assert.ok(Object.keys(snapshot.entries).some(key=>key.startsWith('picks:all')));
     await page.evaluate(()=>{
@@ -434,6 +481,13 @@ const {webkit, chromium}=require('playwright-core');
     await page.locator('#continueList .resumeCover').first().waitFor();
     assert.equal(await page.locator('#homeNav').isEnabled(),true);
     console.log('Offline Home restored daily picks and local Continue Watching.');
+    if(await page.evaluate(()=>!!pixaFixture.presentation())){
+      const hydrated=await page.evaluate(()=>pixaFixture.presentation());
+      assert.ok(hydrated.seeded>0);
+      assert.ok(await page.locator('[data-shelf="Your Next Watch"] .piMediaCard').count()>0);
+      console.log('Prepared shelf restoration (browser fixture): '+JSON.stringify(hydrated));
+    }
+
     const persisted=await page.evaluate(()=>JSON.parse(localStorage.getItem('pixaIPadDiscoverySnapshotV1')));
     const pickKey=Object.keys(snapshot.entries).find(key=>key.startsWith('picks:all'));
     assert.ok(persisted.entries[pickKey]||(persisted.fallback||{})[pickKey]);

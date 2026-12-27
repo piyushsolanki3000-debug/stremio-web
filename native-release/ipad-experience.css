@@ -109,3 +109,23 @@ body .actorPanel .actorTitle .piArtFrame img {
   max-width:none!important; max-height:none!important;
   width:100%!important; height:100%!important;
 }
+
+.pixaCastCovered { display:none!important; }
+body .pixaCastPage {
+  position:static; margin:0 auto; max-width:850px; padding:16px 0 28px;
+  color:#f5f3fa; background:#111;
+}
+.pixaCastPage .actorHead { display:flex; align-items:center; margin-top:12px; }
+.pixaCastPage .actorHead img { width:60px; height:90px; object-fit:cover; margin-right:14px; }
+.pixaCastGrid { display:flex; flex-wrap:wrap; margin:0 -5px; }
+body .pixaCastPoster {
+  position:relative; display:block; padding:0; flex:0 0 126px;
+  width:126px; height:189px; min-height:189px; margin:5px;
+  background:#222; border:0; border-radius:6px; text-align:center;
+}
+.pixaCastPoster > span { position:absolute; top:calc(50% - 1em); left:6px; right:6px; }
+body .pixaCastPoster > img {
+  position:static; display:block; width:126px; height:189px;
+  object-fit:cover; border-radius:6px; background:#222;
+}
+.pixaCastPoster > img.piArtPending { visibility:hidden; }
