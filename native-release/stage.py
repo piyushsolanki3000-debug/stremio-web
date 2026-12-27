@@ -135,7 +135,7 @@ else:
         (tree / "pi/AppIcon.png").write_bytes(icon)
         edit("pi/smoke.cjs", "piLiked:true,piGenres:['Comedy']", "piLiked:true,piOriginalLanguage:'en',piGenres:['Comedy']")
         edit(script, "Build8-iPad-Migration", f'Build{manifest["build"]}-iPad')
-        for asset in ("intelligent-discovery.js","mac-taste.js","mac-experience.js","mac-interface.js","mac-interface.css","mac-library.js","ipad-experience.py","ipad-experience.js","ipad-home-presentation.js","ipad-cast-page.js","ipad-experience.css","ipad-progress.js","episode-reconcile-core.js","mac-reconcile.js","mac-reconcile-store.inc"):
+        for asset in ("intelligent-discovery.js","mac-taste.js","mac-experience.js","mac-interface.js","mac-interface.css","mac-library.js","ipad-experience.py","ipad-experience.js","ipad-journal.js","ipad-journal-store.inc","ipad-home-presentation.js","ipad-cast-page.js","ipad-experience.css","ipad-progress.js","episode-reconcile-core.js","mac-reconcile.js","mac-reconcile-store.inc"):
             shutil.copyfile(release / asset, tree / asset)
         shutil.copyfile(release / "ipad-artwork-scheme.inc", tree / "ipad-artwork-scheme.inc")
         artwork = tree / "pi/PIArtwork.m"

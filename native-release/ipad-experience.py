@@ -102,7 +102,7 @@ def adapt(html):
     experience = experience.replace("if(!el('homePanel').hidden&&!window.scrollY&&Date.now()-lastHomeRefresh>30000){lastHomeRefresh=Date.now();buildHome();}", "")
     library = Path("mac-library.js").read_text().replace("  applyMode();piRenderLibraryExtras();",
         "  pixaIPad.librarySearch(piLibraryHeader,dashboard,calendar,function(){return tab;},applyMode);\n  applyMode();piRenderLibraryExtras();")
-    html = html.replace("Dynamic Personalisation & Experience · Build 7", "Project Fluidity & Reliability · iPad Build 8")
+    html = html.replace("Dynamic Personalisation & Experience · Build 7", "Project Fluidity & Reliability · iPad Build 9")
     html = html.replace("meta.id=m.id;", "meta.id=m.id;meta.episodeIdentity=data.external_ids&&data.external_ids.imdb_id;",1)
     html = html.replace("  if(Array.isArray(raw.piHistory)){", """  if(raw.piInferredEpisodes&&typeof raw.piInferredEpisodes==='object'){
     item.piInferredEpisodes={};
@@ -140,14 +140,14 @@ def adapt(html):
     # Local SQLite is authoritative. Render before add-on and remote catalogue hydration.
     boot = "el('continueList').textContent='Loading your watch progress…';show('homePanel');loadAccount(++session)"
     assert html.count(boot) == 1
-    html = html.replace(boot, """show('homePanel');
+    html = html.replace(boot, """liteBootDone();el('continueList').textContent='Restoring local progress…';show('homePanel');
       var startup=++session, started=performance.now();
       piData('libraryGet',null,function(error,rows){
         if(startup!==session||auth!==saved)return;
         if(!error&&Array.isArray(rows))libraryItems=rows;
         liteBootDone();renderContinue();buildHome();
         pixaIPad.localReady(performance.now()-started);
-        setTimeout(function(){if(startup===session)loadAccount(startup);},0);
+        setTimeout(function(){if(startup===session)loadAccount(startup,false,true);},0);
       })""",1)
     interface = interface.replace("    lazy(rail,load);\n  }\n  function activityRows",
         """    var saved=pixaIPad.cached('picks:'+dashboardMode);
@@ -349,7 +349,48 @@ var saved=piProfile;""",1)
     interface = interface.replace("    pixaExperience.enrich();", "",1)
     interface = interface.replace("    pixaHomePresentation.built(performance.now()-buildStart);",
         "    pixaHomePresentation.built(performance.now()-buildStart);\n    setTimeout(function(){if(fragment.isConnected&&!liteNativeIsolating())pixaExperience.enrich();},0);",1)
-    js = "\n".join(Path(name).read_text() for name in ("ipad-progress.js","ipad-experience.js","ipad-home-presentation.js","ipad-cast-page.js","ipad-search-transport.js","intelligent-discovery.js","mac-taste.js"))
+    html = html.replace("function loadAccount(id,stay){", "function loadAccount(id,stay,background){",1)
+    html = html.replace("pixaIPad.accountReady(performance.now()-accountStart);if(err){",
+        """pixaIPad.accountReady(performance.now()-accountStart);
+    if(background&&err){account('Local profile available · add-ons unavailable');return;}
+    if(err){""",1)
+    html = html.replace("refreshCatalogs();discoverLoaded=false;show(stay?'settings':'homePanel');buildHome();el('library').click()",
+        """refreshCatalogs();discoverLoaded=false;
+    if(!background){show(stay?'settings':'homePanel');buildHome();el('library').click();}""",1)
+    html = html.replace('id="continueList">Sign in to load your watch progress.', 'id="continueList">')
+    html = html.replace("settingsHistoryRows=node('div','',settingsHistoryCard);",
+        """var pixaJournalRows=node('div','',settingsHistoryCard);
+    settingsHistoryRows=node('div','',settingsHistoryCard);
+    var earlier=node('h3','Earlier viewing history',settingsHistoryCard);
+    settingsHistoryCard.insertBefore(earlier,settingsHistoryRows);""",1)
+    html = html.replace("  drawSettingsHistory();\n  refreshHomeProgress();",
+        "  pixaJournal.show(pixaJournalRows);drawSettingsHistory();",1)
+    html = html.replace("function finishCloud(rec,done){",
+        "function finishCloud(rec,done){pixaJournal.checkpoint(rec,playbackTime(),playbackDuration(),true);",1)
+    html = html.replace("pixaProgress.observe(rec,time,Date.now());",
+        """pixaProgress.observe(rec,time,Date.now());
+      if(time>0)pixaJournal.checkpoint(rec,time,duration,false);""",1)
+    html = html.replace("  saveLocal();\n  state.phase = 'closed';",
+        """  saveLocal();
+  if(event==='ended'||event==='closed'&&liteAtCredits(rec,time,duration))
+    pixaJournal.checkpoint(rec,time,duration,true);
+  if(event==='closed'&&!rec.skipToNext)pixaJournal.end();
+  state.phase = 'closed';""",1)
+    html = html.replace("v.addEventListener('ended',function(){saveLocal();var rec=playingRecord;",
+        "v.addEventListener('ended',function(){saveLocal();var rec=playingRecord;if(rec&&v.getAttribute('src')===rec.url)pixaJournal.checkpoint(rec,v.currentTime,v.duration,true);",1)
+    html = html.replace("if(playingRecord&&!playingRecord.native&&!v.paused&&!v.seeking)pixaProgress.observe(playingRecord,v.currentTime,Date.now());",
+        """if(playingRecord&&!playingRecord.native&&!v.paused&&!v.seeking&&!playingRecord.awaitResume&&v.readyState>=2){
+    pixaProgress.observe(playingRecord,v.currentTime,Date.now());
+    if(v.currentTime>0&&v.getAttribute('src')===playingRecord.url)
+      pixaJournal.checkpoint(playingRecord,v.currentTime,v.duration,false);
+  }""",1)
+    html = html.replace("el('liteClose').onclick=function(){liteCancelled=true;saveLocal();",
+        "el('liteClose').onclick=function(){liteCancelled=true;saveLocal();pixaJournal.end();",1)
+    html = html.replace("return piSync(config,session,fullHistory===true);",
+        """return piSync(config,session,fullHistory===true).then(function(status){
+          return pixaJournal.sync(config,session).then(function(){return status;});
+        });""",1)
+    js = "\n".join(Path(name).read_text() for name in ("ipad-progress.js","ipad-journal.js","ipad-experience.js","ipad-home-presentation.js","ipad-cast-page.js","ipad-search-transport.js","intelligent-discovery.js","mac-taste.js"))
     js += "\nfunction actorProfile(person,parent,media){pixaCast.open(person,parent,media);}"
     js += "\n"+experience+"\n"+interface+"\n"+library+"\n"+Path("episode-reconcile-core.js").read_text()+"\n"+Path("mac-reconcile.js").read_text()
     html = html.replace("var saved=piProfile;",js+"\nvar saved=piProfile;",1)

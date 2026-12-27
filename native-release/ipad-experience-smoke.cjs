@@ -11,7 +11,7 @@ const {webkit, chromium}=require('playwright-core');
     let offline=false;
     page.on('pageerror',error=>errors.push(error.message));
     const document=fs.readFileSync(process.argv[2],'utf8').replace('var saved=piProfile;',
-      'var originalFixtureCard=piCard;piCard=function(rail,title,mode){var card=originalFixtureCard(rail,title,mode);card.dataset.fixtureKind=piKind(title);return card;};window.pixaFixture={warm:function(){var path="discover/movie?fixture_cache=1";piCollectionCache[path]={at:1,value:{results:[{id:777}]}};return new Promise(function(resolve){piCollectionFetch(path,function(error,data){resolve(error?null:data.results[0].id);});});},show:show,cast:function(name,id){actorProfile({name:name,tmdbId:id},el("homePanel"));},presentation:function(){return typeof pixaHomePresentation==="undefined"?null:pixaHomePresentation.stats();},content:function(){settingsPage(settingsCards.indexOf(pixaContent));},learn:function(){libraryItems=libraryItems.map(function(row){return Object.assign({},row,{_mtime:new Date().toISOString()});});buildHome();}};var saved=piProfile;');
+      'var originalFixtureCard=piCard;piCard=function(rail,title,mode){var card=originalFixtureCard(rail,title,mode);card.dataset.fixtureKind=piKind(title);return card;};window.pixaFixture={warm:function(){var path="discover/movie?fixture_cache=1";piCollectionCache[path]={at:1,value:{results:[{id:777}]}};return new Promise(function(resolve){piCollectionFetch(path,function(error,data){resolve(error?null:data.results[0].id);});});},show:show,journal:function(target){if(typeof pixaJournal==="undefined")return false;pixaJournal.show(target);return true;},record:function(record,pos,dur,done){pixaJournal.checkpoint(record,pos,dur,done);},endJournal:function(){pixaJournal.end();},cast:function(name,id){actorProfile({name:name,tmdbId:id},el("homePanel"));},presentation:function(){return typeof pixaHomePresentation==="undefined"?null:pixaHomePresentation.stats();},content:function(){settingsPage(settingsCards.indexOf(pixaContent));},learn:function(){libraryItems=libraryItems.map(function(row){return Object.assign({},row,{_mtime:new Date().toISOString()});});buildHome();}};var saved=piProfile;');
     const future=new Date(Date.now()+4*86400000).toISOString().slice(0,10);
     const recent=new Date(Date.now()-4*86400000).toISOString().slice(0,10);
     await page.route('**/*',async route=>{
@@ -105,6 +105,16 @@ const {webkit, chromium}=require('playwright-core');
             const index=library.findIndex(row=>row._id===value.expected._id);
             if(index<0||JSON.stringify(library[index])!==JSON.stringify(value.expected))return window.__piReply(id,null,'Changed after preview');
             library[index]=value.row;window.fixtureReconcileCalls++;return window.__piReply(id,true,'');
+          }
+          if(action==='journalPut'||action==='journalGet'){
+            const data=JSON.parse(localStorage.getItem('fixtureJournal')||'{}');
+            if(action==='journalPut'){
+              value.forEach(row=>{data[row.id]=row;});
+              localStorage.setItem('fixtureJournal',JSON.stringify(data));
+              return window.__piReply(id,true,'');
+            }
+            const rows=Object.values(data).filter(row=>!row.deleted&&!(data[row.session]||{}).deleted);
+            return window.__piReply(id,rows.slice(value,value+120),'');
           }
           window.__piReply(id,action==='posterThumbnail'?value:settings[action]||{},'');
         },0);}},
@@ -473,6 +483,34 @@ const {webkit, chromium}=require('playwright-core');
         assert.equal(await cast.count(),0);
       }
       console.log('Document-flow filmography fixture: four 106-credit profiles, pagination, and 30 scroll round trips.');
+    }
+    const hasJournal=await page.evaluate(()=>{
+      const host=document.createElement('section');host.id='fixtureJournalUI';document.body.appendChild(host);
+      if(!pixaFixture.journal(host)){host.remove();return false;}
+      for(let episode=1;episode<=5;episode++){
+        const rec={account:'pi-local-v1',item:'tt0000124',video:'tt0000124:1:'+episode,mediaType:'series',titleMeta:{name:'Session fixture'}};
+        pixaFixture.record(rec,10,200,false);
+        pixaFixture.record(rec,199,200,true);
+        pixaFixture.record(rec,199,200,true);
+      }
+      pixaFixture.endJournal();
+      pixaFixture.record({account:'pi-local-v1',item:'tt0000124',video:'tt0000124:1:1',mediaType:'series',titleMeta:{name:'Session fixture'}},42,200,false);
+      return true;
+    });
+    if(hasJournal){
+      await page.waitForFunction(()=>Object.keys(JSON.parse(localStorage.getItem('fixtureJournal')||'{}')).length===6);
+      await page.evaluate(()=>pixaFixture.journal(document.querySelector('#fixtureJournalUI')));
+      const sessions=page.locator('#fixtureJournalUI details');
+      await sessions.nth(1).waitFor();
+      assert.equal(await sessions.count(),2);
+      assert.equal(await page.locator('#fixtureJournalUI progress[value="100"]').count(),5);
+      const before=await page.locator('#continueList .resumeCover').count();
+      page.once('dialog',dialog=>dialog.accept());
+      await sessions.first().locator('summary').click();
+      await sessions.first().getByRole('button',{name:'Delete session'}).click();
+      await page.waitForFunction(()=>document.querySelectorAll('#fixtureJournalUI details').length===1);
+      assert.equal(await page.locator('#continueList .resumeCover').count(),before);
+      console.log('Journal fixture verified five episodes in one session, a separate rewatch and isolated session deletion.');
     }
     const snapshot=await page.evaluate(()=>JSON.parse(localStorage.getItem('pixaIPadDiscoverySnapshotV1')));
     assert.ok(Object.keys(snapshot.entries).some(key=>key.startsWith('picks:all')));
