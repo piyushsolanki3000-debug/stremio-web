@@ -10,5 +10,5 @@ The Build 8 Settings diagnostics include native setup before loading the shell, 
 
 Local Chromium test samples with synthetic responses:
 - Build 7 measured 743 ms to observe a first cold Home card. The offline observation of Picks plus Continue Watching was 247 ms.
-- A Build 8 fixture measured 807 ms to observe a first cold Home card and 349 ms for the same offline observation. In that warm fixture, 313 prepared poster models were seeded, snapshot read was about 0.3 ms, first prepared card was constructed at 108.5 ms from document navigation, and synchronous Home shelf construction took about 79.3 ms.
+- The final Build 8 fixture measured 835 ms to observe a first cold Home card and 326 ms for the same offline observation. In that warm fixture, 292 prepared poster models were seeded, snapshot read was about 0.3 ms, first prepared card was constructed at 123.7 ms from document navigation, and synchronous Home shelf construction took about 88.3 ms.
 - These are single fixture observations, not a benchmark or evidence of a speedup. The offline test also verifies that Your Next Watch was restored. No A7 measurement or native playback thermals were available.
