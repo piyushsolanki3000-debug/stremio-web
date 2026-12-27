@@ -102,7 +102,7 @@ def adapt(html):
     experience = experience.replace("if(!el('homePanel').hidden&&!window.scrollY&&Date.now()-lastHomeRefresh>30000){lastHomeRefresh=Date.now();buildHome();}", "")
     library = Path("mac-library.js").read_text().replace("  applyMode();piRenderLibraryExtras();",
         "  pixaIPad.librarySearch(piLibraryHeader,dashboard,calendar,function(){return tab;},applyMode);\n  applyMode();piRenderLibraryExtras();")
-    html = html.replace("Dynamic Personalisation & Experience · Build 7", "Project Fluidity · iPad Build 4")
+    html = html.replace("Dynamic Personalisation & Experience · Build 7", "Project Fluidity Phase II · iPad Build 5")
     html = html.replace("meta.id=m.id;", "meta.id=m.id;meta.episodeIdentity=data.external_ids&&data.external_ids.imdb_id;",1)
     html = html.replace("  if(Array.isArray(raw.piHistory)){", """  if(raw.piInferredEpisodes&&typeof raw.piInferredEpisodes==='object'){
     item.piInferredEpisodes={};
@@ -115,6 +115,28 @@ def adapt(html):
     html = html.replace("if(on)map[id]=true;else delete map[id]", """if(on)map[id]=true;else delete map[id];
       item.piEpisodes=Object.assign({},item.piEpisodes);item.piEpisodes[id]=on;
       if(item.piInferredEpisodes)delete item.piInferredEpisodes[id]""",1)
+    # Use the same explicit episode records in season counts, card labels and the player list.
+    legacy_watch = "return decodeWatch(item&&item.state&&item.state.watched,ids)"
+    assert html.count(legacy_watch) == 1
+    html = html.replace(legacy_watch,
+        "var legacy={};try{legacy=decodeWatch(item&&item.state&&item.state.watched,ids)}catch(error){}return pixaProgress.watchedMap(item,ids,legacy)")
+    start = html.index("  if(rec.mediaType==='series'&&(!rec.watchIds||rec.watchIds.indexOf(rec.video)<0)){")
+    end = html.index("  syncBusy=true;",start)
+    # Persist completion offline with the current episode ID. Unknown metadata cannot establish a next episode.
+    html = html[:start] + html[end:]
+    html = html.replace("try{watched=decodeWatch(state.watched,rec.watchIds)}catch(error){release(true);return}",
+        """var ids=rec.watchIds||[], released=rec.releasedIds||[];
+      try{watched=pixaProgress.watchedMap(item,ids,decodeWatch(state.watched,ids))}catch(error){watched=pixaProgress.watchedMap(item,ids,{})}
+      if(item.piEpisodes&&item.piEpisodes[rec.video]===false&&newer){release(true);return}""",1)
+    html = html.replace("index=rec.releasedIds.indexOf(rec.video)", "index=released.indexOf(rec.video)",1)
+    html = html.replace("active=rec.releasedIds.indexOf(state.video_id)", "active=released.indexOf(state.video_id)",1)
+    html = html.replace("if(preserve&&already){release(true);return}", "if(preserve&&already&&item.piEpisodes&&item.piEpisodes[rec.video]===true){release(true);return}",1)
+    html = html.replace("state.watched=encodeWatch(watched,rec.watchIds);", "if(ids.indexOf(rec.video)>=0)state.watched=encodeWatch(watched,ids);",1)
+    html = html.replace("var next=index<0?null:rec.releasedIds.slice(index+1).filter(function(id){return !watched[id]})[0];",
+        "var next=pixaProgress.nextEpisode(released,rec.video,watched);",1)
+    html = html.replace("if(knownCredits&&time>=outro&&!rec.completionQueued", "if(liteAtCredits(rec,time,duration)&&!rec.completionQueued",1)
+    html = html.replace("if(el('autoSync').checked)finishCloud(rec);\n      litePostPlay(rec);",
+        "if(el('autoSync').checked&&liteAtCredits(rec,time,duration))finishCloud(rec);\n      litePostPlay(rec);",1)
     # Completion evidence follows the actual episode, even if Continue Watching advances to the next one.
     html = html.replace("if(watched)return 100;", """var history=libraryItems.find(function(row){return row._id===item;});
   var explicit=history&&(history.piEpisodes||{})[video];
@@ -154,7 +176,10 @@ def adapt(html):
         "  return pixaProgress.credits(rec,time,duration,known);")
     html = html.replace("  if (event === 'progress' || seekResult) {", """  if (event === 'progress' || seekResult) {
     if(seekResult){rec.pixaSample=null;rec.pixaContinuous=0;}
-    else if(!rec.awaitResume&&!state.paused)pixaProgress.observe(rec,time,Date.now());""",1)
+    else if(!rec.awaitResume&&!state.paused){
+      pixaProgress.observe(rec,time,Date.now());
+      if(el('autoSync').checked&&liteAtCredits(rec,time,duration))finishCloud(rec);
+    }""",1)
     html = html.replace("v.addEventListener('seeked',saveLocal);", """v.addEventListener('timeupdate',function(){
   if(playingRecord&&!playingRecord.native&&!v.paused&&!v.seeking)pixaProgress.observe(playingRecord,v.currentTime,Date.now());
 });

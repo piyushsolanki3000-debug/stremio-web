@@ -22,3 +22,14 @@ policy.observe(rec,2500,16000);
 assert.equal(policy.credits(rec,2500,2520,0),false);
 assert.equal(policy.credits({pixaContinuous:12},55,60,0),false);
 console.log('Finale evidence, stale progress, explicit unwatched, genuine replay and continuous credits passed.');
+
+const season = Array.from({length:10},(_,episode)=>'tt0000001:7:'+(episode+1));
+const history = {piEpisodes:{[season[6]]:true,[season[7]]:true,[season[1]]:false},
+  piHistory:[{video:season[8],at},{video:season[1],at}]};
+const seasonWatched = policy.watchedMap(history,season,{[season[0]]:true,[season[1]]:true});
+assert.deepEqual(season.filter(id=>seasonWatched[id]),[season[0],season[6],season[7],season[8]]);
+assert.equal(policy.nextEpisode(season,season[8],seasonWatched),season[9]);
+assert.equal(policy.nextEpisode(season,season[9],seasonWatched),null);
+assert.equal(policy.nextEpisode(season.concat('tt0000001:8:1'),season[9],seasonWatched),'tt0000001:8:1');
+assert.equal(policy.nextEpisode([],season[9],seasonWatched),null);
+console.log('Season counts, explicit overrides, and next released episode boundaries passed.');

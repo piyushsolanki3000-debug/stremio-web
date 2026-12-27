@@ -107,6 +107,7 @@ var pixaIPad=window.pixaIPad=(function(){
   function release(image,state){
     if(!state.cost)return;
     pixels-=state.cost;state.cost=0;state.evicted=true;
+    image.classList.add('piArtPending');
     image.removeAttribute('src');
   }
   function trimArtwork(pressure){
@@ -117,7 +118,9 @@ var pixaIPad=window.pixaIPad=(function(){
         pixels-=state.cost;images.delete(image);
       }else if(!state.visible&&(pressure||pixels>budget)){
         var bounds=image.getBoundingClientRect();
-        if(pressure||bounds.bottom < -innerHeight||bounds.top > innerHeight*2)release(image,state);
+        var filmography=image.closest('.actorPanel');
+        if(pressure||(pixels>budget&&(!filmography||!filmography.getClientRects().length)&&
+          (bounds.bottom < -innerHeight*2||bounds.top > innerHeight*3)))release(image,state);
       }
     });
   }
@@ -149,6 +152,7 @@ var pixaIPad=window.pixaIPad=(function(){
     state.evicted=false;
     state.cost=image.naturalWidth*image.naturalHeight*4;
     pixels+=state.cost;
+    image.classList.remove('piArtPending');
     loaded++;if(!firstArtwork)firstArtwork=performance.now();
     highWater=Math.max(highWater,pixels);
     if(pixels>budget)trimArtwork(false);
@@ -158,13 +162,18 @@ var pixaIPad=window.pixaIPad=(function(){
     if(!piPoster(url)){image.src=url;return;}
     url=url.replace(/\/t\/p\/(?:original|w1280)\//,'/t/p/w780/');
     var state=watch(image,url);
+    state.url=url;
     if(state.loading)return;
     state.evicted=false;state.loading=true;image.pixaArtURL=url;
     image.addEventListener('load',function(){track(image);},{once:true});
-    piThumbnail(url,function(source){
-      state.loading=false;
-      if(image.isConnected)image.src=source;
-    });
+    piArtJobs.push({image:image,run:function(done){
+      piThumbnail(url,function(source){
+        state.loading=false;
+        if(image.isConnected&&state.url===url)image.src=source;
+        done();
+      });
+    }});
+    piArtPump();
   }
   function lazyArtwork(image,url){
     var state=watch(image,url);state.evicted=true;

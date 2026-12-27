@@ -12,6 +12,23 @@ var pixaProgress=(function(){
     return {watched:movie||explicit===true||newest>0,
       at:Math.max(newest,movie?date(row.piWatchedAt):0)};
   }
+  function watchedMap(row,ids,legacy){
+    var result=Object.assign({},legacy);
+    var explicit=row&&row.piEpisodes||{};
+    (row&&row.piHistory||[]).forEach(function(event){
+      if(date(event.at)&&ids.indexOf(event.video)>=0)result[event.video]=true;
+    });
+    ids.forEach(function(id){
+      if(explicit[id]===true)result[id]=true;
+      if(explicit[id]===false)delete result[id];
+    });
+    return result;
+  }
+  function nextEpisode(ids,video,watched){
+    var index=ids.indexOf(video);
+    if(index<0)return null;
+    return ids.slice(index+1).find(function(id){return !watched[id];})||null;
+  }
   function unfinished(row){
     var state=row.state||{}, video=state.video_id||row._id;
     if(!state.timeOffset)return false;
@@ -51,6 +68,6 @@ var pixaProgress=(function(){
     if(marker>0)return time>=marker&&(rec.pixaContinuous||0)>=2;
     return duration>=300&&time/duration>=.95&&(rec.pixaContinuous||0)>=8;
   }
-  return {evidence:evidence,unfinished:unfinished,reconcile:reconcile,observe:observe,credits:credits};
+  return {watchedMap:watchedMap,nextEpisode:nextEpisode,evidence:evidence,unfinished:unfinished,reconcile:reconcile,observe:observe,credits:credits};
 })();
 if(typeof module==='object'&&module.exports)module.exports=pixaProgress;

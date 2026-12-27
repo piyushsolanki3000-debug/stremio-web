@@ -91,3 +91,8 @@ body .actorPanel .actorTitle .piArtFrame {
 body .actorPanel .actorTitle .piArtFrame img {
   width:100%!important; height:100%!important; object-fit:cover;
 }
+
+body .pixaIPadHomeHeader #pixaIPadNav { margin-left:22px!important; }
+@media(max-width:620px) {
+  body .pixaIPadHomeHeader #pixaIPadNav { margin-left:12px!important; }
+}
