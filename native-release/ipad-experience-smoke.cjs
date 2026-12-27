@@ -91,6 +91,7 @@ const {webkit, chromium}=require('playwright-core');
       ]}});
     });
     await page.addInitScript(()=>{
+      localStorage.setItem('lite66:piPhoneSetupShown','true');
       localStorage.setItem('liteTmdbKey','11111111111111111111111111111111');
       const library=[{_id:'tt0000123',type:'movie',name:'Personal Hindi film',piOriginalLanguage:'hi',piLiked:true,
         poster:'https://image.tmdb.org/t/p/w342/a.svg',piWatched:true,piWatchedAt:'2025-07-01',piPlayback:{video:'tt0000123',started:1751414400000,sequence:1,session:'fixture-rewatch',replay:true},state:{video_id:'tt0000123',timeOffset:140000,duration:240000,lastWatched:'2025-07-03'}},

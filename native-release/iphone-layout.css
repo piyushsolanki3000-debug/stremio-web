@@ -30,6 +30,9 @@ html.piPhone {
   .piPhone .pixaIPhoneHomeHeader .pixaHomeModes button { padding-inline:5px; font-size:12px; }
 }
 
+/* Reserve the original dock clearance below the final scrollable row. */
+.piPhone body:not(.cleanPlayer):not(.signInView):not(.detailView) { padding-bottom:78px!important; }
+
 /* Retain the original bottom dock and make Downloads accessible alongside the other tabs. */
 .piPhone body:not(.cleanPlayer):not(.signInView) #liteMainNav button[aria-label="Downloads"]:not([hidden]) {
   display:flex!important;
