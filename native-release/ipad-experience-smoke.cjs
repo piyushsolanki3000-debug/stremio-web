@@ -11,7 +11,7 @@ const {webkit, chromium}=require('playwright-core');
     let offline=false;
     page.on('pageerror',error=>errors.push(error.message));
     const document=fs.readFileSync(process.argv[2],'utf8').replace('var saved=piProfile;',
-      'var originalFixtureCard=piCard;piCard=function(rail,title,mode){var card=originalFixtureCard(rail,title,mode);card.dataset.fixtureKind=piKind(title);return card;};window.pixaFixture={warm:function(){var path="discover/movie?fixture_cache=1";piCollectionCache[path]={at:1,value:{results:[{id:777}]}};return new Promise(function(resolve){piCollectionFetch(path,function(error,data){resolve(error?null:data.results[0].id);});});},show:show,journal:function(target){if(typeof pixaJournal==="undefined")return false;pixaJournal.show(target);return true;},record:function(record,pos,dur,done){pixaJournal.checkpoint(record,pos,dur,done);},endJournal:function(){pixaJournal.end();},cast:function(name,id){actorProfile({name:name,tmdbId:id},el("homePanel"));},presentation:function(){return typeof pixaHomePresentation==="undefined"?null:pixaHomePresentation.stats();},content:function(){settingsPage(settingsCards.indexOf(pixaContent));},learn:function(){libraryItems=libraryItems.map(function(row){return Object.assign({},row,{_mtime:new Date().toISOString()});});buildHome();}};var saved=piProfile;');
+      'var originalFixtureCard=piCard;piCard=function(rail,title,mode){var card=originalFixtureCard(rail,title,mode);card.dataset.fixtureKind=piKind(title);return card;};window.pixaFixture={warm:function(){var path="discover/movie?fixture_cache=1";piCollectionCache[path]={at:1,value:{results:[{id:777}]}};return new Promise(function(resolve){piCollectionFetch(path,function(error,data){resolve(error?null:data.results[0].id);});});},show:show,completeFixture:function(record,next){nextVideos[record.video]={id:record.item,resumeVideo:next};finishCloud(record);},journal:function(target){if(typeof pixaJournal==="undefined")return false;pixaJournal.show(target);return true;},record:function(record,pos,dur,done){pixaJournal.checkpoint(record,pos,dur,done);},endJournal:function(){pixaJournal.end();},cast:function(name,id){actorProfile({name:name,tmdbId:id},el("homePanel"));},presentation:function(){return typeof pixaHomePresentation==="undefined"?null:pixaHomePresentation.stats();},content:function(){settingsPage(settingsCards.indexOf(pixaContent));},learn:function(){libraryItems=libraryItems.map(function(row){return Object.assign({},row,{_mtime:new Date().toISOString()});});buildHome();}};var saved=piProfile;');
     const future=new Date(Date.now()+4*86400000).toISOString().slice(0,10);
     const recent=new Date(Date.now()-4*86400000).toISOString().slice(0,10);
     await page.route('**/*',async route=>{
@@ -103,6 +103,13 @@ const {webkit, chromium}=require('playwright-core');
       const settings={libraryGet:library,addonsGet:[],tmdbGet:{key:'11111111111111111111111111111111'}};
       Object.defineProperty(window,'webkit',{value:{messageHandlers:{
         piData:{postMessage({id,action,value}){setTimeout(()=>{
+          if(action==='libraryPut'){
+            value.forEach(row=>{
+              const index=library.findIndex(existing=>existing._id===row._id);
+              if(index>=0)library[index]=row;else library.push(row);
+            });
+            return window.__piReply(id,true,'');
+          }
           if(action==='libraryReconcile'){
             const index=library.findIndex(row=>row._id===value.expected._id);
             if(index<0||JSON.stringify(library[index])!==JSON.stringify(value.expected))return window.__piReply(id,null,'Changed after preview');
@@ -548,6 +555,24 @@ const {webkit, chromium}=require('playwright-core');
     const pickKey=Object.keys(snapshot.entries).find(key=>key.startsWith('picks:all'));
     assert.ok(persisted.entries[pickKey]||(persisted.fallback||{})[pickKey]);
     assert.equal(await picks.count(),10);
+    await page.evaluate(()=>{
+      const item='tt8191000';
+      const episode=item+':10:2', next=item+':10:3';
+      fixtureLibrary.push({_id:item,name:'Credits handoff fixture',type:'series',removed:true,temp:false,
+        piEpisodes:{[item+':10:1']:true},state:{video_id:episode,timeOffset:1300000,duration:1350000,
+          watched:'unreadable-legacy-order',timesWatched:1}});
+      pixaFixture.completeFixture({account:'pi-local-v1',item,video:episode,mediaType:'series',
+        started:Date.now()-60000,titleMeta:{name:'Credits handoff fixture'},watchIds:[],releasedIds:[]},next);
+    });
+    await page.waitForFunction(()=>fixtureLibrary.some(row=>row._id==='tt8191000'&&row.state.video_id==='tt8191000:10:3'));
+    const handoff=await page.evaluate(()=>fixtureLibrary.find(item=>item._id==='tt8191000'));
+    assert.equal(handoff.state.timeOffset,1);
+    assert.equal(handoff.state.watched,'unreadable-legacy-order');
+    assert.equal(handoff.piEpisodes['tt8191000:10:1'],true);
+    assert.equal(handoff.piEpisodes['tt8191000:10:2'],true);
+    assert.equal(handoff.temp,true);
+    await page.locator('#continueList button[aria-label="Continue playing Credits handoff fixture"]').waitFor();
+    console.log('Credits handoff kept legacy history and queued the known next episode in Continue Watching.');
     assert.deepEqual(errors,[]);
     console.log(process.env.PLATFORM+': native discovery shell, provider region and language filter, unrestricted personal library and release calendar passed.');
   }finally{await browser.close();}

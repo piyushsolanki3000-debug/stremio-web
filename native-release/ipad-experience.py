@@ -102,7 +102,7 @@ def adapt(html):
     experience = experience.replace("if(!el('homePanel').hidden&&!window.scrollY&&Date.now()-lastHomeRefresh>30000){lastHomeRefresh=Date.now();buildHome();}", "")
     library = Path("mac-library.js").read_text().replace("  applyMode();piRenderLibraryExtras();",
         "  pixaIPad.librarySearch(piLibraryHeader,dashboard,calendar,function(){return tab;},applyMode);\n  applyMode();piRenderLibraryExtras();")
-    html = html.replace("Dynamic Personalisation & Experience · Build 7", "Project Fluidity & Reliability · iPad Build 9")
+    html = html.replace("Dynamic Personalisation & Experience · Build 7", "Project Fluidity & Reliability · iPad Build 10")
     html = html.replace("meta.id=m.id;", "meta.id=m.id;meta.episodeIdentity=data.external_ids&&data.external_ids.imdb_id;",1)
     html = html.replace("  if(Array.isArray(raw.piHistory)){", """  if(raw.piInferredEpisodes&&typeof raw.piInferredEpisodes==='object'){
     item.piInferredEpisodes={};
@@ -292,7 +292,7 @@ v.addEventListener('seeked',saveLocal);""",1)
     html = html.replace("function piRunSync(){", "function piRunSync(fullHistory){",1)
     html = html.replace("return piSync(config,session);", "return piSync(config,session,fullHistory===true);",1)
     html = html.replace("var saved=piProfile;", """
-var fluidDiagnostics=piSettingsCard('Build 9 Diagnostics');
+var fluidDiagnostics=piSettingsCard('Build 10 Diagnostics');
 piButton(fluidDiagnostics,'Reconcile Available Cloud History',function(){piRunSync(true);});
 var fluidExport=node('textarea','',fluidDiagnostics);
 fluidExport.readOnly=true;fluidExport.hidden=true;
@@ -434,6 +434,46 @@ detail=function(media,prepare){
     html=html.replace("else if(state&&state.video_id&&state.video_id!==rec.video)liteEpisodeContext.refresh(state.video_id,Number(state.timeOffset)/1000);",
         """else if(state&&state.video_id&&state.video_id!==rec.video)liteEpisodeContext.refresh(state.video_id,Number(state.timeOffset)/1000);
       else liteEpisodeContext.refresh(rec.video,0);""",1)
+    html = html.replace("var ids=rec.watchIds||[], released=rec.releasedIds||[];",
+        "var ids=rec.watchIds||[], released=rec.releasedIds||[], bitmapReadable=true;",1)
+    html = html.replace("catch(error){watched=pixaProgress.watchedMap(item,ids,{})}",
+        "catch(error){bitmapReadable=false;watched=pixaProgress.watchedMap(item,ids,{})}",1)
+    html = html.replace("if(ids.indexOf(rec.video)>=0)state.watched=encodeWatch(watched,ids);",
+        "if(bitmapReadable&&ids.indexOf(rec.video)>=0)state.watched=encodeWatch(watched,ids);",1)
+    html = html.replace("var next=pixaProgress.nextEpisode(released,rec.video,watched);",
+        """var next=pixaProgress.nextEpisode(released,rec.video,watched);
+        if(!next&&released.indexOf(rec.video)<0&&rec.pixaNext&&
+          !pixaProgress.evidence(item,rec.pixaNext).watched)next=rec.pixaNext;
+        if(next&&item.removed)item.temp=true;""",1)
+    html = html.replace("mediaType:rec.mediaType,started:rec.started,\n        titleMeta:",
+        """mediaType:rec.mediaType,started:rec.started,pixaNext:rec.pixaNext,
+        watchIds:rec.watchIds,releasedIds:rec.releasedIds,
+        titleMeta:""",1)
+    html = html.replace("    rec.completionQueued=true;",
+        """    var successor=nextVideos[rec.video];
+    if(successor&&successor.id===rec.item&&piIdentifier(successor.resumeVideo))rec.pixaNext=successor.resumeVideo;
+    rec.completionQueued=true;""",1)
+    html = html.replace("catch(error){node('p','Watched episodes could not be read.',episodes);return}",
+        """catch(error){
+        watched=pixaProgress.watchedMap(item,known.ids,{});
+        if(!known.ids.some(function(id){return watched[id];}))
+          node('p','Some older watched episodes could not be matched to this episode list.',episodes);
+      }""",1)
+    html = html.replace("var targets=known.ids.filter(function(id){return watched[id]&&hidden.indexOf(id)<0});",
+        """var targets=known.ids.filter(function(id){return watched[id]&&hidden.indexOf(id)<0});
+      pixaProgress.historyEpisodes(item).forEach(function(episode){
+        if(hidden.indexOf(episode.id)<0&&targets.indexOf(episode.id)<0){
+          targets.push(episode.id);known.videos[episode.id]=episode;
+        }
+      });""",1)
+    html = html.replace("if(el('autoSync').checked&&liteAtCredits(rec,playbackTime(),playbackDuration())){finishCloud(rec);",
+        "if(liteAtCredits(rec,playbackTime(),playbackDuration())){finishCloud(rec);",1)
+    html = html.replace("if(el('autoSync').checked)syncProgress(true)}\n}\nwindow.addEventListener('online'",
+        "syncProgress(true)}\n}\nwindow.addEventListener('online'",1)
+    html = html.replace("rec.item && el('autoSync').checked) {\n    finishCloud(rec, done);",
+        "rec.item) {\n    finishCloud(rec, done);",1)
+    html = html.replace("    if (el('autoSync').checked) syncProgress(true);\n    done();",
+        "    if (event==='closed'||el('autoSync').checked) syncProgress(true);\n    done();",1)
     js = "\n".join(Path(name).read_text() for name in ("ipad-progress.js","ipad-journal.js","ipad-experience.js","ipad-home-presentation.js","ipad-cast-page.js","ipad-search-transport.js","intelligent-discovery.js","mac-taste.js"))
     js += "\nfunction actorProfile(person,parent,media){pixaCast.open(person,parent,media);}"
     js += "\n"+experience+"\n"+interface+"\n"+library+"\n"+Path("episode-reconcile-core.js").read_text()+"\n"+Path("mac-reconcile.js").read_text()
