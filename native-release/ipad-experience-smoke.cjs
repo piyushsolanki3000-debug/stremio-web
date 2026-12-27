@@ -11,7 +11,7 @@ const {webkit, chromium}=require('playwright-core');
     let offline=false;
     page.on('pageerror',error=>errors.push(error.message));
     const document=fs.readFileSync(process.argv[2],'utf8').replace('var saved=piProfile;',
-      'var originalFixtureCard=piCard;piCard=function(rail,title,mode){var card=originalFixtureCard(rail,title,mode);card.dataset.fixtureKind=piKind(title);return card;};window.pixaFixture={warm:function(){var path="discover/movie?fixture_cache=1";piCollectionCache[path]={at:1,value:{results:[{id:777}]}};return new Promise(function(resolve){piCollectionFetch(path,function(error,data){resolve(error?null:data.results[0].id);});});},show:show,cast:function(name,id){actorProfile({name:name,tmdbId:id},el('homePanel'));},presentation:function(){return typeof pixaHomePresentation==='undefined'?null:pixaHomePresentation.stats();},content:function(){settingsPage(settingsCards.indexOf(pixaContent));},learn:function(){libraryItems=libraryItems.map(function(row){return Object.assign({},row,{_mtime:new Date().toISOString()});});buildHome();}};var saved=piProfile;');
+      'var originalFixtureCard=piCard;piCard=function(rail,title,mode){var card=originalFixtureCard(rail,title,mode);card.dataset.fixtureKind=piKind(title);return card;};window.pixaFixture={warm:function(){var path="discover/movie?fixture_cache=1";piCollectionCache[path]={at:1,value:{results:[{id:777}]}};return new Promise(function(resolve){piCollectionFetch(path,function(error,data){resolve(error?null:data.results[0].id);});});},show:show,cast:function(name,id){actorProfile({name:name,tmdbId:id},el("homePanel"));},presentation:function(){return typeof pixaHomePresentation==="undefined"?null:pixaHomePresentation.stats();},content:function(){settingsPage(settingsCards.indexOf(pixaContent));},learn:function(){libraryItems=libraryItems.map(function(row){return Object.assign({},row,{_mtime:new Date().toISOString()});});buildHome();}};var saved=piProfile;');
     const future=new Date(Date.now()+4*86400000).toISOString().slice(0,10);
     const recent=new Date(Date.now()-4*86400000).toISOString().slice(0,10);
     await page.route('**/*',async route=>{
@@ -481,6 +481,7 @@ const {webkit, chromium}=require('playwright-core');
     await page.locator('#continueList .resumeCover').first().waitFor();
     assert.equal(await page.locator('#homeNav').isEnabled(),true);
     console.log('Offline Home restored daily picks and local Continue Watching.');
+    if(process.env.PI_TIMINGS)console.log('Offline Picks and Continue Watching observed (browser fixture ms): '+await page.evaluate(()=>Math.round(performance.now())));
     if(await page.evaluate(()=>!!pixaFixture.presentation())){
       const hydrated=await page.evaluate(()=>pixaFixture.presentation());
       assert.ok(hydrated.seeded>0);

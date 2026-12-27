@@ -262,6 +262,16 @@ if platform == "ipad":
     marker = "    WKWebViewConfiguration *config = [WKWebViewConfiguration new];"
     assert native_main.count(marker) == 1
     native_main = native_main.replace(marker, marker + '\n    [config setURLSchemeHandler:[PixaArtworkScheme new] forURLScheme:@"pixa-artwork"];')
+    launch = "- (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {"
+    assert native_main.count(launch) == 1
+    native_main = native_main.replace(launch, launch + "\n    NSTimeInterval pixaSetupStart = NSProcessInfo.processInfo.systemUptime;")
+    loading = "    [self.web loadFileURL:self.shellURL allowingReadAccessToURL:[self.shellURL URLByDeletingLastPathComponent]];"
+    assert native_main.count(loading) == 1
+    native_main = native_main.replace(loading, """    NSTimeInterval setupMs = (NSProcessInfo.processInfo.systemUptime - pixaSetupStart) * 1000;
+    NSString *setupMetric = [NSString stringWithFormat:@"window.pixaNativeSetupMs = %.2f;", setupMs];
+    [config.userContentController addUserScript:[[WKUserScript alloc] initWithSource:setupMetric
+        injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
+""" + loading)
     main_path.write_text(native_main)
 if platform == "mac":
     css = Path("mac-interface.css").read_text()

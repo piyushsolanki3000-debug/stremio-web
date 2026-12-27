@@ -38,7 +38,9 @@ var pixaIPad=window.pixaIPad=(function(){
       hydrationHits++;done(null,cached.value);
       if(Date.now()-cached.at<86400000||!tmdbKey()||liteNativeIsolating())return;
     }
+    var requested=performance.now();
     resolver(path,function(error,value){
+      requests++;requestMs+=performance.now()-requested;
       if(!error&&value)remember(path,value);
       if(!cached)done(error,value);
     });
@@ -72,7 +74,7 @@ var pixaIPad=window.pixaIPad=(function(){
   function read(key,fallback){
     try{return JSON.parse(localStorage.getItem(key)||'null')||fallback;}catch(error){return fallback;}
   }
-  var localReadyMs=0;
+  var localReadyMs=0, accountMs=null, requests=0, requestMs=0;
   function snapshotKey(key){
     var settings=pixaPolicy();
     return key+'|'+settings.languages.join(',')+'|'+settings.unknown+'|'+settings.baseline;
@@ -274,9 +276,11 @@ var pixaIPad=window.pixaIPad=(function(){
     }
     return {version:7, artworkCache:cache, artwork:{mounted:mounted,removed:removed,assignments:assignments,
       evictions:evictions,loads:loaded,trackedBytes:pixels,peakTrackedBytes:highWater,firstArtworkMs:firstArtwork},
-      home:{presentation:pixaHomePresentation.stats(),rebuilds:homeRebuilds,localReadyMs:localReadyMs,snapshotAt:hydration.savedAt,catalogueHits:hydrationHits},
+      home:{presentation:pixaHomePresentation.stats(),nativeSetupMs:window.pixaNativeSetupMs||null,
+        webNavigationMs:Math.round(performance.timing.domInteractive-performance.timing.navigationStart),
+        accountMs:accountMs,catalogueRequests:requests,catalogueRequestMs:requestMs,rebuilds:homeRebuilds,localReadyMs:localReadyMs,snapshotAt:hydration.savedAt,catalogueHits:hydrationHits},
       history:{titles:libraryItems.length,watchedMovies:movies,explicitWatchedEpisodes:episodes,events:events,oldest:oldest,latest:latest},
       sync:cloud,pendingUploads:pending?Object.keys(pending).length:null};
   }
-  return {filmography:filmography,diagnostics:diagnostics,rebuiltHome:function(){homeRebuilds++;},fresh:function(key){return !!state.entries[snapshotKey(key)];},localReady:function(ms){localReadyMs=ms;},cached:function(key){var name=snapshotKey(key);return state.entries[name]||(state.fallback||{})[name];},metrics:function(){return {localReadyMs:localReadyMs,firstArtworkMs:firstArtwork,imagesLoaded:loaded,trackedDecodedBytes:pixels,peakTrackedDecodedBytes:highWater};},period:period,read:read,artwork:artwork,lazyArtwork:lazyArtwork,track:track,trimArtwork:trimArtwork,persistCatalogue:persistCatalogue,homePolicy:homePolicy,snapshot:snapshot,publishedTaste:publishedTaste,attachHistory:attachHistory,refreshHistory:refreshHistory,librarySearch:librarySearch};
+  return {accountReady:function(ms){accountMs=ms;},filmography:filmography,diagnostics:diagnostics,rebuiltHome:function(){homeRebuilds++;},fresh:function(key){return !!state.entries[snapshotKey(key)];},localReady:function(ms){localReadyMs=ms;},cached:function(key){var name=snapshotKey(key);return state.entries[name]||(state.fallback||{})[name];},metrics:function(){return {localReadyMs:localReadyMs,firstArtworkMs:firstArtwork,imagesLoaded:loaded,trackedDecodedBytes:pixels,peakTrackedDecodedBytes:highWater};},period:period,read:read,artwork:artwork,lazyArtwork:lazyArtwork,track:track,trimArtwork:trimArtwork,persistCatalogue:persistCatalogue,homePolicy:homePolicy,snapshot:snapshot,publishedTaste:publishedTaste,attachHistory:attachHistory,refreshHistory:refreshHistory,librarySearch:librarySearch};
 })();

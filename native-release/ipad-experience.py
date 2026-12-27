@@ -320,6 +320,10 @@ var saved=piProfile;""",1)
     html = html.replace("if(paths.length>60)", "if(paths.length>120)")
     html = html.replace("try{localStorage.setItem('piCollectionPagesV1',JSON.stringify(piCollectionCache));}catch(failure){}",
         "pixaIPad.persistCatalogue(piCollectionCache);")
+    html = html.replace("function loadAccount(id,stay){account(",
+        "function loadAccount(id,stay){var accountStart=performance.now();account(",1)
+    html = html.replace("update:false},function(err,a){if(id!==session)return;",
+        "update:false},function(err,a){if(id!==session)return;pixaIPad.accountReady(performance.now()-accountStart);",1)
     actor = "function actorProfile(person,parent){"
     assert html.count(actor) == 1
     html = html.replace(actor, "function legacyActorProfile(person,parent){",1)
