@@ -1,5 +1,7 @@
 #import "PIArtwork.h"
 
+static NSUInteger PixaSchemeStarts, PixaSchemeCoalesced, PixaSchemeCancelled, PixaSchemeFailures;
+
 @interface PixaArtworkScheme : NSObject <WKURLSchemeHandler>
 @property(nonatomic,strong) NSHashTable<id<WKURLSchemeTask>> *active;
 @property(nonatomic,strong) NSMutableDictionary<NSString *, NSMutableArray<id<WKURLSchemeTask>> *> *pending;
@@ -14,6 +16,7 @@
     return self;
 }
 - (void)webView:(WKWebView *)webView startURLSchemeTask:(id<WKURLSchemeTask>)task {
+    PixaSchemeStarts++;
     [self.active addObject:task];
     NSURLComponents *url = [NSURLComponents componentsWithURL:task.request.URL resolvingAgainstBaseURL:NO];
     url.scheme = @"https";
@@ -24,6 +27,7 @@
         return;
     }
     if (self.pending[key]) {
+        PixaSchemeCoalesced++;
         [self.pending[key] addObject:task];
         return;
     }
@@ -35,6 +39,7 @@
             if (![self.active containsObject:current]) continue;
             [self.active removeObject:current];
             if (!data.length) {
+                PixaSchemeFailures++;
                 [current didFailWithError:[NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorResourceUnavailable userInfo:nil]];
                 continue;
             }
@@ -47,6 +52,7 @@
     });
 }
 - (void)webView:(WKWebView *)webView stopURLSchemeTask:(id<WKURLSchemeTask>)task {
+    PixaSchemeCancelled++;
     [self.active removeObject:task];
 }
 @end

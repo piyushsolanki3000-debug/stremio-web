@@ -102,7 +102,7 @@ def adapt(html):
     experience = experience.replace("if(!el('homePanel').hidden&&!window.scrollY&&Date.now()-lastHomeRefresh>30000){lastHomeRefresh=Date.now();buildHome();}", "")
     library = Path("mac-library.js").read_text().replace("  applyMode();piRenderLibraryExtras();",
         "  pixaIPad.librarySearch(piLibraryHeader,dashboard,calendar,function(){return tab;},applyMode);\n  applyMode();piRenderLibraryExtras();")
-    html = html.replace("Dynamic Personalisation & Experience · Build 7", "Project Fluidity & Reliability · iPad Build 6")
+    html = html.replace("Dynamic Personalisation & Experience · Build 7", "Project Fluidity & Reliability · iPad Build 7")
     html = html.replace("meta.id=m.id;", "meta.id=m.id;meta.episodeIdentity=data.external_ids&&data.external_ids.imdb_id;",1)
     html = html.replace("  if(Array.isArray(raw.piHistory)){", """  if(raw.piInferredEpisodes&&typeof raw.piInferredEpisodes==='object'){
     item.piInferredEpisodes={};
@@ -195,6 +195,37 @@ def adapt(html):
     return;
   }
   tmdbFind({id:rec.item,type:rec.mediaType},function(error,title){""",1)
+    html = html.replace("raw.piHistory.slice(-1000).forEach", "raw.piHistory.forEach",1)
+    html = html.replace("if(state.timesWatched>0||state.flaggedWatched>0)return true;",
+        """if(state.timesWatched>0||state.flaggedWatched>0||item.piWatched===true)return true;
+  if(item.type==='series'&&pixaProgress.historyEpisodes(item).length)return true;""",1)
+    html = html.replace("      var known=settingsHistorySeries[item._id];",
+        """      var known=settingsHistorySeries[item._id];
+      var local=pixaProgress.historyEpisodes(item);
+      if(!known&&local.length){
+        known={ids:local.map(function(episode){return episode.id;}),videos:Object.create(null),localOnly:true};
+        local.forEach(function(episode){known.videos[episode.id]=episode;});
+        renderEpisodes(known);
+        known=null;
+      }""",1)
+    html = html.replace("if(error||!result||!result.meta){episodes.textContent='Episode details unavailable. Tap Episodes to try again.';return}",
+        "if(error||!result||!result.meta){if(!local.length)episodes.textContent='Episode details unavailable. Tap Episodes to try again.';return}",1)
+    html = html.replace("try{watched=decodeWatch(item.state.watched,known.ids)}",
+        """try{watched=pixaProgress.watchedMap(item,known.ids,known.localOnly?{}:decodeWatch(item.state.watched,known.ids))}""",1)
+    html = html.replace("      addClear(actions,'Clear series'", "      var oldClear=actions.querySelector('.settingsHistoryClear');if(oldClear)oldClear.remove();\n      addClear(actions,'Clear series'",1)
+    html = html.replace("node('span',title,episodeRow);",
+        """node('span',title,episodeRow);
+        if(episode.at)node('small',new Date(episode.at).toLocaleDateString(),episodeRow);""",1)
+    # The settings history ledger accepts evidence-only episodes even without a decodable bitmap.
+    html = html.replace("var watched=item.type==='series'?decodeWatch(item.state.watched,ids):{};",
+        """var watched={};
+        if(item.type==='series'){
+          try{watched=decodeWatch(item.state.watched,ids);}catch(error){}
+          watched=pixaProgress.watchedMap(item,ids,watched);
+        }""",1)
+    interface = interface.replace("    homeSignature=equivalent;", "    homeSignature=equivalent;pixaIPad.rebuiltHome();",1)
+    interface = interface.replace("      var at=historyDate(record), key=",
+        "      if(!visibleWatchHistory(record)&&historyLedger()[record._id])return;\n      var at=historyDate(record), key=",1)
     # Completion evidence follows the actual episode, even if Continue Watching advances to the next one.
     html = html.replace("if(watched)return 100;", """var history=libraryItems.find(function(row){return row._id===item;});
   var explicit=history&&(history.piEpisodes||{})[video];
@@ -249,6 +280,22 @@ def adapt(html):
 });
 v.addEventListener('seeking',function(){if(playingRecord){playingRecord.pixaSample=null;playingRecord.pixaContinuous=0;}});
 v.addEventListener('seeked',saveLocal);""",1)
+    html = html.replace("var saved=piProfile;", """
+var fluidDiagnostics=piSettingsCard('Build 7 Diagnostics');
+var fluidExport=node('textarea','',fluidDiagnostics);
+fluidExport.readOnly=true;fluidExport.hidden=true;
+fluidExport.setAttribute('aria-label','Copy diagnostic report');
+piButton(fluidDiagnostics,'Prepare Diagnostics Export',function(){
+  Promise.all([
+    piNativeAsync('artworkStats',null).catch(function(){return null;}),
+    piNativeAsync('pendingGet',null).catch(function(){return null;}),
+    piNativeAsync('syncGet',null).catch(function(){return null;})
+  ]).then(function(values){
+    fluidExport.value=JSON.stringify(pixaIPad.diagnostics(values[0],values[1],values[2]),null,2);
+    fluidExport.hidden=false;fluidExport.focus();fluidExport.select();
+  });
+});
+var saved=piProfile;""",1)
     html = html.replace("section===recommendedMovies||section===recommendedTV;", "section===recommendedMovies||section===recommendedTV||section===episodes;")
     html = html.replace("function deferArtwork(im,url){", "function deferArtwork(im,url){if(piPoster(url)){pixaIPad.lazyArtwork(im,url);return;}")
 

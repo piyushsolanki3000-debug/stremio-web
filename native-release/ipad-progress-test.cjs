@@ -40,3 +40,9 @@ assert.equal(policy.watchedMap(aliasHistory,season,{})[season[8]],true);
 assert.equal(policy.watchedMap(aliasHistory,season,{})[season[9]],undefined);
 assert.equal(policy.evidence(aliasHistory,season[8]).watched,true);
 assert.equal(policy.evidence({...aliasHistory,piEpisodes:{[season[8]]:false}},season[8]).watched,false);
+
+const recovered = policy.historyEpisodes(aliasHistory);
+assert.deepEqual(recovered.map(row=>row.episode).sort(),[7,8,9]);
+assert.equal(recovered.find(row=>row.episode===9).at,at);
+assert.equal(recovered.find(row=>row.episode===7).at,'');
+assert.deepEqual(policy.historyEpisodes(aliasHistory),recovered);

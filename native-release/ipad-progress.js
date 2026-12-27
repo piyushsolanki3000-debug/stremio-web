@@ -39,6 +39,29 @@ var pixaProgress=(function(){
     });
     return result;
   }
+  function historyEpisodes(row){
+    var root=row._id, dates=Object.create(null);
+    var alias=row.piTMDB?'tmdb:tv:'+row.piTMDB:null;
+    function canonical(video){
+      if(typeof video!=='string'||!/:\d+:\d+$/.test(video))return null;
+      if(video.indexOf(root+':')===0)return video;
+      if(alias&&video.indexOf(alias+':')===0)return root+video.slice(alias.length);
+      return null;
+    }
+    Object.keys(row.piEpisodes||{}).forEach(function(video){
+      var id=canonical(video);
+      if(id&&row.piEpisodes[video]===true)dates[id]='';
+    });
+    (row.piHistory||[]).forEach(function(event){
+      var id=canonical(event.video);
+      if(id&&date(event.at)>date(dates[id]))dates[id]=event.at;
+    });
+    var ids=Object.keys(dates), watched=watchedMap(row,ids,{});
+    return ids.filter(function(id){return watched[id];}).map(function(id){
+      var parts=id.split(':');
+      return {id:id,season:Number(parts[parts.length-2]),episode:Number(parts[parts.length-1]),at:dates[id]};
+    });
+  }
   function nextEpisode(ids,video,watched){
     var index=ids.indexOf(video);
     if(index<0)return null;
@@ -83,6 +106,6 @@ var pixaProgress=(function(){
     if(marker>0)return time>=marker&&(rec.pixaContinuous||0)>=2;
     return duration>=300&&time/duration>=.95&&(rec.pixaContinuous||0)>=8;
   }
-  return {watchedMap:watchedMap,nextEpisode:nextEpisode,evidence:evidence,unfinished:unfinished,reconcile:reconcile,observe:observe,credits:credits};
+  return {historyEpisodes:historyEpisodes,watchedMap:watchedMap,nextEpisode:nextEpisode,evidence:evidence,unfinished:unfinished,reconcile:reconcile,observe:observe,credits:credits};
 })();
 if(typeof module==='object'&&module.exports)module.exports=pixaProgress;

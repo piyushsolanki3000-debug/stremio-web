@@ -278,4 +278,15 @@ if platform != "mac":
     native = native.replace(marker, """        else if ([String(body[@"action"]) isEqual:@"artworkStats"] ||
                  [String(body[@"action"]) isEqual:@"artworkClear"]) PIMacArtworkControl(String(body[@"action"]), reply);
 """ + marker)
+if platform == "ipad":
+    stats = 'PIMacArtworkControl(String(body[@"action"]), reply);'
+    assert native.count(stats) == 1
+    native = native.replace(stats, """PIMacArtworkControl(String(body[@"action"]), ^(id summary, NSString *error) {
+            NSMutableDictionary *stats = [summary mutableCopy];
+            stats[@"schemeStarts"] = @(PixaSchemeStarts);
+            stats[@"coalesced"] = @(PixaSchemeCoalesced);
+            stats[@"cancelled"] = @(PixaSchemeCancelled);
+            stats[@"failed"] = @(PixaSchemeFailures);
+            reply(stats,error);
+        });""")
 main.write_text(native.replace('Stremio Lite PI', 'Pixa'))

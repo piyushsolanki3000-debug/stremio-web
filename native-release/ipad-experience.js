@@ -1,6 +1,40 @@
 var pixaIPad=window.pixaIPad=(function(){
   var period=Math.floor(Date.now()/86400000), key='pixaIPadDiscoverySnapshotV1', previous=read(key,{});
   var state=previous.period===period?previous:{period:period,entries:{}};
+  var hydrationKey='pixaIPadHydrationV2:'+piProfile;
+  var hydration=read(hydrationKey,{savedAt:0,pages:{}});
+  var resolver=tmdb, hydrationTimer=0, hydrationHits=0, homeRebuilds=0;
+  function remember(path,value){
+    var encoded=JSON.stringify(value);
+    if(!encoded||encoded.length>64000)return;
+    hydration.pages[path]={at:Date.now(),value:value};
+    if(!hydrationTimer)hydrationTimer=setTimeout(saveHydration,500);
+  }
+  function saveHydration(){
+    clearTimeout(hydrationTimer);hydrationTimer=0;
+    var keys=Object.keys(hydration.pages).sort(function(a,b){return hydration.pages[b].at-hydration.pages[a].at;});
+    var used=0;
+    keys.forEach(function(path,index){
+      used+=JSON.stringify(hydration.pages[path]).length;
+      if(index>=100||used>850000)delete hydration.pages[path];
+    });
+    hydration.savedAt=Date.now();
+    try{localStorage.setItem(hydrationKey,JSON.stringify(hydration));}catch(error){}
+  }
+  window.addEventListener('pagehide',function(){if(hydrationTimer)saveHydration();});
+  tmdb=function(path,done){
+    var publicCatalogue=/^(discover\/|genre\/|watch\/providers\/|trending\/|collection\/|(?:movie|tv|person)\/\d+\/(?:images|recommendations|similar|combined_credits|credits))/;
+    if(!publicCatalogue.test(path)||path.length>1024)return resolver(path,done);
+    var cached=hydration.pages[path];
+    if(cached){
+      hydrationHits++;done(null,cached.value);
+      if(Date.now()-cached.at<86400000||!tmdbKey()||liteNativeIsolating())return;
+    }
+    resolver(path,function(error,value){
+      if(!error&&value)remember(path,value);
+      if(!cached)done(error,value);
+    });
+  };
   var holder=null, historySignature='', drawHistory=null;
   var fetchPage=piCollectionFetch;
   piCollectionFetch=function(path,done){
@@ -107,24 +141,21 @@ var pixaIPad=window.pixaIPad=(function(){
   }
   // The bridge holds compressed data. Bound the decoded artwork resident in the DOM separately.
   var images=new Map(), pixels=0, observer=null, catalogueTimer=0, catalogue=null;
-  var budget=24*1024*1024, firstArtwork=0, loaded=0, highWater=0;
+  var firstArtwork=0, loaded=0, highWater=0, mounted=0, removed=0, assignments=0, evictions=0;
   function release(image,state){
     if(!state.cost)return;
     pixels-=state.cost;state.cost=0;state.evicted=true;
     image.classList.add('piArtPending');
-    image.removeAttribute('src');
+    image.removeAttribute('src');evictions++;
   }
   function trimArtwork(pressure){
     if(pressure){piWarmPosters.clear();piWarmPostersSize=0;}
     images.forEach(function(state,image){
       if(!image.isConnected){
         if(observer)observer.unobserve(image);
-        pixels-=state.cost;images.delete(image);
-      }else if(!state.visible&&(pressure||pixels>budget)){
-        var bounds=image.getBoundingClientRect();
-        var filmography=image.closest('.actorPanel');
-        if(pressure||(pixels>budget&&(!filmography||!filmography.getClientRects().length)&&
-          (bounds.bottom < -innerHeight*2||bounds.top > innerHeight*3)))release(image,state);
+        pixels-=state.cost;images.delete(image);removed++;
+      }else if(!state.visible&&pressure){
+        release(image,state);
       }
     });
   }
@@ -144,7 +175,7 @@ var pixaIPad=window.pixaIPad=(function(){
     if(!state){
       var bounds=image.getBoundingClientRect();
       state={url:url,visible:bounds.bottom>0&&bounds.top<innerHeight&&bounds.width>0,cost:0,evicted:false};
-      images.set(image,state);
+      images.set(image,state);mounted++;
       if(observer)observer.observe(image);
     }
     return state;
@@ -159,7 +190,7 @@ var pixaIPad=window.pixaIPad=(function(){
     image.classList.remove('piArtPending');
     loaded++;if(!firstArtwork)firstArtwork=performance.now();
     highWater=Math.max(highWater,pixels);
-    if(pixels>budget)trimArtwork(false);
+
   }
   function artwork(image,url){
     if(!url)return;
@@ -167,20 +198,20 @@ var pixaIPad=window.pixaIPad=(function(){
     url=url.replace(/\/t\/p\/(?:original|w1280)\//,'/t/p/w780/');
     var state=watch(image,url);
     state.url=url;
-    if(state.loading)return;
+    if(state.loading||(!state.evicted&&state.cost&&image.pixaArtURL===url))return;
     state.evicted=false;state.loading=true;image.pixaArtURL=url;
     image.addEventListener('load',function(){track(image);},{once:true});
     piArtJobs.push({image:image,run:function(done){
       piThumbnail(url,function(source){
         state.loading=false;
-        if(image.isConnected&&state.url===url)image.src=source;
+        if(image.isConnected&&state.url===url&&image.getAttribute('src')!==source){image.src=source;assignments++;}
         done();
       });
     }});
     piArtPump();
   }
   function lazyArtwork(image,url){
-    var state=watch(image,url);state.evicted=true;
+    var state=watch(image,url);if(state.cost&&image.pixaArtURL===url)return;state.evicted=true;
     if(state.visible||!observer)artwork(image,url);
   }
   function persistCatalogue(data){
@@ -203,5 +234,26 @@ var pixaIPad=window.pixaIPad=(function(){
       return settings[key]&&settings[key].value;
     });
   }
-  return {localReady:function(ms){localReadyMs=ms;},cached:function(key){return state.entries[snapshotKey(key)];},metrics:function(){return {localReadyMs:localReadyMs,firstArtworkMs:firstArtwork,imagesLoaded:loaded,trackedDecodedBytes:pixels,peakTrackedDecodedBytes:highWater};},period:period,read:read,artwork:artwork,lazyArtwork:lazyArtwork,track:track,trimArtwork:trimArtwork,persistCatalogue:persistCatalogue,homePolicy:homePolicy,snapshot:snapshot,publishedTaste:publishedTaste,attachHistory:attachHistory,refreshHistory:refreshHistory,librarySearch:librarySearch};
+  function diagnostics(cache,pending,config){
+    var movies=0,episodes=0,events=0,oldest='',latest='';
+    libraryItems.forEach(function(row){
+      if(row.type==='movie'&&(row.piWatched||piIsWatched(row)))movies++;
+      if(row.type==='series')episodes+=pixaProgress.historyEpisodes(row).length;
+      (row.piHistory||[]).forEach(function(event){
+        if(!event.at)return;
+        events++;if(!oldest||event.at<oldest)oldest=event.at;if(event.at>latest)latest=event.at;
+      });
+    });
+    var cloud=null;
+    if(config&&config.origin&&config.owner){
+      var sync=read('piSync:'+config.origin+':'+config.owner,{});
+      cloud={last:sync.last||null,downloaded:sync.received||0,uploaded:sync.uploaded||0};
+    }
+    return {version:7, artworkCache:cache, artwork:{mounted:mounted,removed:removed,assignments:assignments,
+      evictions:evictions,loads:loaded,trackedBytes:pixels,peakTrackedBytes:highWater,firstArtworkMs:firstArtwork},
+      home:{rebuilds:homeRebuilds,localReadyMs:localReadyMs,snapshotAt:hydration.savedAt,catalogueHits:hydrationHits},
+      history:{titles:libraryItems.length,watchedMovies:movies,explicitWatchedEpisodes:episodes,events:events,oldest:oldest,latest:latest},
+      sync:cloud,pendingUploads:pending?Object.keys(pending).length:null};
+  }
+  return {diagnostics:diagnostics,rebuiltHome:function(){homeRebuilds++;},localReady:function(ms){localReadyMs=ms;},cached:function(key){var name=snapshotKey(key);return state.entries[name]||(previous.entries||{})[name];},metrics:function(){return {localReadyMs:localReadyMs,firstArtworkMs:firstArtwork,imagesLoaded:loaded,trackedDecodedBytes:pixels,peakTrackedDecodedBytes:highWater};},period:period,read:read,artwork:artwork,lazyArtwork:lazyArtwork,track:track,trimArtwork:trimArtwork,persistCatalogue:persistCatalogue,homePolicy:homePolicy,snapshot:snapshot,publishedTaste:publishedTaste,attachHistory:attachHistory,refreshHistory:refreshHistory,librarySearch:librarySearch};
 })();
