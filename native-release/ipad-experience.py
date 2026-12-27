@@ -102,7 +102,7 @@ def adapt(html):
     experience = experience.replace("if(!el('homePanel').hidden&&!window.scrollY&&Date.now()-lastHomeRefresh>30000){lastHomeRefresh=Date.now();buildHome();}", "")
     library = Path("mac-library.js").read_text().replace("  applyMode();piRenderLibraryExtras();",
         "  pixaIPad.librarySearch(piLibraryHeader,dashboard,calendar,function(){return tab;},applyMode);\n  applyMode();piRenderLibraryExtras();")
-    html = html.replace("Dynamic Personalisation & Experience · Build 7", "Project Fluidity Phase II · iPad Build 5")
+    html = html.replace("Dynamic Personalisation & Experience · Build 7", "Project Fluidity & Reliability · iPad Build 6")
     html = html.replace("meta.id=m.id;", "meta.id=m.id;meta.episodeIdentity=data.external_ids&&data.external_ids.imdb_id;",1)
     html = html.replace("  if(Array.isArray(raw.piHistory)){", """  if(raw.piInferredEpisodes&&typeof raw.piInferredEpisodes==='object'){
     item.piInferredEpisodes={};
@@ -137,6 +137,38 @@ def adapt(html):
     html = html.replace("if(knownCredits&&time>=outro&&!rec.completionQueued", "if(liteAtCredits(rec,time,duration)&&!rec.completionQueued",1)
     html = html.replace("if(el('autoSync').checked)finishCloud(rec);\n      litePostPlay(rec);",
         "if(el('autoSync').checked&&liteAtCredits(rec,time,duration))finishCloud(rec);\n      litePostPlay(rec);",1)
+    # Local SQLite is authoritative. Render before add-on and remote catalogue hydration.
+    boot = "el('continueList').textContent='Loading your watch progress…';show('homePanel');loadAccount(++session)"
+    assert html.count(boot) == 1
+    html = html.replace(boot, """show('homePanel');
+      var startup=++session, started=performance.now();
+      piData('libraryGet',null,function(error,rows){
+        if(startup!==session||auth!==saved)return;
+        if(!error&&Array.isArray(rows))libraryItems=rows;
+        liteBootDone();renderContinue();buildHome();
+        pixaIPad.localReady(performance.now()-started);
+        setTimeout(function(){if(startup===session)loadAccount(startup);},0);
+      })""",1)
+    interface = interface.replace("    lazy(rail,load);\n  }\n  function activityRows",
+        """    var saved=pixaIPad.cached('picks:'+dashboardMode);
+    if(saved&&saved.length){
+      saved.forEach(function(title){piCard(rail,title);});
+      status.hidden=true;
+    }else lazy(rail,load);
+  }
+  function activityRows""",1)
+    # A native wallpaper or poster URL stays stable in WebKit and does not cross the JavaScript bridge as Base64.
+    thumbnail = "function piThumbnail(url,done){"
+    assert html.count(thumbnail) == 1
+    html = html.replace(thumbnail, thumbnail + r"""
+  if(location.protocol==='file:'&&window.liteNativeUIKit&&/^https:\/\/image\.tmdb\.org\/t\/p\//.test(url)){
+    done(url.replace(/^https:/,'pixa-artwork:'));return;
+  }""",1)
+    html = html.replace("if(typeof image.decode==='function')image.decode()", "if(location.protocol!=='file:'&&typeof image.decode==='function')image.decode()",1)
+    html = html.replace("if(event === 'ended' && rec.titleMeta) litePostPlay(rec);",
+        "if(event === 'ended' && rec.titleMeta && !rec.pixaPostPlay) litePostPlay(rec);",1)
+    html = html.replace("if (event === 'ended' && rec.titleMeta) litePostPlay(rec);",
+        "if (event === 'ended' && rec.titleMeta && !rec.pixaPostPlay) litePostPlay(rec);",1)
     # Completion evidence follows the actual episode, even if Continue Watching advances to the next one.
     html = html.replace("if(watched)return 100;", """var history=libraryItems.find(function(row){return row._id===item;});
   var explicit=history&&(history.piEpisodes||{})[video];
@@ -178,7 +210,13 @@ def adapt(html):
     if(seekResult){rec.pixaSample=null;rec.pixaContinuous=0;}
     else if(!rec.awaitResume&&!state.paused){
       pixaProgress.observe(rec,time,Date.now());
-      if(el('autoSync').checked&&liteAtCredits(rec,time,duration))finishCloud(rec);
+      if(liteAtCredits(rec,time,duration)){
+        if(el('autoSync').checked)finishCloud(rec);
+        if(!rec.pixaPostPlay&&!rec.offline&&rec.titleMeta&&!nextVideos[rec.video]){
+          rec.pixaPostPlay=true;
+          litePostPlay(rec);
+        }
+      }
     }""",1)
     html = html.replace("v.addEventListener('seeked',saveLocal);", """v.addEventListener('timeupdate',function(){
   if(playingRecord&&!playingRecord.native&&!v.paused&&!v.seeking)pixaProgress.observe(playingRecord,v.currentTime,Date.now());

@@ -96,3 +96,8 @@ body .pixaIPadHomeHeader #pixaIPadNav { margin-left:22px!important; }
 @media(max-width:620px) {
   body .pixaIPadHomeHeader #pixaIPadNav { margin-left:12px!important; }
 }
+
+/* iOS 12 does not implement the inset shorthand. Anchor artwork independently of label flow. */
+body .pixaCategoryCard img, body .pixaEpisodeCard img {
+  top:0; right:0; bottom:0; left:0;
+}

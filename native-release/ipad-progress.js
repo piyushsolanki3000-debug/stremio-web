@@ -4,8 +4,10 @@ var pixaProgress=(function(){
   function evidence(row,video){
     if(!row||!video)return {watched:false,at:0};
     var explicit=(row.piEpisodes||{})[video], newest=0;
+    var alias=row.type==='series'&&row.piTMDB&&video.indexOf(row._id+':')===0?'tmdb:tv:'+row.piTMDB+video.slice(row._id.length):null;
+    if(explicit===undefined&&alias)explicit=(row.piEpisodes||{})[alias];
     (row.piHistory||[]).forEach(function(event){
-      if(event.video===video)newest=Math.max(newest,date(event.at));
+      if(event.video===video||alias&&event.video===alias)newest=Math.max(newest,date(event.at));
     });
     if(row.type==='movie'&&row.piWatched===false||explicit===false)return {watched:false,at:0};
     var movie=row.type==='movie'&&row.piWatched===true;
@@ -14,9 +16,22 @@ var pixaProgress=(function(){
   }
   function watchedMap(row,ids,legacy){
     var result=Object.assign({},legacy);
-    var explicit=row&&row.piEpisodes||{};
+    var explicit=row&&row.piEpisodes||{}, aliases=Object.create(null);
+    if(row&&/^tt[0-9]+$/.test(row._id)&&row.piTMDB){
+      ids.forEach(function(id){
+        if(id.indexOf(row._id+':')===0)aliases['tmdb:tv:'+row.piTMDB+id.slice(row._id.length)]=id;
+      });
+    }
     (row&&row.piHistory||[]).forEach(function(event){
-      if(date(event.at)&&ids.indexOf(event.video)>=0)result[event.video]=true;
+      var id=aliases[event.video]||event.video;
+      if(date(event.at)&&ids.indexOf(id)>=0)result[id]=true;
+    });
+    Object.keys(aliases).forEach(function(alias){
+      var id=aliases[alias];
+      if(explicit[id]===undefined&&explicit[alias]!==undefined){
+        if(explicit[alias])result[id]=true;
+        else delete result[id];
+      }
     });
     ids.forEach(function(id){
       if(explicit[id]===true)result[id]=true;

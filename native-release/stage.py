@@ -137,6 +137,29 @@ else:
         edit(script, "Build8-iPad-Migration", f'Build{manifest["build"]}-iPad')
         for asset in ("intelligent-discovery.js","mac-taste.js","mac-experience.js","mac-interface.js","mac-interface.css","mac-library.js","ipad-experience.py","ipad-experience.js","ipad-experience.css","ipad-progress.js","episode-reconcile-core.js","mac-reconcile.js","mac-reconcile-store.inc"):
             shutil.copyfile(release / asset, tree / asset)
+        shutil.copyfile(release / "ipad-artwork-scheme.inc", tree / "ipad-artwork-scheme.inc")
+        artwork = tree / "pi/PIArtwork.m"
+        code = artwork.read_text()
+        code = code.replace("void PIArtworkRequest(id value, void (^reply)(id, NSString *))",
+                            "void PIArtworkBytes(id value, void (^reply)(NSData *, NSString *))")
+        code = code.replace('reply(nil, @"Artwork URL unsupported.");',
+                            'dispatch_async(dispatch_get_main_queue(), ^{ reply(nil,nil); });')
+        start = code.index("        NSString *encoded = data.length")
+        end = code.index("\n    };", start)
+        code = code[:start] + """        dispatch_async(dispatch_get_main_queue(), ^{ reply(data,response.MIMEType.lowercaseString); });""" + code[end:]
+        artwork.write_text(code + """
+void PIArtworkRequest(id value, void (^reply)(id, NSString *)) {
+    PIArtworkBytes(value, ^(NSData *data, NSString *mime) {
+        if (!data.length) { reply(nil, @"Thumbnail unavailable."); return; }
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0), ^{
+            NSString *encoded = [NSString stringWithFormat:@"data:%@;base64,%@",mime,[data base64EncodedStringWithOptions:0]];
+            dispatch_async(dispatch_get_main_queue(), ^{ reply(encoded,@""); });
+        });
+    });
+}
+""")
+        header = tree / "pi/PIArtwork.h"
+        header.write_text(header.read_text() + "\nvoid PIArtworkBytes(id value, void (^reply)(NSData *, NSString *));\n")
         import runpy
         runpy.run_path(str(release / "ipad-experience.py"))["update_baseline_test"](tree / "pi/smoke.cjs")
         transport = (release.parent / "pi-macos/desktop.js").read_text().split("var piMacSearch=new Set()", 1)[1]

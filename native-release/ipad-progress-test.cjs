@@ -33,3 +33,10 @@ assert.equal(policy.nextEpisode(season,season[9],seasonWatched),null);
 assert.equal(policy.nextEpisode(season.concat('tt0000001:8:1'),season[9],seasonWatched),'tt0000001:8:1');
 assert.equal(policy.nextEpisode([],season[9],seasonWatched),null);
 console.log('Season counts, explicit overrides, and next released episode boundaries passed.');
+
+const aliasHistory={...history,_id:done._id,type:'series',piTMDB:321,
+  piHistory:[{video:'tmdb:tv:321:7:9',at},{video:'tmdb:tv:999:7:10',at}]};
+assert.equal(policy.watchedMap(aliasHistory,season,{})[season[8]],true);
+assert.equal(policy.watchedMap(aliasHistory,season,{})[season[9]],undefined);
+assert.equal(policy.evidence(aliasHistory,season[8]).watched,true);
+assert.equal(policy.evidence({...aliasHistory,piEpisodes:{[season[8]]:false}},season[8]).watched,false);

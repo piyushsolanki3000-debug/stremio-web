@@ -257,6 +257,11 @@ if platform == "ipad":
                 [self dismissPlayback];
             }
             [self send:@"liteNativePlayback" arguments:@[token, event, @(time), @(duration), @(sequence)]];""")
+    native_main = native_main.replace("@implementation App\n",
+        Path("ipad-artwork-scheme.inc").read_text() + "\n@implementation App\n",1)
+    marker = "    WKWebViewConfiguration *config = [WKWebViewConfiguration new];"
+    assert native_main.count(marker) == 1
+    native_main = native_main.replace(marker, marker + '\n    [config setURLSchemeHandler:[PixaArtworkScheme new] forURLScheme:@"pixa-artwork"];')
     main_path.write_text(native_main)
 if platform == "mac":
     css = Path("mac-interface.css").read_text()
