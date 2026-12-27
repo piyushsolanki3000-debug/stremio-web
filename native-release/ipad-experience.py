@@ -292,7 +292,7 @@ v.addEventListener('seeked',saveLocal);""",1)
     html = html.replace("function piRunSync(){", "function piRunSync(fullHistory){",1)
     html = html.replace("return piSync(config,session);", "return piSync(config,session,fullHistory===true);",1)
     html = html.replace("var saved=piProfile;", """
-var fluidDiagnostics=piSettingsCard('Build 7 Diagnostics');
+var fluidDiagnostics=piSettingsCard('Build 9 Diagnostics');
 piButton(fluidDiagnostics,'Reconcile Available Cloud History',function(){piRunSync(true);});
 var fluidExport=node('textarea','',fluidDiagnostics);
 fluidExport.readOnly=true;fluidExport.hidden=true;
@@ -301,9 +301,10 @@ piButton(fluidDiagnostics,'Prepare Diagnostics Export',function(){
   Promise.all([
     piNativeAsync('artworkStats',null).catch(function(){return null;}),
     piNativeAsync('pendingGet',null).catch(function(){return null;}),
-    piNativeAsync('syncGet',null).catch(function(){return null;})
+    piNativeAsync('syncGet',null).catch(function(){return null;}),
+    piNativeAsync('journalStats',null).catch(function(){return null;})
   ]).then(function(values){
-    fluidExport.value=JSON.stringify(pixaIPad.diagnostics(values[0],values[1],values[2]),null,2);
+    fluidExport.value=JSON.stringify(Object.assign(pixaIPad.diagnostics(values[0],values[1],values[2]),{viewingJournal:values[3]}),null,2);
     fluidExport.hidden=false;fluidExport.focus();fluidExport.select();
   });
 });

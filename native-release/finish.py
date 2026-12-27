@@ -223,7 +223,7 @@ if platform == "ipad":
     store=store.replace("void PIDataRequest(", Path("ipad-journal-store.inc").read_text()+"\nvoid PIDataRequest(",1)
     dispatch = '            else if ([action isEqual:@"libraryGet"])'
     assert store.count(dispatch)==1
-    store=store.replace(dispatch,'''            else if ([@[@"journalGet",@"journalPending",@"journalPut",@"journalRemote",@"journalAck"] containsObject:action ?: @""])
+    store=store.replace(dispatch,'''            else if ([@[@"journalGet",@"journalStats",@"journalPending",@"journalPut",@"journalRemote",@"journalAck"] containsObject:action ?: @""])
                 result=PIJournal(db,action,message[@"value"]);
 '''+dispatch,1)
     marker='            else if ([action isEqual:@"libraryPut"] || [action isEqual:@"libraryRestore"]) {'

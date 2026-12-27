@@ -26,6 +26,7 @@ jobs:
           node native-release/mac-taste-test.cjs
           node native-release/ipad-progress-test.cjs
           python3 native-release/ipad-journal-sql-test.py
+          node native-release/ipad-journal-sync-test.cjs
           node native-release/episode-reconcile-test.cjs
           python3 native-release/stage.py ipad "$RUNNER_TEMP/native-stage"
           npm install --prefix "$RUNNER_TEMP/fixtures" --no-save playwright-core@1.55.0 @electric-sql/pglite@0.3.14

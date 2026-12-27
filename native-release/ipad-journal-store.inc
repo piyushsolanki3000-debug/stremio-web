@@ -3,6 +3,19 @@ static id PIJournal(sqlite3 *db, NSString *action, id value) {
     if (!SQL(db,"CREATE TABLE IF NOT EXISTS viewing_journal (id TEXT PRIMARY KEY NOT NULL, session TEXT NOT NULL, stamp INTEGER NOT NULL, deleted INTEGER NOT NULL, dirty INTEGER NOT NULL, json BLOB NOT NULL);"
                 "CREATE INDEX IF NOT EXISTS viewing_session ON viewing_journal(session,stamp);")) return nil;
     sqlite3_stmt *stmt=NULL;
+    if ([action isEqual:@"journalStats"]) {
+        NSDictionary *stats=nil;
+        const char *query="SELECT COUNT(DISTINCT CASE WHEN deleted=0 THEN session END),"
+            "SUM(CASE WHEN deleted=0 THEN 1 ELSE 0 END),SUM(dirty),"
+            "SUM(CASE WHEN deleted=1 AND id=session THEN 1 ELSE 0 END),"
+            "SUM(CASE WHEN deleted=1 AND id<>session THEN 1 ELSE 0 END) FROM viewing_journal";
+        if(sqlite3_prepare_v2(db,query,-1,&stmt,NULL)==SQLITE_OK&&sqlite3_step(stmt)==SQLITE_ROW)
+            stats=@{@"storedSessions":@(sqlite3_column_int64(stmt,0)),@"storedEvents":@(sqlite3_column_int64(stmt,1)),
+                @"pending":@(sqlite3_column_int64(stmt,2)),@"sessionTombstones":@(sqlite3_column_int64(stmt,3)),
+                @"eventTombstones":@(sqlite3_column_int64(stmt,4))};
+        sqlite3_finalize(stmt);
+        return stats;
+    }
     if ([action isEqual:@"journalGet"] || [action isEqual:@"journalPending"]) {
         BOOL pending=[action isEqual:@"journalPending"];
         NSInteger offset=[value isKindOfClass:NSNumber.class] ? MAX(0,[value integerValue]) : 0;
