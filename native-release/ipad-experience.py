@@ -102,7 +102,7 @@ def adapt(html):
     experience = experience.replace("if(!el('homePanel').hidden&&!window.scrollY&&Date.now()-lastHomeRefresh>30000){lastHomeRefresh=Date.now();buildHome();}", "")
     library = Path("mac-library.js").read_text().replace("  applyMode();piRenderLibraryExtras();",
         "  pixaIPad.librarySearch(piLibraryHeader,dashboard,calendar,function(){return tab;},applyMode);\n  applyMode();piRenderLibraryExtras();")
-    html = html.replace("Dynamic Personalisation & Experience · Build 7", "Project Fluidity & Reliability · iPad Build 10")
+    html = html.replace("Dynamic Personalisation & Experience · Build 7", "Project Fluidity & Reliability · iPad Build 11")
     html = html.replace("meta.id=m.id;", "meta.id=m.id;meta.episodeIdentity=data.external_ids&&data.external_ids.imdb_id;",1)
     html = html.replace("  if(Array.isArray(raw.piHistory)){", """  if(raw.piInferredEpisodes&&typeof raw.piInferredEpisodes==='object'){
     item.piInferredEpisodes={};
@@ -292,7 +292,7 @@ v.addEventListener('seeked',saveLocal);""",1)
     html = html.replace("function piRunSync(){", "function piRunSync(fullHistory){",1)
     html = html.replace("return piSync(config,session);", "return piSync(config,session,fullHistory===true);",1)
     html = html.replace("var saved=piProfile;", """
-var fluidDiagnostics=piSettingsCard('Build 10 Diagnostics');
+var fluidDiagnostics=piSettingsCard('Build 11 Diagnostics');
 piButton(fluidDiagnostics,'Reconcile Available Cloud History',function(){piRunSync(true);});
 var fluidExport=node('textarea','',fluidDiagnostics);
 fluidExport.readOnly=true;fluidExport.hidden=true;
@@ -474,6 +474,31 @@ detail=function(media,prepare){
         "rec.item) {\n    finishCloud(rec, done);",1)
     html = html.replace("    if (el('autoSync').checked) syncProgress(true);\n    done();",
         "    if (event==='closed'||el('autoSync').checked) syncProgress(true);\n    done();",1)
+    # Keep immediate cache reads; avoid serialising the poster index on every load.
+    html = html.replace("var piArtCache=Object.create(null);",
+        """var piArtCache=Object.create(null), pixaPosterFlush=0;
+function pixaFlushPosterIndex(){
+  clearTimeout(pixaPosterFlush);pixaPosterFlush=0;
+  try{localStorage.setItem('piPosterCacheV1',JSON.stringify(piArtCache));}catch(error){}
+}
+window.addEventListener('pagehide',function(){if(pixaPosterFlush)pixaFlushPosterIndex();});
+document.addEventListener('visibilitychange',function(){if(document.hidden&&pixaPosterFlush)pixaFlushPosterIndex();});""",1)
+    needle = "try{localStorage.setItem('piPosterCacheV1',JSON.stringify(piArtCache));}catch(error){}"
+    first = html.index(needle)
+    second = html.index(needle,first+len(needle))
+    html = html[:second]+"if(!pixaPosterFlush)pixaPosterFlush=setTimeout(pixaFlushPosterIndex,350);"+html[second+len(needle):]
+    html = html.replace("image.piEnqueuePoster=function(){", "image.piEnqueuePoster=function(prefetch){",1)
+    html = html.replace("if(bounds.bottom>0&&bounds.top<window.innerHeight)piArtJobs.unshift(job);",
+        "if(!prefetch&&bounds.bottom>0&&bounds.top<window.innerHeight)piArtJobs.unshift(job);",1)
+    html = html.replace("if(entry.target.piEnqueuePoster)entry.target.piEnqueuePoster();",
+        "if(entry.target.piEnqueuePoster){entry.target.piEnqueuePoster();pixaIPad.warmShelf(entry.target);}",1)
+    html = html.replace("    if(bounds.width>0&&bounds.height>0&&bounds.bottom>0&&bounds.top<window.innerHeight)image.piEnqueuePoster();\n    else {",
+        """    {
+      // Observe the real clipped viewport even when a tile has a vertical bounding box.
+""",1)
+    html = html.replace("function closeNativePlayback() {", "function closeNativePlayback() {\n  if(playingRecord&&playingRecord.native&&playingRecord.native.phase!=='closed')pixaIPad.phase('playerClose');",1)
+    html = html.replace("  if(event==='closed'&&!rec.offline&&!el('player').hidden){",
+        "  if(event==='closed')pixaIPad.phase('playerClose');\n  if(event==='closed'&&!rec.offline&&!el('player').hidden){",1)
     js = "\n".join(Path(name).read_text() for name in ("ipad-progress.js","ipad-journal.js","ipad-experience.js","ipad-home-presentation.js","ipad-cast-page.js","ipad-search-transport.js","intelligent-discovery.js","mac-taste.js"))
     js += "\nfunction actorProfile(person,parent,media){pixaCast.open(person,parent,media);}"
     js += "\n"+experience+"\n"+interface+"\n"+library+"\n"+Path("episode-reconcile-core.js").read_text()+"\n"+Path("mac-reconcile.js").read_text()
