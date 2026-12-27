@@ -1,0 +1,39 @@
+# Pixa 0.7.2 Independence Phase 2
+
+## Accepted rollback builds
+
+| Platform | Revision | Rollback tag | CI artifact |
+| --- | --- | --- | --- |
+| iPad 0.7.1 Build 11 | `fc273e5dc308261941b0c8d4a782ce871f6cd2b8` | `pixa-ipad-v0.7.1-build11-candidate` | [ARM64 IPA](https://github.com/piyushsolanki3000-debug/stremio-web/actions/runs/52100638529/artifacts/17971874165) |
+| Mac 0.7.1 Build 8 | `4abdb20d985b27f11116cfa03650d1be3a0613f2` | `pixa-mac-v0.7.1-build8-candidate` | [Apple Silicon DMG](https://github.com/piyushsolanki3000-debug/stremio-web/actions/runs/52103256368/artifacts/17974011269) |
+| iPhone 0.7.1 Build 3 | `d3dd5c08097a620017852a401b1ee455b2b4b775` | `pixa-iphone-v0.7.1-build3-candidate` | [ARM64 IPA](https://github.com/piyushsolanki3000-debug/stremio-web/actions/runs/52134322446/artifacts/17985797169) |
+
+The shared branch descends from all three checked revisions. `pixa-independence-phase2-baseline` points to the accepted iPhone layout source, whose ancestry includes the Mac and iPad baselines. The independent web preview has a separate local branch, `pixa-independence-v0.7.2-web`, from `0bcfd964`. The web deployment was left in place.
+
+## Candidate changes
+
+- An on-by-default English audio preference applies at playback startup. AVPlayer uses the audible media selection group. VLC receives its language preference through the media options. Supported browser engines use the media element’s audio tracks. An unavailable English track leaves the selected/default track in place. Existing audio controls continue to allow manual selection.
+- Provider destinations use the configured region and the provider IDs returned by TMDB. Discover requests specify flat-rate offers. A bounded second check verifies that the same provider ID occurs specifically in that title’s regional `flatrate` offers. This rejects a rental from the chosen provider when another provider has the subscription offer. Apple TV+ subscription ID 350 is distinct from Apple TV store ID 2. Prime Video regional entries are matched by their actual returned ID rather than by the Amazon name. TMDB/JustWatch catalogue metadata can lag actual availability, including offer changes and account tiers.
+- Episode, season and bulk watched actions update lifetime decisions through the same local repository as title actions. They leave the session journal alone. A completed active episode can advance to an eligible released successor. Existing Download controls are still available.
+- Packaged native shells remove the legacy Trakt automation script and native account bridge endpoints. Authenticated migration forms were replaced by the existing offline JSON import route. Legacy fallback code and residual source references still require audit, particularly in the standalone Lite source and optional metadata/artwork adapters. No production account or SQL changes were applied.
+- Shared sanitization preserves qualifying legacy history and explicit episode statuses beyond the former 1,000 and 1,500 caps. The existing journal holds individually indexed viewing events and tombstones. Legacy title rows still have the 256 KiB compatibility ceiling. A larger legacy row requires a reversible move to individual records. The new journal indexes are additive and keep the same SQLite user version.
+
+## iPad playback stutter
+
+The Build 11-derived path schedules native progress writes at approximately five-second intervals during active playback. Each checkpoint previously fetched all saved titles over the WebKit bridge, then the write adapter fetched the entire set again to preserve existing metadata. The indexed title lookup reduces both requests to the active title. SQLite writes, the durable pending queue, and the existing pause, seek, and close checkpoints remain in use. Catalogue offer lookups start at most three requests concurrently and pause dispatch while native playback is isolated. A cloud merge still compares the expected local state, but writes only incoming title rows that actually changed.
+
+This is a source-level finding, not a measurement of frame pacing on the A7. Existing Playback Diagnostics can distinguish buffering from dropped frames and identifies AVPlayer or VLC. Decoder choice, resolution, subtitles, audio sync settings and playback controls were retained. Compare Build 11 and the candidate on the same source, codec, resolution, network, brightness and subtitle settings. Repeat with a downloaded copy. Record engine, buffering events, ongoing buffering seconds, dropped frames, and whether stutter coincides with periodic progress saves, credit overlays or track changes. The historical power-consumption target requires a controlled device run.
+
+## Data recovery and remaining release gates
+
+Keep signed rollback installers and export the existing personal-data file before installing. The currently available schema 1 export is a library and preference backup. It does not include the independent session journal. Treat it as a partial backup until a journal-inclusive round trip is verified. Configuration transfer remains separate. Reuse the same signing identity and bundle ID for upgrades. On iOS, install in place with the existing Sideloadly settings.
+
+The remaining work is to migrate oversized legacy data into indexed records with mixed-version compatibility, finish the legacy service audit, and implement streaming, versioned journal export/restore and user-approved automatic backup retention. Keep changes additive. Preserve original dates and unresolved imported records. Plan the new import as validate, preview, save pre-restore snapshot, then atomically apply. Repeated delivery must be idempotent. No production migration should be applied before isolated fixtures and rollback are verified.
+
+## Physical acceptance
+
+1. Upgrade a populated iPad Build 11 installation in place and check library, history, likes, downloads and account settings. Compare cold and cached startup, artwork scrolling and cast navigation.
+2. Play known dual-audio AVPlayer MP4 and VLC MKV samples. Check English default, source default with no English, preference disabled, manual selection, subtitles, resume, credits and exit. Repeat the stutter comparison above.
+3. Check Apple TV+ and Prime Video in the configured catalogue region against known included and rental-only titles. Confirm rental titles still appear in ordinary Search.
+4. Mark an episode and a season watched and unwatched while offline. Confirm existing partial progress on unrelated episodes and Download still work. Reopen and sync between upgraded devices. Verify journal counts, dates and existing historical records.
+5. Validate automatic backup generations, a large export and a complete journal restore on a separate profile once those features are implemented. Use a prepared backup to validate rollback. Verify Mac and iPhone accepted layouts, icons, downloads and playback independently.
