@@ -349,6 +349,40 @@ const {webkit, chromium}=require('playwright-core');
     assert.equal(await page.locator('#homeCatalogs').evaluate(node=>node.firstChild===window.fixtureHomeShell),true);
     assert.ok(Math.abs(await page.evaluate(()=>window.scrollY)-previous)<5);
     assert.equal(await page.evaluate(()=>window.pixaFixture.warm()),777);
+    const stableFilmography = await page.evaluate(async ()=>{
+      const modal=document.createElement('div');
+      modal.className='actorPanel';
+      modal.style.cssText='position:fixed;top:45px;left:0;width:560px;height:420px;overflow:auto;z-index:100000';
+      const titles=document.createElement('div');
+      titles.className='actorTitles';
+      modal.appendChild(titles);document.body.appendChild(modal);
+      const frame=document.createElement('span');
+      frame.className='piArtFrame';
+      const card=document.createElement('button');
+      card.className='actorTitle';card.appendChild(frame);titles.appendChild(card);
+      const poster=document.createElement('img');frame.appendChild(poster);
+      const spacer=document.createElement('div');
+      spacer.style.height='5000px';titles.appendChild(spacer);
+      try {
+        await new Promise((resolve,reject)=>{
+          poster.onload=resolve;poster.onerror=reject;
+          poster.src='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="3000" height="3000"/>');
+        });
+        poster.pixaArtURL='https://image.tmdb.org/t/p/w342/actor-retention.svg';
+        pixaIPad.track(poster);
+        const source=poster.getAttribute('src');
+        for(let pass=0;pass<10;pass++){
+          modal.scrollTop=4200;
+          await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+          pixaIPad.trimArtwork(false);
+          modal.scrollTop=0;
+          await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+          if(poster.getAttribute('src')!==source||poster.getBoundingClientRect().height<150)return false;
+        }
+        return true;
+      } finally {modal.remove();pixaIPad.trimArtwork(false);}
+    });
+    assert.equal(stableFilmography,true,'Filmography poster retains its source and dimensions over ten scroll round trips');
     const reclaimed=await page.evaluate(()=>new Promise((resolve,reject)=>{
       const timeout=setTimeout(()=>reject(new Error('Artwork fixture did not load.')),3500);
       const image=document.createElement('img');

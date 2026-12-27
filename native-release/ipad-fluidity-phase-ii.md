@@ -1,0 +1,24 @@
+# Pixa v0.7.1 iPad Build 5 · Project Fluidity Phase II
+
+## Baseline and recovery
+
+Build 4 passed CI at `31c1c8c460b435650ff9c721e560f96b4a6f0f02`. Keep the existing rollback tag `pixa-ipad-v0.7.1-build4-fluidity` and [Build 4 IPA](https://github.com/piyushsolanki3000-debug/stremio-web/actions/runs/52053966364/artifacts/17953816201). Build 4 SHA-256 is `929b693127282f9fc735701124cbce4414042fdf46a08b1b91e637a642a9be6b`. The starting checkout also included the Build 4 handover commit. The legacy comparator is `pre-independence-stable-ipad-v0.5.2-build59` at `139793ce066c9c920962e3cf5859bf967771bae3`.
+
+## Changelog and investigation
+
+- **FL-070**. Added 22 CSS pixels ahead of the navigation rail at standard iPad widths, with 12 pixels at narrow widths. Existing touch targets and media selector remain.
+- **FL-071–077**. v0.5.2 let the browser lazy-load direct artwork URLs; Build 4 routes TMDB artwork through a coalesced native cache, payload validation, Base64 and WebKit decode. Build 4 evicted connected poster sources during scrolling when estimated decoded cost exceeded 24 MiB. This is a concrete source-reload path and could expose WebKit paint issues. The physical partial-image failure itself requires reproduction on iOS 12. Build 5 protects open filmographies from normal eviction, widens nearby retention on ordinary shelves, hides deliberately reclaimed placeholders, and sends additional TMDB artwork through the bounded queue. UIKit memory warnings still reclaim off-screen images. Native cache keys, existing cache directory, resolution paths, validation and 300 MiB disk cap carry forward. The 24 MiB limit is a soft estimate for the ordinary views; an open filmography can temporarily exceed it. WebKit owns actual decoded images. Native Base64 transport and full cold-start profiling remain follow-up work.
+- **FL-078–086**. Season counts and episode lists previously used the encoded legacy bitmap while the progress bar also used explicit local episode records. The watch-state resolver now combines bitmap, dated episode events and explicit overrides. Verified credits and the guarded duration fallback can complete during native playback; custom playback shares the guarded completion policy. Final completion no longer waits for series metadata before it can be written. Next episode uses the existing released regular-episode list when available; without that metadata the episode is saved as completed and no successor is guessed. An explicit false state overrides old dated evidence in the display. Build 4 rewatch ordering, stale-progress protection and conservative repair tools carry forward. Existing per-engine Next Episode controls and autoplay carry forward. Full runtime validation of both engines and cross-device conflict cases remains outstanding.
+- **FL-087**. Further TMDB artwork uses the existing playback-aware queue. In-flight artwork can finish. Progress saves and sync stay available. Decoder configuration, format support and player controls are unchanged. Thermal, resource-release and battery comparisons require the physical device.
+
+## Verification and acceptance
+
+The release CI runs the existing WebKit shell and database regression suite plus new pure tests covering historical episode overrides, season counts and released successor/finale boundaries. The local filmography retention fixture exercises ten scroll round trips with synthetic artwork and checks DOM source and geometry. It cannot detect a legacy GPU painting failure. No Simulator or physical iPad result is implied.
+
+1. Back up personal data. Install over the existing app with the original Sideloadly signing identity and bundle identifier.
+2. Compare Build 4, Build 5 and the legacy app on the same iPad. Time cold, cached and offline Home startup. Rotate and verify header spacing and the media selector. Revisit Home, Library, Search, Settings and Downloads.
+3. Open Kaley Cuoco and large filmographies from The Big Bang Theory and The Good Doctor. Use Show More Titles. Scroll away and back at least ten times. Inspect full poster pixels, white flashes and memory pressure recovery.
+4. Use an isolated profile to compare Good Doctor S7 E7–E10 in the title and player lists. Check verified credits, natural ending, closing during credits, restart and offline sync. Confirm finale history remains and Continue Watching clears. Try a later released season, specials, an unreleased season, manual unwatched and deliberate rewatch.
+5. Compare both engines with the same 1080p source, brightness, subtitles and audio configuration for sustained playback. Record battery and thermal behaviour. The 9.5–11% hourly battery figure is a target.
+
+Continue from `pixa-ipad-fluidity-build5`. Packaging and regression jobs are in [Actions run 52058374464](https://github.com/piyushsolanki3000-debug/stremio-web/actions/runs/52058374464).
