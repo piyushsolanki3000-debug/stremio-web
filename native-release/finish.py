@@ -53,7 +53,7 @@ if platform == "ipad":
     html = html.replace("resumeVideo:row.state.video_id,quickResume:true", "resumeVideo:row.state.video_id,quickResume:false")
 
 html = re.sub(r"Version 0\.\d+\.\d+ · Project Independence · [^<]{1,70}(?=</small>)",
-              'Version 0.7.1 · Dynamic Personalisation & Experience · Build 7', html)
+              f"Version {manifest['version']} · Dynamic Personalisation & Experience · Build 7", html)
 html = html.replace("Stremio Lite PI", "Pixa").replace("Stremio Lite Home", "Pixa Home")
 html = html.replace("<h1>Stremio Lite</h1>", "<h1>Pixa</h1>").replace(" Stremio Lite</a>", " Pixa</a>")
 html = html.replace("<title>Stremio Lite</title>", "<title>Pixa</title>")
@@ -242,6 +242,7 @@ if platform in ("mac", "ipad", "iphone"):
 if platform in ("mac","ipad","iphone"):
     import runpy
     html=runpy.run_path("ipad-experience.py")["adapt"](html,platform,settings.get("build",manifest["build"]))
+    html = html.replace("Project Fluidity & Reliability ·", "Project Independence Phase 2 ·")
     shell.write_text(html)
     store_path=generated / "PIStore.m"
     store=store_path.read_text()
