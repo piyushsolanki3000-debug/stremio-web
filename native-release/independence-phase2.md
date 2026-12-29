@@ -76,8 +76,8 @@ For this optional Smart Auto mode, use the device-specific source order below. A
 - Mac: MP4 4K, MP4 1080p, MKV 4K, MKV 1080p. Keep 720p available through manual source selection.
 - iPhone proposed default: MP4 1080p, MP4 720p, MKV 1080p, MKV 720p. Leave 4K available for manual selection on compatible devices.
 
-## Queued for the next iPad release — Home startup and shelf loading
+## Queued for the next iPad release — Restore visible Home at startup
 
-Restore the last valid Home snapshot before the full local library read finishes. Apply local progress and catalogue changes in place afterward. Within a Home visit, prepare the visible shelves first, then prefetch successive shelves ahead of vertical scrolling in bounded batches. Start preparing upcoming shelves before they enter the viewport. Keep cached shelf contents visible during refresh and preserve scroll positions. A horizontal swipe should browse the shelf's prepared titles and must not itself trigger a new Home catalogue page request. Keep explicit browsing into a category available for more results.
+On launch, show the first screen of the last valid Home snapshot before the full library read finishes. Use the cached media and artwork immediately when available. Keep the cached view visible while local progress and catalogue data refresh asynchronously. Update only changed media or progress in place, preserving category selection, shelf definitions and order, vertical loading beyond the first screen, horizontal scrolling and pagination, and scroll positions. Avoid showing a retrieving screen over usable cached content.
 
-Verify cached and offline launches on iPad mini 2, separate local-read and first-render timings, and check request counts during both scroll directions. Preserve the existing artwork cache and personal-data logic.
+Verify populated and offline startup on iPad mini 2. Measure time to visible Home and confirm a refresh changes only the affected entries. Cover first launch without a snapshot and unchanged category and scrolling behavior.
