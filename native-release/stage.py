@@ -45,6 +45,23 @@ if platform == "ipad":
          "var path = (st.url || '').split(/[?#]/)[0];\n  try { path = decodeURIComponent(path); } catch (e) {}")
     edit("native/lite-native.js", "formatFrom(st.container||hints.container) || formatFrom(hints.filename)",
          "formatFrom(st.container||hints.container) || formatFrom(st.mimeType||hints.mimeType) || formatFrom(hints.filename)")
+    # Keep direct filenames and MIME declarations ahead of provider marketing labels.
+    edit("native/lite-native.js", "formatFrom(label.replace(path, ''))",
+         "formatFrom(st.filename||st.fileName||hints.fileName) || formatFrom(label.replace(path, ''))")
+    edit("native/lite-native.js", "var height = 0, matched;",
+         "var height = Number(st.height||hints.height)||0, matched;")
+    edit("native/lite-native.js", "var dimensions = /\\b\\d{2,5}\\s*[x×]\\s*(\\d{2,5})",
+         "var dimensions = /\\b(\\d{2,5})\\s*[x×]\\s*(\\d{2,5})")
+    edit("native/lite-native.js", "while ((matched = dimensions.exec(label))) height = Math.max(height, Number(matched[1] || matched[2] || matched[3]));",
+         "while ((matched = dimensions.exec(label))) {\n"
+         "    var width=Number(matched[1]), pixels=Number(matched[2]);\n"
+         "    var tier=width===1920&&pixels<=1080?1080:width===1280&&pixels<=720?720:pixels;\n"
+         "    height=Math.max(height,tier||Number(matched[3]||matched[4]));\n"
+         "  }")
+    edit("native/bundle-lite.py", '||b.score-a.score:b.score-a.score});")',
+         '||b.score-a.score:b.score-a.score});if(!autoCancelled)pixaShowSourceDecision(available,autoCount,nativeSaverEnabled);")')
+    edit("native/bundle-lite.py", 'if(nativeSaverEnabled&&!available.length){if(pending>0){autoWaiting=true;return}liteShowSources();',
+         'if(nativeSaverEnabled&&!available.length){if(pending>0){autoWaiting=true;return}if(!autoCancelled)pixaShowSourceDecision(available,autoCount,true);liteShowSources();')
 if platform == "mac":
     edit("native/lite-native.js", "  var unsupported = ", "  if (/\\b(?:4k|2160p?|uhd)\\b/i.test(label)) height = Math.max(height, 2160);\n  var unsupported = ")
 shutil.copyfile(release / "pixa-source-priority.js", tree / "pixa-source-priority.js")

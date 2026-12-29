@@ -39,22 +39,31 @@ if(process.argv[2]){
   assert.ok(start>=0);
   const end=html.indexOf('var more=node(',start);
   const attempt=html.slice(start,end);
+  const sourceStart=html.indexOf('function nativeSource(st)');
+  const sourceEnd=html.indexOf('function nativeSourceRank',sourceStart);
+  const classify=vm.runInNewContext(html.slice(sourceStart,sourceEnd)+'\nnativeSource');
+  const cropped=classify({url:'https://fixture.invalid/opaque',filename:'Example.mp4',title:'1920x800'});
+  assert.equal(cropped.format,'mp4');
+  assert.equal(cropped.height,1080);
   const selected=[];
   const fixture={
     pending:1,autoCount:0,autoCancelled:false,nativeSaverEnabled:false,
     autoRec:null,playingRecord:null,nativeUIKitOnline:false,d:{contains:()=>true},batch:{},
-    el:()=>({checked:true}),setTimeout:()=>0,pref:()=>true
+    el:()=>({checked:true}),setTimeout:()=>0,localStorage:{getItem:()=>null},pixaSourceStatus:{textContent:''}
   };
   fixture.autoChoices=[{format:'mkv',height:1080,score:1000,start:()=>selected.push('mkv')}];
   vm.createContext(fixture);
-  vm.runInContext(priority.split('var pixaMP4Setting')[0]+attempt+'\nattempt();',fixture);
+  vm.runInContext(priority.replaceAll('__PIXA_PLATFORM__','ipad').split('var pixaMP4Setting')[0]+attempt+'\nattempt();',fixture);
   assert.equal(fixture.autoWaiting,true);
   assert.deepEqual(selected,[]);
   fixture.autoChoices.push({format:'mp4',height:720,score:1,start:()=>selected.push('mp4')});
   fixture.pending=0;
   vm.runInContext('attempt();',fixture);
   assert.deepEqual(selected,['mp4']);
+  assert.match(fixture.pixaSourceStatus.textContent,/MP4 720p.*1 eligible MP4/);
   vm.runInContext('attempt();',fixture);
   assert.deepEqual(selected,['mp4','mkv']);
+  fixture.localStorage.getItem=()=> 'false';
+  assert.equal(vm.runInContext('pixaMP4First()',fixture),false);
   console.log('Generated iPad Smart Auto waits for the MP4 provider and keeps MKV as fallback.');
 }
