@@ -63,6 +63,13 @@ if platform == "ipad":
     edit("native/bundle-lite.py", 'if(nativeSaverEnabled&&!available.length){if(pending>0){autoWaiting=true;return}liteShowSources();',
          'if(nativeSaverEnabled&&!available.length){if(pending>0){autoWaiting=true;return}if(!autoCancelled)pixaShowSourceDecision(available,autoCount,true);liteShowSources();')
 if platform == "mac":
+    shutil.copyfile(release / "mac-source-clarity.js", tree / "mac-source-clarity.js")
+    edit("native/bundle-lite.py", "format:info.format,height:info.height,saverEligible:",
+         "format:info.format,height:info.height,videoEvidence:pixaMacVideoEvidence(st),saverEligible:")
+    edit("native/bundle-lite.py", "pending>0&&pixaMP4First()&&!available.some(function(c){return pixaSourceTier(c)===0})",
+         "pending>0&&pixaMP4First()&&(pixaMacClarityEnabled()||!available.some(function(c){return pixaSourceTier(c)===0}))")
+    edit("native/bundle-lite.py", '||b.score-a.score:b.score-a.score});")',
+         '||b.score-a.score:b.score-a.score});if(pixaMacClarityEnabled())pixaMacPreferComparableEncode(available);")')
     edit("native/lite-native.js", "  var unsupported = ", "  if (/\\b(?:4k|2160p?|uhd)\\b/i.test(label)) height = Math.max(height, 2160);\n  var unsupported = ")
 shutil.copyfile(release / "pixa-source-priority.js", tree / "pixa-source-priority.js")
 shutil.copyfile(release / "pixa-playback-checkin.js", tree / "pixa-playback-checkin.js")
