@@ -65,3 +65,7 @@ Inside a decade page, put compact Genre and Year dropdowns side by side on the r
 Focus on battery drain during VLC video playback, particularly direct MKV playback on iPad mini 2. VLC already requests hardware-assisted decoding. Verify the actual decoder and profile avoidable timer, bridge, rendering, and background workload before changing playback settings. Preserve video quality, supported codecs, subtitles and subtitle sync, multi-audio, seeking, controls, playback progress, and offline downloads. Leave AVPlayer and idle browsing outside this work.
 
 Compare the current build and candidate on a physical device using the same media, brightness, audio, and network conditions. Measure battery drain per hour, dropped frames, buffering, and thermal behavior. Include downloaded and streamed MKV samples where practical. Keep changes only if they preserve playback behavior and show a measurable benefit.
+
+## Queued for the next releases — Prefer MP4 with VLC fallback
+
+Add an optional playback setting on iPad, iPhone, and Mac that ranks compatible MP4 sources first for automatic playback and falls back to an eligible VLC source when no MP4 can play. Preserve existing quality and compatibility choices, embedded subtitle requirements, MKV support, manual source selection, and the separate strict Battery Saver mode. Test MP4 available, MP4 unavailable or failing, MKV support disabled, and manual selection.
