@@ -69,3 +69,9 @@ Compare the current build and candidate on a physical device using the same medi
 ## Queued for the next releases — Prefer MP4 with VLC fallback
 
 Add an optional playback setting on iPad, iPhone, and Mac that ranks compatible MP4 sources first for automatic playback and falls back to an eligible VLC source when no MP4 can play. Preserve existing quality and compatibility choices, embedded subtitle requirements, MKV support, manual source selection, and the separate strict Battery Saver mode. Test MP4 available, MP4 unavailable or failing, MKV support disabled, and manual selection.
+
+For this optional Smart Auto mode, use the device-specific source order below. Advance when a tier has no compatible source or its candidates fail to play.
+
+- iPad: MP4 1080p, MP4 720p, MKV 1080p, MKV 720p.
+- Mac: MP4 4K, MP4 1080p, MKV 4K, MKV 1080p. Keep 720p available through manual source selection.
+- iPhone proposed default: MP4 1080p, MP4 720p, MKV 1080p, MKV 720p. Leave 4K available for manual selection on compatible devices.
