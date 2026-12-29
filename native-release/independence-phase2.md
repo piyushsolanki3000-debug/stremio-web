@@ -83,3 +83,11 @@ On launch, show the first screen of the last valid Home snapshot before the full
 Verify populated and offline startup on iPad mini 2. Measure time to visible Home and confirm a refresh changes only the affected entries. Cover first launch without a snapshot and unchanged category and scrolling behavior.
 
 Make cached startup reversible from iPad Settings. Default to showing cached Home first, with an option to restore the previous fresh-load behavior that clears Home and waits for it to load again. Persist the choice locally and apply it on the next launch. Switching modes must preserve personal data, category rules, and horizontal scrolling behavior.
+
+## Playback and discovery candidate checkpoint
+
+The native candidate is built from `a7e5d19f` on `pixa-next-release` ([Actions run](https://github.com/piyushsolanki3000-debug/stremio-web/actions/runs/52477902480)). Build numbers are iPad 3, iPhone 2, and Mac 2 at version 0.7.2.
+
+This checkpoint includes the optional format-and-resolution order for Smart Auto, default English track selection on iPad as well as Mac and iPhone, high-confidence external subtitle auto-selection with the best available result labeled, and combined genre and year filtering in decade hubs. It preserves the iPad rollback's playback checkpoint path and existing Battery Saver eligibility rules.
+
+Still open for the full release are Watch History clearing across devices, the two-viewing retention rule, the playback check-in, embedded subtitle appearance controls, reversible iPad cached Home startup, and VLC battery profiling and physical validation. Portable journal backup/restore and oversized legacy record migration also remain open. Keep the previous installers available and leave production data and the web deployment untouched.
