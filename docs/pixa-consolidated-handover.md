@@ -13,7 +13,7 @@ The development branch is `pixa-consolidated-next`, based on `3b2e771c`. The rol
 
 ## Verification and remaining work
 
-Focused discovery, playback check-in, progress, journal sync, cloud sync, and staged native Skip Intro fixture checks passed locally. Native Apple compilation, installable artifacts and device validation are pending. Prior Chromium runs had a timeout waiting for the Netflix provider tile; rerun the generated shell and inspect provider setup before packaging.
+Focused discovery, playback check-in, progress, journal sync, cloud sync, and staged native Skip Intro fixture checks passed locally. Native Apple compilation, installable artifacts and device validation are pending. The generated iPad Chromium shell passed provider, offline Home, journal, filmography and credits-handoff checks. The preceding run had used an unfinished staging directory. Browser timings are fixture results only.
 
 Complete two-view journal retention per media identity, embedded subtitle styling parity, and complete journal backup and recovery. Audit the other Phase 2 requirements against the latest accepted source before labeling the release complete. Verify legacy credential isolation, subscription filtering, English audio and the working decade dropdowns. VLC battery-efficiency work remains deferred.
 
