@@ -215,3 +215,7 @@ body #pixaMacDestination .pixaFilterSummary {
   font-size: 12px;
 }
 body #pixaMacDestination .pixaFilterSummary:empty { display: none; }
+
+.pixaDecadeHeader { display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px; }
+.pixaDecadeFilters { display:flex;flex-wrap:wrap;gap:6px;margin-left:auto; }
+.pixaDecadeFilters select { max-width:155px; }

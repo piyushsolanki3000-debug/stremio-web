@@ -19,9 +19,10 @@ plist.write_bytes(plistlib.dumps(info))
 shell = resources / "Lite/index.html"
 html = shell.read_text()
 # A manual track selection owns the rest of this playback occurrence.
-if not settings.get("playbackBaseline"):
-    html = html.replace("    liteStopAutoSync();\n    tracks[index].enabled=true;",
-        "    liteStopAutoSync();\n    if(playingRecord)playingRecord.pixaAudioSelected=true;\n    tracks[index].enabled=true;",1)
+html = html.replace("    liteStopAutoSync();\n    tracks[index].enabled=true;",
+    "    liteStopAutoSync();\n    if(playingRecord)playingRecord.pixaAudioSelected=true;\n    tracks[index].enabled=true;",1)
+source_priority = Path("pixa-source-priority.js").read_text().replace("__PIXA_PLATFORM__", platform)
+html = html.replace("var saved=piProfile;", source_priority + "\nvar saved=piProfile;", 1)
 # Remove the legacy OAuth/scrobbling script while retaining the shared artwork setup.
 legacy = html.index("(function(){\nvar client=")
 start = html.index("})();", html.index("restoreSyncPrefs();setTimeout", legacy))

@@ -10,10 +10,8 @@ function pixaSelectBrowserAudio(){
   english.enabled=true;
   Array.prototype.forEach.call(tracks,function(track){if(track!==english)track.enabled=false;});
 }
-if(typeof pixaLegacyPlayback==='undefined'){
-  v.addEventListener('loadedmetadata',pixaSelectBrowserAudio);
-  if(v.audioTracks&&v.audioTracks.addEventListener)v.audioTracks.addEventListener('addtrack',pixaSelectBrowserAudio);
-}
+v.addEventListener('loadedmetadata',pixaSelectBrowserAudio);
+if(v.audioTracks&&v.audioTracks.addEventListener)v.audioTracks.addEventListener('addtrack',pixaSelectBrowserAudio);
 function pixaSettings(){return pref('pixaDiscoveryV1',{})||{};}
 function pixaSetting(key,fallback){
   var entry=pixaSettings()[key];
@@ -585,9 +583,7 @@ var pixaPreviousMode=piLibraryMode;
 piLibraryMode=function(liked){pixaPreviousMode(liked);pixaLibraryView();};
 pixaLibraryView();
 
-if(typeof pixaLegacyPlayback==='undefined'){
-  var pixaAudioSettings=piSettingsCard('Audio');
-  pixaCheck(pixaAudioSettings,'Prefer English Audio',litePreferEnglishAudio(),function(on){
-    putPref('pixaDisableEnglishAudio',!on);
-  });
-}
+var pixaAudioSettings=piSettingsCard('Audio');
+pixaCheck(pixaAudioSettings,'Prefer English Audio',litePreferEnglishAudio(),function(on){
+  putPref('pixaDisableEnglishAudio',!on);
+});

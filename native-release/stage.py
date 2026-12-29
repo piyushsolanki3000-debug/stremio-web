@@ -23,7 +23,7 @@ def edit(path, before, after):
     path.write_text(text.replace(before, after))
 
 shutil.copyfile(release / "brand/Pixa-App-Icon.png", tree / "pi/AppIcon.png")
-for shared in ("cloud.js", "independence.js", "presentation.js", "collections.js", "discovery-core.js", "discovery-ui.js"):
+for shared in ("cloud.js", "independence.js", "presentation.js", "collections.js", "discovery-core.js", "discovery-ui.js", "subtitles.js"):
     shutil.copyfile(release.parent / "pi" / shared, tree / "pi" / shared)
 if settings.get("playbackBaseline"):
     independence = tree / "pi/independence.js"
@@ -31,6 +31,18 @@ if settings.get("playbackBaseline"):
 edit("pi/adapt.py", 'Path("pi/independence.js").read_text()', 'Path("pi/discovery-core.js").read_text() + "\\n" + Path("pi/independence.js").read_text()')
 edit("pi/adapt.py", 'Path("pi/collections.js").read_text() +', 'Path("pi/collections.js").read_text() + "\\n" + Path("pi/discovery-ui.js").read_text() +')
 
+# Keep the normal ranking intact unless the user enables MP4-first Smart Auto.
+edit("native/bundle-lite.py", 'format:info.format,saverEligible:', 'format:info.format,height:info.height,saverEligible:')
+edit("native/bundle-lite.py", '"available.sort(function(a,b){return b.score-a.score});")',
+     '"if(pending>0&&pixaMP4First()&&!nativeSaverEnabled){autoWaiting=true;return}"'
+     '"if(pixaMP4First()&&!nativeSaverEnabled)available=available.filter(function(c){return pixaSourceTier(c)>=0});"'
+     '"available.sort(function(a,b){return pixaMP4First()&&!nativeSaverEnabled?pixaSourceTier(a)-pixaSourceTier(b)||b.score-a.score:b.score-a.score});")')
+edit("native/bundle-lite.py", 'replace("var c=autoChoices.shift();autoCount++;"',
+     'replace("autoCount>=3||!autoChoices.length", "(autoCount>=3&&(!pixaMP4First()||nativeSaverEnabled))||!available.length")\n'
+     'replace("var c=autoChoices.shift();autoCount++;"')
+if platform == "mac":
+    edit("native/lite-native.js", "  var unsupported = ", "  if (/\\b(?:4k|2160p?|uhd)\\b/i.test(label)) height = Math.max(height, 2160);\n  var unsupported = ")
+shutil.copyfile(release / "pixa-source-priority.js", tree / "pixa-source-priority.js")
 shutil.copyfile(release / "finish.py", tree / "pixa-finish.py")
 shutil.copyfile(release / "release.json", tree / "pixa-release.json")
 
@@ -73,12 +85,12 @@ if platform != "mac":
 
 art.write_text(updated)
 
-if not settings.get("playbackBaseline"):
-    for name in ("SLPlayer.h", "SLPlayer.m", "main.m", "lite-native.js"):
-        patch = release / ("audio-" + name + ".inc")
-        if patch.exists():
-            for before, after in json.loads(patch.read_text()):
-                edit("native/" + name, before, after)
+for name in ("SLPlayer.h", "SLPlayer.m", "main.m", "lite-native.js"):
+    patch = release / ("audio-" + name + ".inc")
+    if patch.exists():
+        for before, after in json.loads(patch.read_text()):
+            edit("native/" + name, before, after)
+
 
 
 edit("native/main.m", 'if ([event isEqual:@"progress"] || [event hasPrefix:@"seek"]',

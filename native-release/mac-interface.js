@@ -319,9 +319,48 @@
     });
     return Object.assign({},collection,{name:suffix,path:base[0]+'?'+params.toString()});
   }
+  function decadeControls(parent,collection,host,render){
+    var heading=parent.querySelector('.pixaDestinationTitle');
+    var header=node('div','',parent);
+    header.className='pixaDecadeHeader';
+    parent.insertBefore(header,heading);
+    header.appendChild(heading);
+    var filters=node('div','',header);filters.className='pixaDecadeFilters';
+    var genre=node('select','',filters), year=node('select','',filters);
+    genre.setAttribute('aria-label','Genre');year.setAttribute('aria-label','Year');
+    node('option','All genres',genre).value='';
+    node('option','All years',year).value='';
+    var start=collection.decade===1970?1874:collection.decade;
+    for(var value=collection.decade+9;value>=start;value--)node('option',String(value),year).value=value;
+    var type=collection.kind==='tv'?'series':'movie';
+    function choices(list){
+      list.forEach(function(entry){node('option',entry.name,genre).value=entry.id;});
+    }
+    if(tmdbGenreLists[type])choices(tmdbGenreLists[type]);
+    else tmdb('genre/'+collection.kind+'/list',function(error,data){
+      if(!error&&filters.isConnected&&data&&Array.isArray(data.genres))choices(data.genres);
+    });
+    function apply(){
+      var patch={};
+      if(genre.value)patch.with_genres=genre.value;
+      if(year.value){
+        var field=collection.kind==='movie'?'primary_release_date':'first_air_date';
+        patch[field+'.gte']=year.value+'-01-01';
+        patch[field+'.lte']=year.value+'-12-31';
+      }
+      host.textContent='';
+      render(host,contextualShelf(collection,collection.name,patch));
+    }
+    genre.onchange=year.onchange=apply;
+    apply();
+  }
   function expand(collection){
     if(collection.smart){smartFilters(collection);return;}
     open(collection.name,collection.subtitle||'',function(parent){
+      if(collection.decade)decadeControls(parent,collection,node('div','',parent),render);
+      else render(parent,collection);
+    },collection.kind);
+    function render(parent,collection){
       var split=collection.path.split('?'), params=new URLSearchParams(split[1]||'');
       catalogueRow(parent,contextualShelf(collection,'Popular',{sort_by:'popularity.desc'}));
       catalogueRow(parent,Object.assign(contextualShelf(collection,'Recommended for You',{sort_by:'popularity.desc'}),{recommend:true}));
@@ -334,7 +373,7 @@
         rotating.slice(day%Math.max(rotating.length,1)).concat(rotating.slice(0,day%Math.max(rotating.length,1)))
           .slice(0,3).forEach(function(genre){catalogueRow(parent,contextualShelf(collection,genre.name,{with_genres:genre.id}));});
       }
-    },collection.kind);
+    }
   }
   function smartFilters(collection){
     open(collection.name,collection.subtitle||'Catalogue from TMDB',function(parent){
@@ -711,9 +750,9 @@
     if(!specs.length)return;
     var rail=piRail(root,decades?(kind==='tv'?'Browse TV Shows by Decade':'Browse Movies by Decade'):kind==='movie'?'Browse Movie Genres':'Browse TV Show Genres');
     var used=Object.create(null),policy=pixaPolicy();
-    specs.forEach(function(spec){
+    specs.forEach(function(spec,index){
       var base=service?primaryEntry(service,false,kind,'popularity.desc'):'discover/'+kind+'?sort_by=popularity.desc';
-      var collection={name:spec[0],kind:kind,path:base+'&'+spec[1]};
+      var collection={name:spec[0],kind:kind,path:base+'&'+spec[1],decade:decades?[1970,1980,1990,2000,2010,2020][index]:null};
       var button=piButton(rail,spec[0],function(){expand(collection);});
       styleCategory(button,kind+spec[0]);
       var observer=new IntersectionObserver(function(entries){

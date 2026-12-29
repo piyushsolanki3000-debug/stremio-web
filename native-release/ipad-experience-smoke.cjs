@@ -297,6 +297,21 @@ const {webkit, chromium}=require('playwright-core');
     const decade=await category('#homeCatalogs','Browse by Decade','1990–1999');
     await decade.click();
     await page.locator('#pixaMacDestination .piMediaCard').first().waitFor();
+    const decadePage=page.locator('#pixaMacDestination');
+    const decadeYear=decadePage.getByRole('combobox',{name:'Year',exact:true});
+    const decadeGenre=decadePage.getByRole('combobox',{name:'Genre',exact:true});
+    assert.equal(await decadeYear.locator('option').count(),11);
+    await decadeYear.selectOption('1993');
+    await Promise.all([
+      page.waitForResponse(response=>{
+        const query=new URL(response.url()).searchParams;
+        return query.get('with_genres')==='35'&&
+          ['primary_release_date.gte','first_air_date.gte'].some(field=>query.get(field)==='1993-01-01');
+      }),
+      decadeGenre.selectOption('35')
+    ]);
+    await decadeGenre.selectOption('');
+    await decadeYear.selectOption('');
     await capture('decade-catalogue');
     await choose('TV Shows');
     await page.waitForFunction(()=>{const cards=[...document.querySelectorAll('#pixaMacDestination .piMediaCard')];return cards.length&&cards.every(card=>card.dataset.fixtureKind==='tv');});
