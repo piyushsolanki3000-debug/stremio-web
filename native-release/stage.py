@@ -40,6 +40,13 @@ edit("native/bundle-lite.py", '"available.sort(function(a,b){return b.score-a.sc
 edit("native/bundle-lite.py", 'replace("var c=autoChoices.shift();autoCount++;"',
      'replace("autoCount>=3||!autoChoices.length", "(autoCount>=3&&(!pixaMP4First()||nativeSaverEnabled))||!available.length")\n'
      'replace("var c=autoChoices.shift();autoCount++;"')
+shutil.copyfile(release / "pixa-source-clarity.js", tree / "pixa-source-clarity.js")
+edit("native/bundle-lite.py", "format:info.format,height:info.height,saverEligible:",
+     "format:info.format,height:info.height,videoEvidence:pixaVideoEvidence(st),saverEligible:")
+edit("native/bundle-lite.py", "pending>0&&pixaMP4First()&&!available.some(function(c){return pixaSourceTier(c)===0})",
+     "pending>0&&pixaMP4First()&&(pixaClarityEnabled()||!available.some(function(c){return pixaSourceTier(c)===0}))")
+edit("native/bundle-lite.py", '||b.score-a.score:b.score-a.score});")',
+     '||b.score-a.score:b.score-a.score});if(pixaClarityEnabled())pixaPreferComparableEncode(available);")')
 if platform == "ipad":
     edit("native/lite-native.js", "var path = (st.url || '').split(/[?#]/)[0];",
          "var path = (st.url || '').split(/[?#]/)[0];\n  try { path = decodeURIComponent(path); } catch (e) {}")
@@ -58,18 +65,11 @@ if platform == "ipad":
          "    var tier=width===1920&&pixels<=1080?1080:width===1280&&pixels<=720?720:pixels;\n"
          "    height=Math.max(height,tier||Number(matched[3]||matched[4]));\n"
          "  }")
-    edit("native/bundle-lite.py", '||b.score-a.score:b.score-a.score});")',
-         '||b.score-a.score:b.score-a.score});if(!autoCancelled)pixaShowSourceDecision(available,autoCount,nativeSaverEnabled);")')
+    edit("native/bundle-lite.py", 'pixaPreferComparableEncode(available);")',
+         'pixaPreferComparableEncode(available);if(!autoCancelled)pixaShowSourceDecision(available,autoCount,nativeSaverEnabled);")')
     edit("native/bundle-lite.py", 'if(nativeSaverEnabled&&!available.length){if(pending>0){autoWaiting=true;return}liteShowSources();',
          'if(nativeSaverEnabled&&!available.length){if(pending>0){autoWaiting=true;return}if(!autoCancelled)pixaShowSourceDecision(available,autoCount,true);liteShowSources();')
 if platform == "mac":
-    shutil.copyfile(release / "mac-source-clarity.js", tree / "mac-source-clarity.js")
-    edit("native/bundle-lite.py", "format:info.format,height:info.height,saverEligible:",
-         "format:info.format,height:info.height,videoEvidence:pixaMacVideoEvidence(st),saverEligible:")
-    edit("native/bundle-lite.py", "pending>0&&pixaMP4First()&&!available.some(function(c){return pixaSourceTier(c)===0})",
-         "pending>0&&pixaMP4First()&&(pixaMacClarityEnabled()||!available.some(function(c){return pixaSourceTier(c)===0}))")
-    edit("native/bundle-lite.py", '||b.score-a.score:b.score-a.score});")',
-         '||b.score-a.score:b.score-a.score});if(pixaMacClarityEnabled())pixaMacPreferComparableEncode(available);")')
     edit("native/lite-native.js", "  var unsupported = ", "  if (/\\b(?:4k|2160p?|uhd)\\b/i.test(label)) height = Math.max(height, 2160);\n  var unsupported = ")
 shutil.copyfile(release / "pixa-source-priority.js", tree / "pixa-source-priority.js")
 shutil.copyfile(release / "pixa-playback-checkin.js", tree / "pixa-playback-checkin.js")

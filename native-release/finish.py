@@ -22,8 +22,7 @@ html = shell.read_text()
 html = html.replace("    liteStopAutoSync();\n    tracks[index].enabled=true;",
     "    liteStopAutoSync();\n    if(playingRecord)playingRecord.pixaAudioSelected=true;\n    tracks[index].enabled=true;",1)
 source_priority = Path("pixa-source-priority.js").read_text().replace("__PIXA_PLATFORM__", platform)
-if platform == "mac":
-    source_priority += "\n" + Path("mac-source-clarity.js").read_text()
+source_priority += "\n" + Path("pixa-source-clarity.js").read_text()
 html = html.replace("var saved=piProfile;", source_priority + "\nvar saved=piProfile;", 1)
 # Load the pinned IntroDB catalogue through the native data bridge. The
 # WebKit shell receives one requested episode, never a whole shard.

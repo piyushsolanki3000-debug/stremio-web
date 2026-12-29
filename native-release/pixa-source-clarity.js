@@ -1,7 +1,7 @@
-function pixaMacClarityEnabled(){
+function pixaClarityEnabled(){
   return pixaMP4First()&&pref('pixaMacPreferClarity',false)===true;
 }
-function pixaMacVideoEvidence(stream){
+function pixaVideoEvidence(stream){
   var hints=stream.behaviorHints||{};
   var label=[hints.filename,stream.filename,stream.title,stream.description].join(' ');
   var codecLabel=String(hints.videoCodec||stream.videoCodec||label);
@@ -21,7 +21,7 @@ function pixaMacVideoEvidence(stream){
     bitrate:isFinite(bitrate)&&bitrate>=100000&&bitrate<=200000000?bitrate:0
   };
 }
-function pixaMacPreferComparableEncode(available){
+function pixaPreferComparableEncode(available){
   var first=available[0], evidence=first&&first.videoEvidence;
   if(!evidence||!evidence.codec||!evidence.origin||!evidence.bitrate)return;
   var best=0;

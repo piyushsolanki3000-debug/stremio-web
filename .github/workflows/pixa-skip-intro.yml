@@ -1,7 +1,7 @@
-name: Pixa Mac Clarity Test
+name: Pixa Mobile Clarity Test
 on:
   push:
-    branches: [pixa-mac-clarity-test]
+    branches: [pixa-mobile-clarity-test]
   workflow_dispatch:
 
 permissions:
@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform: [mac]
+        platform: [ipad, iphone]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -68,10 +68,11 @@ jobs:
           if [ "$PLATFORM" = ipad ]; then
             node "$GITHUB_WORKSPACE/native-release/playback-selection-test.cjs" fixture/Lite/index.html
           fi
+          node "$GITHUB_WORKSPACE/native-release/source-clarity-test.cjs" fixture/Lite/index.html
           if [ "$PLATFORM" = mac ]; then
-            node "$GITHUB_WORKSPACE/native-release/mac-source-clarity-test.cjs" fixture/Lite/index.html
             node "$GITHUB_WORKSPACE/native-release/mac-interface-smoke.cjs" fixture/Lite/index.html
           else
+            if [ "$PLATFORM" = ipad ]; then node "$GITHUB_WORKSPACE/native-release/playback-selection-test.cjs" fixture/Lite/index.html; fi
             node "$GITHUB_WORKSPACE/native-release/ipad-experience-smoke.cjs" fixture/Lite/index.html
           fi
           node pi/sync-sql.cjs
@@ -90,7 +91,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - platform: mac
+          - platform: ipad
+            runner: macos-26-intel
+          - platform: iphone
             runner: macos-26-intel
     runs-on: ${{ matrix.runner }}
     steps:

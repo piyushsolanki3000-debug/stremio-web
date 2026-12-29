@@ -49,7 +49,7 @@ if(process.argv[2]){
   const fixture={
     pending:1,autoCount:0,autoCancelled:false,nativeSaverEnabled:false,
     autoRec:null,playingRecord:null,nativeUIKitOnline:false,d:{contains:()=>true},batch:{},
-    el:()=>({checked:true}),setTimeout:()=>0,localStorage:{getItem:()=>null},pixaSourceStatus:{textContent:''}
+    el:()=>({checked:true}),setTimeout:()=>0,pixaClarityEnabled:()=>false,localStorage:{getItem:()=>null},pixaSourceStatus:{textContent:''}
   };
   fixture.autoChoices=[{format:'mkv',height:1080,score:1000,start:()=>selected.push('mkv')}];
   vm.createContext(fixture);

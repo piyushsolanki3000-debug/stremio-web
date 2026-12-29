@@ -3,12 +3,12 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 
 const html=fs.readFileSync(process.argv[2],'utf8');
-const evidenceStart=html.indexOf('function pixaMacVideoEvidence(');
+const evidenceStart=html.indexOf('function pixaVideoEvidence(');
 assert.ok(evidenceStart>=0);
 const evidenceEnd=html.indexOf('pixaCheck(pixaMP4Setting',evidenceStart);
 const context=vm.createContext({});
 vm.runInContext(html.slice(evidenceStart,evidenceEnd),context);
-const {pixaMacVideoEvidence:evidence,pixaMacPreferComparableEncode:prefer}=context;
+const {pixaVideoEvidence:evidence,pixaPreferComparableEncode:prefer}=context;
 function candidate(height,title,videoBitrate,size,format='mp4'){
   return {height,format,videoEvidence:evidence({title,videoBitrate,size})};
 }
@@ -27,6 +27,6 @@ assert.equal(ranked[1],first);
 const unknown=[tooLarge,moreDetail];
 prefer(unknown);
 assert.equal(unknown[0],tooLarge);
-assert.match(html,/if\(pixaMacClarityEnabled\(\)\)pixaMacPreferComparableEncode\(available\)/);
-assert.match(html,/videoEvidence:pixaMacVideoEvidence\(st\)/);
-console.log('Mac clarity ranks comparable video bitrate within an existing tier and ignores file size.');
+assert.match(html,/if\(pixaClarityEnabled\(\)\)pixaPreferComparableEncode\(available\)/);
+assert.match(html,/videoEvidence:pixaVideoEvidence\(st\)/);
+console.log('Clarity preference ranks comparable video bitrate within an existing tier and ignores file size.');
