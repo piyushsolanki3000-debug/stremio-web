@@ -49,3 +49,9 @@ Before shipping, test the action offline and after restarting, then sync in both
 Add an optional playback check-in for iPad, iPhone, and Mac. After 60 minutes of active playback, show “Still watching?” with a “Yes, keep watching” button and a visible 60-second countdown. A confirmation starts a fresh interval. With no confirmation, save the resume position, end playback, close the player, and release the sleep prevention held by playback so the operating system can apply the device’s normal idle sleep settings. Do not mark the title complete or advance to the next episode because the prompt expired.
 
 Exclude pauses, buffering, and seeking from elapsed playback time. Test confirmation, timeout, manual close, app backgrounding, and autoplay transitions. Verify saved progress and normal idle sleep on each platform.
+
+## Queued for the next releases — Embedded subtitle appearance
+
+Apply the existing subtitle size, background width, and vertical alignment controls to embedded text subtitles where supported. Set a more readable default size for embedded text tracks when the user has no saved size preference. Apply changes during playback, keep external subtitle controls working, and retain track selection and timing.
+
+Verify native AVPlayer and VLC paths on supported devices. Test plain text, styled ASS/SSA, and image-based tracks separately. Show which controls apply to the selected track, since bitmap subtitles cannot be restyled as text.
