@@ -48,6 +48,14 @@ var pixaHomePresentation=(function(){
   function changed(){
     if(!timer)timer=setTimeout(save,450);
   }
+  function hasSnapshot(mode,policy){
+    var snapshot=valid[JSON.stringify([mode,policy])];
+    return !!(snapshot&&snapshot.shelves.some(function(shelf){
+      return Array.isArray(shelf.titles)&&shelf.titles.some(function(title){
+        return title&&piIdentifier(title.id)&&typeof title.name==='string';
+      });
+    }));
+  }
   function begin(fragment,mode,policy){
     if(observer)observer.disconnect();
     if(timer)save();
@@ -86,5 +94,5 @@ var pixaHomePresentation=(function(){
   };
   window.addEventListener('pagehide',function(){if(timer)save();});
   document.addEventListener('visibilitychange',function(){if(document.hidden&&timer)save();});
-  return {begin:begin,built:function(ms){stats.buildMs=ms;},stats:function(){return Object.assign({},stats);}};
+  return {begin:begin,hasSnapshot:hasSnapshot,built:function(ms){stats.buildMs=ms;},stats:function(){return Object.assign({},stats);}};
 })();

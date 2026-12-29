@@ -23,16 +23,14 @@ html = html.replace("    liteStopAutoSync();\n    tracks[index].enabled=true;",
     "    liteStopAutoSync();\n    if(playingRecord)playingRecord.pixaAudioSelected=true;\n    tracks[index].enabled=true;",1)
 source_priority = Path("pixa-source-priority.js").read_text().replace("__PIXA_PLATFORM__", platform)
 html = html.replace("var saved=piProfile;", source_priority + "\nvar saved=piProfile;", 1)
-# Serve the pinned IntroDB catalogue through local script tags. WKWebView's
-# file origin can load these resources without depending on Pages or file XHR.
+# Load the pinned IntroDB catalogue through the native data bridge. The
+# WebKit shell receives one requested episode, never a whole shard.
 segment_path = resources / "Lite/segments"
 segment_path.mkdir(parents=True, exist_ok=True)
 catalogue = Path("lite/segments")
 for shard in sorted(catalogue.glob("[0-9][0-9].json")):
-    rows = json.loads(shard.read_text())
-    javascript = "liteCatalogSegments[" + json.dumps(shard.stem) + "]=" + json.dumps(rows, separators=(",", ":")) + ";"
-    (segment_path / (shard.stem + ".js")).write_text(javascript)
-assert len(list(segment_path.glob("*.js"))) == 100
+    (segment_path / shard.name).write_bytes(shard.read_bytes())
+assert len(list(segment_path.glob("[0-9][0-9].json"))) == 100
 for name in ("README.md", "manifest.json"):
     (segment_path / name).write_bytes((catalogue / name).read_bytes())
 start = html.index("var liteCatalogSegments=Object.create(null);")
@@ -40,18 +38,24 @@ end = html.index("function litePlaybackSegments(", start)
 # Retain the platform's existing native player reconfiguration callback.
 original = html[start:end]
 before_request = original.index("  var prefix=")
-original = original[:before_request] + """  if(Object.keys(liteCatalogSegments).length>=12)delete liteCatalogSegments[Object.keys(liteCatalogSegments)[0]];
-  var script=document.createElement('script');
-  script.src='segments/'+shard+'.js';
-  script.onload=function(){script.remove();apply(liteCatalogSegments[shard]);};
-  script.onerror=function(){script.remove();};
-  document.head.appendChild(script);
+original = original[:before_request] + """  piData('playbackSegments',video,function(error,markers){
+    if(error)return;
+    if(Object.keys(liteCatalogSegments).length>=64)
+      delete liteCatalogSegments[Object.keys(liteCatalogSegments)[0]];
+    liteCatalogSegments[video]=markers;
+    apply(markers);
+  });
 }
 
 """
+original = original.replace("var shard=item.slice(-2), cached=liteCatalogSegments[shard];",
+                            "var cached=liteCatalogSegments[video];")
+original = original.replace("function apply(rows){", "function apply(markers){")
+original = original.replace("    var markers=rows&&rows[video];\n", "")
+original = original.replace("if(cached){apply(cached);return}", "if(cached!==undefined){apply(cached);return}")
 original = original.replace("function liteLoadCatalogSegments(record)", "function liteLoadCatalogSegments(record,media)")
 a = original.index("  var item=record.item;")
-b = original.index("  var shard=", a)
+b = original.index("  var cached=", a)
 original = original[:a] + """  var meta=media&&media.litePlaybackMeta||media||{};
   var item=[record.item,meta.episodeIdentity,meta.imdb_id].find(function(id){return /^tt[0-9]{7,}$/.test(id||'');});
   if(!item)return;
@@ -70,6 +74,10 @@ offline = "  rec.account = auth;\n};\n\nfunction nativeDownloadMetadata"
 assert offline in html
 html = html.replace(offline, "  rec.account = auth;\n  liteLoadCatalogSegments(rec);\n};\n\nfunction nativeDownloadMetadata",1)
 
+# Attach the optional check-in only after playback callbacks and settings exist.
+html = html.replace("var saved=piProfile;", Path("pixa-playback-checkin.js").read_text() + "\nvar saved=piProfile;", 1)
+html = html.replace("event === 'closed' && liteAtCredits(rec,time,duration)",
+                    "event === 'closed' && !rec.pixaCheckInExpired && liteAtCredits(rec,time,duration)")
 # Remove the legacy OAuth/scrobbling script while retaining the shared artwork setup.
 legacy = html.index("(function(){\nvar client=")
 start = html.index("})();", html.index("restoreSyncPrefs();setTimeout", legacy))
@@ -433,4 +441,25 @@ native = re.sub(r'^    \[config\.userContentController addUserScript:\[\[WKUserS
 assert 'account-bridge' not in native and 'self.accounts' not in native
 
 assert '@"connectTrakt"' not in native and 'api.strem.io' not in native and 'api.trakt.tv' not in native
+# Only the validated episode key crosses into this file lookup.
+segment_action = """        if ([String(body[@"action"]) isEqual:@"playbackSegments"]) {
+            NSString *video = String(body[@"value"]);
+            dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+                id markers = nil;
+                if (video.length <= 80 &&
+                    [video rangeOfString:@"^tt[0-9]{7,}(:[0-9]+:[0-9]+)?$" options:NSRegularExpressionSearch].location != NSNotFound) {
+                    NSString *item = [video componentsSeparatedByString:@":"].firstObject;
+                    NSString *suffix = [item substringFromIndex:item.length - 2];
+                    NSURL *file = [NSBundle.mainBundle URLForResource:suffix withExtension:@"json" subdirectory:@"Lite/segments"];
+                    NSData *data = file ? [NSData dataWithContentsOfURL:file] : nil;
+                    id rows = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+                    if ([rows isKindOfClass:NSDictionary.class]) markers = rows[video];
+                }
+                dispatch_async(dispatch_get_main_queue(), ^{ reply(markers, nil); });
+            });
+            return;
+        }
+"""
+reply_end = native.index("        };\n", native.index('    if ([message.name isEqual:@"piData"])')) + len("        };\n")
+native = native[:reply_end] + segment_action + native[reply_end:]
 main.write_text(native.replace('Stremio Lite PI', 'Pixa'))

@@ -157,10 +157,14 @@ def adapt(html, platform="ipad", build="11"):
     assert html.count(boot) == 1
     html = html.replace(boot, """liteBootDone();el('continueList').textContent='Restoring local progress…';show('homePanel');
       var startup=++session, started=performance.now();
+      var restored=typeof window.pixaRestoreHomeEarly==='function'&&window.pixaRestoreHomeEarly();
       piData('libraryGet',null,function(error,rows){
         if(startup!==session||auth!==saved)return;
         if(!error&&Array.isArray(rows))libraryItems=rows;
-        liteBootDone();renderContinue();buildHome();
+        liteBootDone();renderContinue();
+        if(!restored)buildHome();
+        else pixaIPad.refreshHistory();
+        piRenderLibraryExtras();
         pixaIPad.localReady(performance.now()-started);
         setTimeout(function(){if(startup===session)loadAccount(startup,false,true);},0);
       })""",1)
@@ -237,13 +241,18 @@ def adapt(html, platform="ipad", build="11"):
     html = html.replace("node('span',title,episodeRow);",
         """node('span',title,episodeRow);
         if(episode.at)node('small',new Date(episode.at).toLocaleDateString(),episodeRow);""",1)
-    # The settings history ledger accepts evidence-only episodes even without a decodable bitmap.
-    html = html.replace("var watched=item.type==='series'?decodeWatch(item.state.watched,ids):{};",
-        """var watched={};
-        if(item.type==='series'){
-          try{watched=decodeWatch(item.state.watched,ids);}catch(error){}
-          watched=pixaProgress.watchedMap(item,ids,watched);
-        }""",1)
+    history_clear = html.index("    button.setAttribute('aria-label','Clear watch history for '+name);")
+    begin = html.index("    button.onclick=function(){", history_clear)
+    end = html.index("    };", begin)+len("    };")
+    html = html[:begin] + """    button.onclick=function(){
+      if(!confirm('Clear watch history and resume progress for '+name+', and mark it unwatched on synced devices?'))return;
+      button.disabled=true;
+      piClearViewingHistory({id:item._id,type:item.type,name:name},targets,function(error){
+        button.disabled=false;
+        settingsHistoryStatus.textContent=error?error.message:'Viewing history cleared.';
+        if(!error){renderHomeWatchHistory();drawSettingsHistory();if(typeof pixaJournalRows!=='undefined')pixaJournal.show(pixaJournalRows);}
+      });
+    };""" + html[end:]
     interface = interface.replace("    homeSignature=equivalent;", "    homeSignature=equivalent;pixaIPad.rebuiltHome();",1)
     interface = interface.replace("      var at=historyDate(record), key=",
         "      if(!visibleWatchHistory(record)&&historyLedger()[record._id])return;\n      var at=historyDate(record), key=",1)
@@ -346,6 +355,17 @@ var saved=piProfile;""",1)
                         "actorProfile({name:p.name,tmdbId:p.id,image:{medium:url}},parent,m)")
     html = html.replace("back.setAttribute('aria-label','Close title details');",
                         "pixaCast.titleBack(back);back.setAttribute('aria-label','Close title details');",1)
+    if platform=="ipad":
+        interface = interface.replace("  buildHome=function(){", """  window.pixaRestoreHomeEarly=function(){
+    if(pref('pixaFreshHomeOnLaunch',false)||!pixaHomePresentation.hasSnapshot(dashboardMode,pixaIPad.homePolicy()))return false;
+    buildHome();
+    return !!el('homeCatalogs').querySelector('.piMediaCard');
+  };
+  var startupSettings=piSettingsCard('Home Startup');
+  pixaCheck(startupSettings,'Show saved Home on launch',!pref('pixaFreshHomeOnLaunch',false),function(on){
+    putPref('pixaFreshHomeOnLaunch',!on);
+  });
+  buildHome=function(){""",1)
     interface = interface.replace("    var fragment=node('div','',content);",
         """    var buildStart=performance.now(),fragment=node('div','',content);
     pixaHomePresentation.begin(fragment,dashboardMode,pixaIPad.homePolicy());""",1)
@@ -388,7 +408,7 @@ var saved=piProfile;""",1)
       if(time>0)pixaJournal.checkpoint(rec,time,duration,false);""",1)
     html = html.replace("  saveLocal();\n  state.phase = 'closed';",
         """  saveLocal();
-  if(event==='ended'||event==='closed'&&liteAtCredits(rec,time,duration))
+  if(event==='ended'||event==='closed'&&!rec.pixaCheckInExpired&&liteAtCredits(rec,time,duration))
     pixaJournal.checkpoint(rec,time,duration,true);
   if(event==='closed'&&!rec.skipToNext)pixaJournal.end();
   state.phase = 'closed';""",1)

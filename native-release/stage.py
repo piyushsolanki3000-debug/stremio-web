@@ -34,7 +34,7 @@ edit("pi/adapt.py", 'Path("pi/collections.js").read_text() +', 'Path("pi/collect
 # Keep the normal ranking intact unless the user enables MP4-first Smart Auto.
 edit("native/bundle-lite.py", 'format:info.format,saverEligible:', 'format:info.format,height:info.height,saverEligible:')
 edit("native/bundle-lite.py", '"available.sort(function(a,b){return b.score-a.score});")',
-     '"if(pending>0&&pixaMP4First()&&!nativeSaverEnabled){autoWaiting=true;return}"'
+     '"if(pending>0&&pixaMP4First()&&!nativeSaverEnabled&&!available.some(function(c){return pixaSourceTier(c)===0})){autoWaiting=true;return}"'
      '"if(pixaMP4First()&&!nativeSaverEnabled)available=available.filter(function(c){return pixaSourceTier(c)>=0});"'
      '"available.sort(function(a,b){return pixaMP4First()&&!nativeSaverEnabled?pixaSourceTier(a)-pixaSourceTier(b)||b.score-a.score:b.score-a.score});")')
 edit("native/bundle-lite.py", 'replace("var c=autoChoices.shift();autoCount++;"',
@@ -43,6 +43,7 @@ edit("native/bundle-lite.py", 'replace("var c=autoChoices.shift();autoCount++;"'
 if platform == "mac":
     edit("native/lite-native.js", "  var unsupported = ", "  if (/\\b(?:4k|2160p?|uhd)\\b/i.test(label)) height = Math.max(height, 2160);\n  var unsupported = ")
 shutil.copyfile(release / "pixa-source-priority.js", tree / "pixa-source-priority.js")
+shutil.copyfile(release / "pixa-playback-checkin.js", tree / "pixa-playback-checkin.js")
 shutil.copyfile(release / "finish.py", tree / "pixa-finish.py")
 shutil.copyfile(release / "release.json", tree / "pixa-release.json")
 

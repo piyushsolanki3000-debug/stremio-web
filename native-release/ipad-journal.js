@@ -73,6 +73,10 @@ var pixaJournal=(function(){
     if(!rows.length)node('p','New playback sessions will appear here. Earlier activity is listed below.',root);
     var groups=Object.create(null);
     rows.forEach(function(event){
+      if(typeof piHistoryClearTime==='function'){
+        var row=libraryItems.find(function(item){return item._id===event.item;});
+        if(event.at<=(Date.parse(piHistoryClearTime(row,event.video))||0))return;
+      }
       if(!groups[event.session])groups[event.session]=[];
       groups[event.session].push(event);
     });

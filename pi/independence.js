@@ -15,6 +15,49 @@ function piText(x,max){return typeof x==='string'?x.slice(0,max):'';}
 function piPoster(x){return typeof x==='string'&&/^https:\/\/image\.tmdb\.org\/t\/p\/[\w./-]+$/.test(x)?x:'';}
 function piIdentifier(x){return /^(tt\d+(?::\d+:\d+)?|tmdb:(movie|tv):\d+(?::\d+:\d+)?)$/.test(x||'');}
 function piDate(x){var time=Date.parse(x||'');return isFinite(time)?new Date(time).toISOString():'';}
+// Retain a dated clear decision so an older cloud row cannot restore it.
+function piHistoryClearTime(row,video){
+  var cleared=row&&row.piHistoryCleared||{};
+  var at=cleared[video]||'';
+  if(row&&row.type==='series'&&row.piTMDB){
+    var end=String(video||'').match(/:\d+:\d+$/);
+    if(end){
+      [row._id,'tmdb:tv:'+row.piTMDB].forEach(function(id){
+        var alias=cleared[id+end[0]]||'';
+        if(alias>at)at=alias;
+      });
+    }
+  }
+  return at;
+}
+function piApplyHistoryClears(row){
+  if(!row.piHistoryCleared)return row;
+  row.piHistory=(row.piHistory||[]).filter(function(event){
+    return event.at>piHistoryClearTime(row,event.video);
+  });
+  Object.keys(row.piHistoryCleared).forEach(function(video){
+    var cutoff=piHistoryClearTime(row,video);
+    var watchedLater=row.piHistory.some(function(event){return event.video===video&&event.at>cutoff;});
+    if(row.type==='movie'){
+      if(video===row._id&&!watchedLater&&(row.piWatchedAt||'')<=cutoff)row.piWatched=false;
+    }else if(!watchedLater&&((row.piEpisodeMarkedAt||{})[video]||'')<=cutoff){
+      if(!row.piEpisodes)row.piEpisodes={};
+      row.piEpisodes[video]=false;
+    }
+  });
+  var state=row.state||{}, video=state.video_id||row._id, cutoff=piHistoryClearTime(row,video);
+  if(cutoff&&state.timeOffset&&(row.piProgressAt||'')<=cutoff){
+    state.timeOffset=0;state.duration=0;state.timeWatched=0;
+  }
+  return row;
+}
+function piMergeHistoryDates(a,b){
+  var result=Object.assign({},a);
+  Object.keys(b||{}).forEach(function(video){
+    if(!result[video]||b[video]>result[video])result[video]=b[video];
+  });
+  return result;
+}
 function piClean(raw){
   if(!raw||!piIdentifier(raw._id)||['movie','series'].indexOf(raw.type)<0)return null;
   var old=raw.state||{}, state={};
@@ -56,7 +99,15 @@ function piClean(raw){
     });
     item.piHistory=Object.keys(events).map(function(key){return events[key];});
   }
-  return item;
+  ['piHistoryCleared','piEpisodeMarkedAt'].forEach(function(field){
+    if(!raw[field]||typeof raw[field]!=='object')return;
+    var dates={};
+    Object.keys(raw[field]).filter(piIdentifier).forEach(function(video){
+      var at=piDate(raw[field][video]);if(at)dates[video]=at;
+    });
+    if(Object.keys(dates).length)item[field]=dates;
+  });
+  return piApplyHistoryClears(item);
 }
 function piPut(rows,done){
   piData('libraryPut',rows.map(piClean).filter(Boolean),function(error,result){
@@ -80,7 +131,7 @@ api=function(path,body,done){
       changes.forEach(function(item){
         var old=prior[item._id], state=item.state||{};
         if(old){
-          ['piMembershipAt','piProgressAt','piPreference','piPreferenceAt','piLiked','piWatched','piGenres','piRating','piHistory','piEpisodes','piLikedAt','piWatchedAt','piTMDB'].forEach(function(key){
+          ['piMembershipAt','piProgressAt','piPreference','piPreferenceAt','piLiked','piWatched','piGenres','piRating','piHistoryCleared','piEpisodeMarkedAt','piHistory','piEpisodes','piLikedAt','piWatchedAt','piTMDB'].forEach(function(key){
             if(typeof item[key]==='undefined')item[key]=old[key];
           });
         }
@@ -115,11 +166,12 @@ function piApplyAddons(){
   addons=piAddons.filter(function(entry){return entry.enabled!==false;});
   renderAccountAddons(); refreshCatalogs(); discoverLoaded=false;
 }
-loadAccount=function(id,stay){
+loadAccount=function(id,stay,background){
   piData('addonsGet',null,function(error,rows){
     if(id!==session)return;
     piAddons=error?[]:rows;
     piApplyAddons();
+    if(background){if(error)account(error.message);return;}
     show(stay?'settings':'homePanel');
     el('library').click();
     piData('libraryGet',null,function(readError,records){
@@ -238,6 +290,8 @@ function piMerge(incoming,current){
     }
     combined.piHistory=(existing.piHistory||[]).concat(row.piHistory||[]);
     combined.piEpisodes=Object.assign({},other.piEpisodes||{},newer.piEpisodes||{});
+    combined.piHistoryCleared=piMergeHistoryDates(existing.piHistoryCleared,row.piHistoryCleared);
+    combined.piEpisodeMarkedAt=piMergeHistoryDates(existing.piEpisodeMarkedAt,row.piEpisodeMarkedAt);
     if(JSON.stringify(piClean(combined))===JSON.stringify(piClean(existing)))count.skipped++;
     else count.merged++;
     merged[row._id]=piClean(combined);
@@ -477,7 +531,13 @@ cloudWatch=function(media,ids,targets,watched,done){
       row.piWatched=watched;row.piWatchedAt=now;
     }else{
       row.piEpisodes=Object.assign({},row.piEpisodes);
-      targets.forEach(function(video){row.piEpisodes[video]=watched;});
+      targets.forEach(function(video){
+        row.piEpisodes[video]=watched;
+        if(watched&&piHistoryClearTime(row,video)){
+          if(!row.piEpisodeMarkedAt)row.piEpisodeMarkedAt={};
+          row.piEpisodeMarkedAt[video]=now;
+        }
+      });
     }
     var state=row.state||{};
     var active=state.video_id||row._id;
@@ -498,6 +558,23 @@ cloudWatch=function(media,ids,targets,watched,done){
     if(done)done(!error);
   });
 };
+function piClearViewingHistory(media,targets,done){
+  var ids=media.type==='movie'?[media.id]:targets.filter(piIdentifier);
+  if(!ids.length)return done(new Error('No episodes were selected.'));
+  piUpdateTitle(media,{},function(row,now){
+    row.piHistoryCleared=Object.assign({},row.piHistoryCleared);
+    ids.forEach(function(video){row.piHistoryCleared[video]=now;});
+    if(row.state&&ids.indexOf(row.state.video_id||row._id)>=0){
+      row.state.timeOffset=0;row.state.duration=0;row.state.timeWatched=0;row.piProgressAt=now;
+    }
+    piApplyHistoryClears(row);
+  },function(error,item){
+    if(!error)ids.forEach(function(video){
+      try{localStorage.removeItem('liteProgress:'+media.id+':'+video);}catch(ignore){}
+    });
+    done(error,item);
+  });
+}
 function piPreference(row){
   if(!row)return 'neutral';
   return ['neutral','liked','disliked'].indexOf(row.piPreference)>=0?row.piPreference:row.piLiked?'liked':'neutral';

@@ -202,9 +202,9 @@ loadSubtitleSources=function(type,id,source){
       if(error){piAddSubtitleOption(error.message,'pi-os-unavailable',true);piSettleSubtitleSearch(session);return;}
       var rows=piSubtitleRows(data,source,query);
       if(!rows.length)piAddSubtitleOption('OpenSubtitles · no matches','pi-os-empty',true);
-      rows.forEach(function(row,index){piAddSubtitleOption('OpenSubtitles · '+(index===0?'Best match · ':'')+row.label,'pi-os:'+row.id);});
+      rows.forEach(function(row,index){piAddSubtitleOption('OpenSubtitles · '+(index===0?(row.strong?'Best match · ':'Best available · '):'')+row.label,'pi-os:'+row.id);});
       var select=el('subtitleSelect');
-      if(rows.length&&rows[0].strong&&pref('piAutoSubtitles','on')!=='off'&&subtitleFetch===initialFetch&&!select.value&&!session.manual){
+      if(rows.length&&pref('piAutoSubtitles','on')!=='off'&&subtitleFetch===initialFetch&&!select.value&&!session.manual){
         select.value='pi-os:'+rows[0].id;
         fetchSubs(select.value);
       }else if(!select.value)piSettleSubtitleSearch(session);

@@ -134,6 +134,10 @@ const {webkit, chromium}=require('playwright-core');
             const rows=Object.values(data).filter(row=>!row.deleted&&!(data[row.session]||{}).deleted);
             return window.__piReply(id,rows.slice(value,value+120),'');
           }
+          if(action==='libraryGet'&&localStorage.getItem('fixtureHoldHomeLibrary')){
+            window.fixtureReleaseHomeLibrary=()=>window.__piReply(id,library,'');
+            return;
+          }
           window.__piReply(id,action==='posterThumbnail'?value:settings[action]||{},'');
         },0);}},
         stremioMedia:{postMessage(){}},stremioAPI:{postMessage(){throw new Error('Legacy account bridge called');}}
@@ -563,10 +567,25 @@ const {webkit, chromium}=require('playwright-core');
       localStorage.setItem(key,JSON.stringify(older));
     });
     offline=true;
+    if(process.env.PLATFORM==='ipad'){
+      await page.evaluate(()=>localStorage.setItem('fixtureHoldHomeLibrary','1'));
+    }
     await page.reload();
     await picks.first().waitFor();
+    if(process.env.PLATFORM==='ipad'){
+      await page.waitForFunction(()=>typeof window.fixtureReleaseHomeLibrary==='function');
+      await picks.first().evaluate(card=>{window.fixtureCachedPick=card;});
+      await page.evaluate(()=>{
+        localStorage.removeItem('fixtureHoldHomeLibrary');
+        window.fixtureReleaseHomeLibrary();
+      });
+    }
     await page.locator('#continueList .resumeCover').first().waitFor();
     assert.equal(await page.locator('#homeNav').isEnabled(),true);
+    if(process.env.PLATFORM==='ipad'){
+      assert.equal(await picks.first().evaluate(card=>card===window.fixtureCachedPick),true);
+      console.log('Cached iPad Home appeared before the local database answered and retained existing cards.');
+    }
     console.log('Offline Home restored daily picks and local Continue Watching.');
     if(process.env.PI_TIMINGS)console.log('Offline Picks and Continue Watching observed (browser fixture ms): '+await page.evaluate(()=>Math.round(performance.now())));
     if(await page.evaluate(()=>!!pixaFixture.presentation())){

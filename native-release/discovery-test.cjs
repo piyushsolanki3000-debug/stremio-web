@@ -53,3 +53,24 @@ assert.equal(sanitized.piEpisodes['tt123:1:1501'],false);
 assert.equal(sanitized.piHistory.length,1501);
 assert.ok(Buffer.byteLength(JSON.stringify(sanitized))<256*1024);
 console.log('Personal record preserves 1,501 episode decisions and dated history records within 256 KiB.');
+
+const clearedEpisode='tt123:10:2';
+const otherEpisode='tt123:10:1';
+const earlier='2025-01-10T00:00:00.000Z';
+const clearance='2025-01-11T00:00:00.000Z';
+const later='2025-01-12T00:00:00.000Z';
+const priorRow={_id:'tt123',type:'series',piLiked:true,piProgressAt:earlier,
+  piEpisodes:{[otherEpisode]:true,[clearedEpisode]:true},
+  state:{video_id:clearedEpisode,timeOffset:1200,duration:2000,lastWatched:earlier},
+  piHistory:[{video:otherEpisode,at:earlier},{video:clearedEpisode,at:earlier}],
+  piHistoryCleared:{[clearedEpisode]:clearance}};
+const cleared=clean(priorRow);
+assert.equal(cleared.piEpisodes[clearedEpisode],false);
+assert.equal(cleared.piEpisodes[otherEpisode],true);
+assert.equal(cleared.state.timeOffset,0);
+assert.equal(cleared.piHistory.length,1);
+assert.equal(cleared.piLiked,true);
+const rewatched=clean({...priorRow,piHistory:[...priorRow.piHistory,{video:clearedEpisode,at:later}]});
+assert.equal(rewatched.piEpisodes[clearedEpisode],true);
+assert.equal(rewatched.piHistory.length,2);
+console.log('History clear removes earlier records and resume state while preserving other episodes and later rewatches.');
