@@ -23,6 +23,53 @@ html = html.replace("    liteStopAutoSync();\n    tracks[index].enabled=true;",
     "    liteStopAutoSync();\n    if(playingRecord)playingRecord.pixaAudioSelected=true;\n    tracks[index].enabled=true;",1)
 source_priority = Path("pixa-source-priority.js").read_text().replace("__PIXA_PLATFORM__", platform)
 html = html.replace("var saved=piProfile;", source_priority + "\nvar saved=piProfile;", 1)
+# Serve the pinned IntroDB catalogue through local script tags. WKWebView's
+# file origin can load these resources without depending on Pages or file XHR.
+segment_path = resources / "Lite/segments"
+segment_path.mkdir(parents=True, exist_ok=True)
+catalogue = Path("lite/segments")
+for shard in sorted(catalogue.glob("[0-9][0-9].json")):
+    rows = json.loads(shard.read_text())
+    javascript = "liteCatalogSegments[" + json.dumps(shard.stem) + "]=" + json.dumps(rows, separators=(",", ":")) + ";"
+    (segment_path / (shard.stem + ".js")).write_text(javascript)
+assert len(list(segment_path.glob("*.js"))) == 100
+for name in ("README.md", "manifest.json"):
+    (segment_path / name).write_bytes((catalogue / name).read_bytes())
+start = html.index("var liteCatalogSegments=Object.create(null);")
+end = html.index("function litePlaybackSegments(", start)
+# Retain the platform's existing native player reconfiguration callback.
+original = html[start:end]
+before_request = original.index("  var prefix=")
+original = original[:before_request] + """  if(Object.keys(liteCatalogSegments).length>=12)delete liteCatalogSegments[Object.keys(liteCatalogSegments)[0]];
+  var script=document.createElement('script');
+  script.src='segments/'+shard+'.js';
+  script.onload=function(){script.remove();apply(liteCatalogSegments[shard]);};
+  script.onerror=function(){script.remove();};
+  document.head.appendChild(script);
+}
+
+"""
+original = original.replace("function liteLoadCatalogSegments(record)", "function liteLoadCatalogSegments(record,media)")
+a = original.index("  var item=record.item;")
+b = original.index("  var shard=", a)
+original = original[:a] + """  var meta=media&&media.litePlaybackMeta||media||{};
+  var item=[record.item,meta.episodeIdentity,meta.imdb_id].find(function(id){return /^tt[0-9]{7,}$/.test(id||'');});
+  if(!item)return;
+  var video=item;
+  if(record.mediaType==='series'){
+    var key=String(record.video||'');
+    if(key.indexOf(record.item+':')!==0)return;
+    var episode=/^:[0-9]+:[0-9]+$/.exec(key.slice(record.item.length));
+    if(!episode)return;
+    video+=episode[0];
+  }else if(record.mediaType!=='movie')return;
+""" + original[b:]
+html = html[:start] + original + html[end:]
+html = html.replace("liteLoadCatalogSegments(record);", "liteLoadCatalogSegments(record,media);",1)
+offline = "  rec.account = auth;\n};\n\nfunction nativeDownloadMetadata"
+assert offline in html
+html = html.replace(offline, "  rec.account = auth;\n  liteLoadCatalogSegments(rec);\n};\n\nfunction nativeDownloadMetadata",1)
+
 # Remove the legacy OAuth/scrobbling script while retaining the shared artwork setup.
 legacy = html.index("(function(){\nvar client=")
 start = html.index("})();", html.index("restoreSyncPrefs();setTimeout", legacy))
