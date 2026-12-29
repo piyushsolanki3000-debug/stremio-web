@@ -55,3 +55,7 @@ Exclude pauses, buffering, and seeking from elapsed playback time. Test confirma
 Support the same existing in-player subtitle edits for external and embedded text tracks wherever the selected format and renderer permit them. Cover every existing control, including size, background width, vertical alignment, and timing adjustments. Set a more readable default size for embedded text tracks when the user has no saved size preference. Apply changes during playback, keep external subtitle controls working, and retain track selection and timing.
 
 Verify native AVPlayer and VLC paths on supported devices. Test plain text, styled ASS/SSA, and image-based tracks separately. Show which controls apply to the selected track, since bitmap subtitles cannot be restyled as text.
+
+## Queued for the next releases — Decade genre and year filters
+
+Inside a decade page, put compact Genre and Year dropdowns side by side on the right of the title row. Limit Year to the selected range, such as 2000 through 2009 for the 2000s. Default to All genres and All years. Let both filters work together, such as Comedy released in 2003. Apply the constraints to catalogue queries and pagination, preserve the active movie or TV selection, and retain the existing shelf layout. Verify the header stays usable at narrow phone widths and that switching decades resets the year selection.
