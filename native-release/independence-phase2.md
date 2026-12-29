@@ -52,6 +52,6 @@ Exclude pauses, buffering, and seeking from elapsed playback time. Test confirma
 
 ## Queued for the next releases — Embedded subtitle appearance
 
-Apply the existing subtitle size, background width, and vertical alignment controls to embedded text subtitles where supported. Set a more readable default size for embedded text tracks when the user has no saved size preference. Apply changes during playback, keep external subtitle controls working, and retain track selection and timing.
+Support the same existing in-player subtitle edits for external and embedded text tracks wherever the selected format and renderer permit them. Cover every existing control, including size, background width, vertical alignment, and timing adjustments. Set a more readable default size for embedded text tracks when the user has no saved size preference. Apply changes during playback, keep external subtitle controls working, and retain track selection and timing.
 
 Verify native AVPlayer and VLC paths on supported devices. Test plain text, styled ASS/SSA, and image-based tracks separately. Show which controls apply to the selected track, since bitmap subtitles cannot be restyled as text.
