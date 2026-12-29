@@ -37,3 +37,9 @@ The remaining work is to migrate oversized legacy data into indexed records with
 3. Check Apple TV+ and Prime Video in the configured catalogue region against known included and rental-only titles. Confirm rental titles still appear in ordinary Search.
 4. Mark an episode and a season watched and unwatched while offline. Confirm existing partial progress on unrelated episodes and Download still work. Reopen and sync between upgraded devices. Verify journal counts, dates and existing historical records.
 5. Validate automatic backup generations, a large export and a complete journal restore on a separate profile once those features are implemented. Use a prepared backup to validate rollback. Verify Mac and iPhone accepted layouts, icons, downloads and playback independently.
+
+## Queued for the next iPad, iPhone, and Mac releases
+
+Clearing a title or episode from Watch History should also clear its corresponding Continue Watching entry and mark it unwatched. The details page, episode list, and player selector should show the unwatched state without a watched tick or completed progress bar. Apply the change locally immediately and sync the history deletion, explicit unwatched decision, and resume removal across devices. Scope the change to the selected title or episode, preserving Library membership, likes, downloads, and other episodes' state.
+
+Before shipping, test the action offline and after restarting, then sync in both directions between devices. Verify that stale history and progress cannot restore the cleared state, and that a later intentional viewing can create fresh history and progress. Cover both individual episode and movie clears.
