@@ -43,3 +43,9 @@ The remaining work is to migrate oversized legacy data into indexed records with
 Clearing a title or episode from Watch History should also clear its corresponding Continue Watching entry and mark it unwatched. The details page, episode list, and player selector should show the unwatched state without a watched tick or completed progress bar. Apply the change locally immediately and sync the history deletion, explicit unwatched decision, and resume removal across devices. Scope the change to the selected title or episode, preserving Library membership, likes, downloads, and other episodes' state.
 
 Before shipping, test the action offline and after restarting, then sync in both directions between devices. Verify that stale history and progress cannot restore the cleared state, and that a later intentional viewing can create fresh history and progress. Cover both individual episode and movie clears.
+
+## Queued for the next releases — Playback check-in
+
+Add an optional playback check-in for iPad, iPhone, and Mac. After 60 minutes of active playback, show “Still watching?” with a “Yes, keep watching” button and a visible 60-second countdown. A confirmation starts a fresh interval. With no confirmation, save the resume position, end playback, close the player, and release the sleep prevention held by playback so the operating system can apply the device’s normal idle sleep settings. Do not mark the title complete or advance to the next episode because the prompt expired.
+
+Exclude pauses, buffering, and seeking from elapsed playback time. Test confirmation, timeout, manual close, app backgrounding, and autoplay transitions. Verify saved progress and normal idle sleep on each platform.
