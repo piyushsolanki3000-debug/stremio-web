@@ -1,7 +1,7 @@
-name: Pixa Skip Intro Repair
+name: Pixa iPad Playback Test
 on:
   push:
-    branches: [pixa-skip-intro-repair, pixa-consolidated-next]
+    branches: [pixa-ipad-build6-playback-test]
   workflow_dispatch:
 
 permissions:
@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform: [iphone, ipad, mac]
+        platform: [ipad]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -90,10 +90,6 @@ jobs:
       matrix:
         include:
           - platform: ipad
-            runner: macos-26-intel
-          - platform: iphone
-            runner: macos-26-intel
-          - platform: mac
             runner: macos-26-intel
     runs-on: ${{ matrix.runner }}
     steps:
