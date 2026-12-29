@@ -1,7 +1,7 @@
 name: Pixa Skip Intro Repair
 on:
   push:
-    branches: [pixa-skip-intro-repair]
+    branches: [pixa-skip-intro-repair, pixa-consolidated-next]
   workflow_dispatch:
 
 permissions:
@@ -26,6 +26,7 @@ jobs:
         run: node native-release/sync-test.cjs && node native-release/discovery-test.cjs
       - name: Test journal and playback compatibility
         run: |
+          node native-release/playback-checkin-test.cjs
           node native-release/ipad-progress-test.cjs
           node native-release/ipad-journal-sync-test.cjs
           python3 native-release/ipad-journal-sql-test.py
