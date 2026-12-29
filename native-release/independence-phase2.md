@@ -59,3 +59,9 @@ Verify native AVPlayer and VLC paths on supported devices. Test plain text, styl
 ## Queued for the next releases — Decade genre and year filters
 
 Inside a decade page, put compact Genre and Year dropdowns side by side on the right of the title row. Limit Year to the selected range, such as 2000 through 2009 for the 2000s. Default to All genres and All years. Let both filters work together, such as Comedy released in 2003. Apply the constraints to catalogue queries and pagination, preserve the active movie or TV selection, and retain the existing shelf layout. Verify the header stays usable at narrow phone widths and that switching decades resets the year selection.
+
+## Queued for the next releases — VLC playback battery efficiency
+
+Focus on battery drain during VLC video playback, particularly direct MKV playback on iPad mini 2. VLC already requests hardware-assisted decoding. Verify the actual decoder and profile avoidable timer, bridge, rendering, and background workload before changing playback settings. Preserve video quality, supported codecs, subtitles and subtitle sync, multi-audio, seeking, controls, playback progress, and offline downloads. Leave AVPlayer and idle browsing outside this work.
+
+Compare the current build and candidate on a physical device using the same media, brightness, audio, and network conditions. Measure battery drain per hour, dropped frames, buffering, and thermal behavior. Include downloaded and streamed MKV samples where practical. Keep changes only if they preserve playback behavior and show a measurable benefit.
