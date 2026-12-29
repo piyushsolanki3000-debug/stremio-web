@@ -89,12 +89,17 @@ def adapt(html, platform="ipad", build="11"):
       var button=piButton(rail,spec[0],function showHub(replace){
         if(choices.length===1){expand(collection);return;}
         open(collection.name,'',function(destination){
-          ['Popular','Recommended for You','Top Rated'].forEach(function(label,index){
-            combinedShelf(destination,label,choices.map(function(entry){
-              var settings=index===2?{sort_by:'vote_average.desc','vote_count.gte':100}:{sort_by:'popularity.desc'};
-              return Object.assign(contextualShelf(entry,label,settings),{recommend:index===1});
-            }));
-          });
+          function renderCombined(host, selected, genre, year){
+            ['Popular','Recommended for You','Top Rated'].forEach(function(label,index){
+              combinedShelf(host,label,choices.map(function(entry){
+                var settings=index===2?{sort_by:'vote_average.desc','vote_count.gte':100}:{sort_by:'popularity.desc'};
+                var filtered=collection.decade?filterDecade(entry,genre,year):entry;
+                return Object.assign(contextualShelf(filtered,label,settings),{recommend:index===1});
+              }));
+            });
+          }
+          if(collection.decade)decadeControls(destination,collection,node('div','',destination),renderCombined);
+          else renderCombined(destination);
         },null,function(){showHub(true);},replace===true);
       });""")
     interface = interface.replace("kinds().forEach(function(kind){browseCards(root,kind,false);});",

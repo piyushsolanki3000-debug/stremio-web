@@ -319,6 +319,16 @@
     });
     return Object.assign({},collection,{name:suffix,path:base[0]+'?'+params.toString()});
   }
+  function filterDecade(collection,genre,year){
+    var patch={};
+    if(genre)patch.with_genres=genre;
+    if(year){
+      var field=collection.kind==='movie'?'primary_release_date':'first_air_date';
+      patch[field+'.gte']=year+'-01-01';
+      patch[field+'.lte']=year+'-12-31';
+    }
+    return contextualShelf(collection,collection.name,patch);
+  }
   function decadeControls(parent,collection,host,render){
     var heading=parent.querySelector('.pixaDestinationTitle');
     var header=node('div','',parent);
@@ -341,15 +351,8 @@
       if(!error&&filters.isConnected&&data&&Array.isArray(data.genres))choices(data.genres);
     });
     function apply(){
-      var patch={};
-      if(genre.value)patch.with_genres=genre.value;
-      if(year.value){
-        var field=collection.kind==='movie'?'primary_release_date':'first_air_date';
-        patch[field+'.gte']=year.value+'-01-01';
-        patch[field+'.lte']=year.value+'-12-31';
-      }
       host.textContent='';
-      render(host,contextualShelf(collection,collection.name,patch));
+      render(host,filterDecade(collection,genre.value,year.value),genre.value,year.value);
     }
     genre.onchange=year.onchange=apply;
     apply();
