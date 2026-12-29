@@ -92,9 +92,9 @@ jobs:
       matrix:
         include:
           - platform: ipad
-            runner: macos-26-intel
+            runner: macos-26
           - platform: iphone
-            runner: macos-26-intel
+            runner: macos-26
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
