@@ -65,6 +65,9 @@ jobs:
           esac
           python3 pixa-finish.py "$PLATFORM" fixture fixture fixture/src
           node "$GITHUB_WORKSPACE/native-release/skip-intro-test.cjs" fixture/Lite
+          if [ "$PLATFORM" = ipad ]; then
+            node "$GITHUB_WORKSPACE/native-release/playback-selection-test.cjs" fixture/Lite/index.html
+          fi
           if [ "$PLATFORM" = mac ]; then
             node "$GITHUB_WORKSPACE/native-release/mac-interface-smoke.cjs" fixture/Lite/index.html
           else

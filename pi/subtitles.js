@@ -96,11 +96,18 @@ function piReleaseFingerprint(value){
     resolution:(name.match(/(?:480|720|1080|2160)p/)||[''])[0],
     edition:(name.match(/extended|directors[ ._-]?cut|theatrical|remastered/)||[''])[0]};
 }
+function piSubtitleSourceName(source){
+  var hints=source.behaviorHints||{};
+  if(hints.filename)return hints.filename;
+  var name=String(source.url||'').split(/[?#]/)[0].split('/').pop();
+  try{name=decodeURIComponent(name);}catch(ignore){}
+  return /\.(?:mkv|mp4|m4v)$/i.test(name)?name:'';
+}
 function piSubtitleRows(result,source,query){
-  var video=piReleaseFingerprint((source.behaviorHints||{}).filename), expected=query||{};
+  var video=piReleaseFingerprint(piSubtitleSourceName(source)), expected=query||{};
   var wanted=String(expected.languages||pref('piSubtitleLanguages','en')).split(',');
   var seen=Object.create(null);
-  return (Array.isArray(result.data)?result.data:[]).reduce(function(out,row){
+  return (result&&Array.isArray(result.data)?result.data:[]).reduce(function(out,row){
     var a=row.attributes||{}, file=Array.isArray(a.files)&&a.files[0], details=a.feature_details||{};
     if(!file||!Number.isSafeInteger(file.file_id)||file.file_id<1||seen[file.file_id])return out;
     var lang=String(a.language||'').toLowerCase(), language=wanted.indexOf(lang);
@@ -115,12 +122,14 @@ function piSubtitleRows(result,source,query){
     if(expected.imdb_id&&details.imdb_id&&Number(expected.imdb_id)!==Number(details.imdb_id))return out;
     if(expected.parent_imdb_id&&details.parent_imdb_id&&Number(expected.parent_imdb_id)!==Number(details.parent_imdb_id))return out;
     seen[file.file_id]=true;
-    var rank=(a.moviehash_match?50000:0)+(wanted.length-language)*3000+
-      (video.name&&fingerprint.name===video.name?2000:0)+(video.group&&fingerprint.group===video.group?900:0)+
+    var fileName=piReleaseFingerprint(file.file_name);
+    var exactRelease=!!(video.name&&(fingerprint.name===video.name||fileName.name===video.name));
+    var editionConflict=video.edition!==fingerprint.edition&&(video.edition||fingerprint.edition);
+    var rank=(a.moviehash_match===true?50000:0)+(wanted.length-language)*3000+
+      (exactRelease?2000:0)-(editionConflict?2200:0)+(video.group&&fingerprint.group===video.group?900:0)+
       (video.source&&fingerprint.source===video.source?450:0)+(video.resolution&&fingerprint.resolution===video.resolution?200:0)+
       (video.edition&&fingerprint.edition===video.edition?150:0)+(a.from_trusted?100:0)+
       Math.min(Number(a.download_count)||0,99);
-    var exactRelease=!!(video.name&&fingerprint.name===video.name);
     var strong=a.moviehash_match===true||exactRelease;
     out.push({id:file.file_id,label:lang+' · '+release,rank:rank,strong:strong});return out;
   },[]).sort(function(a,b){return b.rank-a.rank;}).slice(0,25);
@@ -206,6 +215,7 @@ loadSubtitleSources=function(type,id,source){
       var select=el('subtitleSelect');
       if(rows.length&&pref('piAutoSubtitles','on')!=='off'&&subtitleFetch===initialFetch&&!select.value&&!session.manual){
         select.value='pi-os:'+rows[0].id;
+        session.automatic=select.value;
         fetchSubs(select.value);
       }else if(!select.value)piSettleSubtitleSearch(session);
     }
@@ -219,7 +229,7 @@ loadSubtitleSources=function(type,id,source){
       job.pending.forEach(function(cb){cb(error,result);});
     }
     piData('osSearch',query,function(error,result){
-      var name=String((source.behaviorHints||{}).filename||'').replace(/\.(mkv|mp4|m4v)$/i,'');
+      var name=piSubtitleSourceName(source).replace(/\.(mkv|mp4|m4v)$/i,'');
       if(error||piSubtitleRows(result,source,query).length||!name||query.query||generation!==subtitleGeneration){
         finish(error,result);return;
       }
@@ -237,8 +247,16 @@ fetchSubs=function(url,keepEmbedded){
   var generation=subtitleFetch;
   function install(error,text){
     if(generation!==subtitleFetch)return;
+    cues=error?[]:piSRTCues(text);
+    if(!cues.length&&piSubtitleSession&&piSubtitleSession.automatic===url&&
+       !piSubtitleSession.manual&&el('subtitleSelect').value===url){
+      var session=piSubtitleSession;
+      el('subtitleSelect').value='';
+      session.initialFetch=subtitleFetch;
+      piSettleSubtitleSearch(session);
+    }
     if(error){el('subtitleStatus').textContent=error.message;return;}
-    cues=piSRTCues(text);liteLoadedSubtitle=url;
+    liteLoadedSubtitle=cues.length?url:'';
     el('subtitleStatus').textContent=cues.length?cues.length+' subtitle cues loaded':'No readable SRT cues.';
     rebuildNativeSubs();
   }

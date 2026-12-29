@@ -34,12 +34,17 @@ edit("pi/adapt.py", 'Path("pi/collections.js").read_text() +', 'Path("pi/collect
 # Keep the normal ranking intact unless the user enables MP4-first Smart Auto.
 edit("native/bundle-lite.py", 'format:info.format,saverEligible:', 'format:info.format,height:info.height,saverEligible:')
 edit("native/bundle-lite.py", '"available.sort(function(a,b){return b.score-a.score});")',
-     '"if(pending>0&&pixaMP4First()&&!nativeSaverEnabled&&!available.some(function(c){return pixaSourceTier(c)===0})){autoWaiting=true;return}"'
-     '"if(pixaMP4First()&&!nativeSaverEnabled)available=available.filter(function(c){return pixaSourceTier(c)>=0});"'
-     '"available.sort(function(a,b){return pixaMP4First()&&!nativeSaverEnabled?pixaSourceTier(a)-pixaSourceTier(b)||b.score-a.score:b.score-a.score});")')
+     '"if(pending>0&&pixaMP4First()&&!available.some(function(c){return pixaSourceTier(c)===0})){autoWaiting=true;return}"'
+     '"if(pixaMP4First())available=available.filter(function(c){return pixaSourceTier(c)>=0});"'
+     '"available.sort(function(a,b){return pixaMP4First()?pixaSourceTier(a)-pixaSourceTier(b)||b.score-a.score:b.score-a.score});")')
 edit("native/bundle-lite.py", 'replace("var c=autoChoices.shift();autoCount++;"',
      'replace("autoCount>=3||!autoChoices.length", "(autoCount>=3&&(!pixaMP4First()||nativeSaverEnabled))||!available.length")\n'
      'replace("var c=autoChoices.shift();autoCount++;"')
+if platform == "ipad":
+    edit("native/lite-native.js", "var path = (st.url || '').split(/[?#]/)[0];",
+         "var path = (st.url || '').split(/[?#]/)[0];\n  try { path = decodeURIComponent(path); } catch (e) {}")
+    edit("native/lite-native.js", "formatFrom(st.container||hints.container) || formatFrom(hints.filename)",
+         "formatFrom(st.container||hints.container) || formatFrom(st.mimeType||hints.mimeType) || formatFrom(hints.filename)")
 if platform == "mac":
     edit("native/lite-native.js", "  var unsupported = ", "  if (/\\b(?:4k|2160p?|uhd)\\b/i.test(label)) height = Math.max(height, 2160);\n  var unsupported = ")
 shutil.copyfile(release / "pixa-source-priority.js", tree / "pixa-source-priority.js")
