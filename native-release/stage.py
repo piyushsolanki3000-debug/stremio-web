@@ -162,7 +162,7 @@ edit("pi/independence.js", "if(!error&&typeof piCloudSchedule==='function')piClo
       if(urgent)record.pixaPriorityCheckpoint=false;
       piCloudSchedule(urgent===true);
     }""")
-for asset in ("ipad-experience.py","ipad-experience.js","ipad-experience.css","ipad-progress.js",
+for asset in ("pixa-tags.js","pixa-tags.css","ipad-experience.py","ipad-experience.js","ipad-experience.css","ipad-progress.js",
               "ipad-home-presentation.js","ipad-cast-page.js","ipad-journal.js","ipad-journal-store.inc"):
     shutil.copyfile(release / asset, tree / asset)
 

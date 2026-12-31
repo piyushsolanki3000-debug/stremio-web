@@ -1,7 +1,7 @@
-name: Pixa iPhone MP4-first Test
+name: Pixa Tag Discovery
 on:
   push:
-    branches: [pixa-iphone-mp4-first]
+    branches: [pixa-tag-discovery]
   workflow_dispatch:
 
 permissions:
@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform: [iphone]
+        platform: [ipad, iphone, mac]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -92,6 +92,10 @@ jobs:
       matrix:
         include:
           - platform: iphone
+            runner: macos-26-intel
+          - platform: ipad
+            runner: macos-26-intel
+          - platform: mac
             runner: macos-26-intel
     runs-on: ${{ matrix.runner }}
     steps:

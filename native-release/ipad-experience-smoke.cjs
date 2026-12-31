@@ -44,6 +44,14 @@ const {webkit, chromium}=require('playwright-core');
       }
       if(/\/(movie|tv)\/\d+\/external_ids$/.test(url.pathname))
         return route.fulfill({json:{imdb_id:'tt0000123'}});
+      if(/\/(movie|tv)\/\d+\/keywords$/.test(url.pathname)){
+        const keywords=[{id:987654,name:'faith'},{id:987655,name:'family ties'}];
+        return route.fulfill({json:{keywords,results:keywords}});
+      }
+      if(url.pathname.endsWith('/search/keyword')){
+        const query=url.searchParams.get('query').toLowerCase();
+        return route.fulfill({json:{results:query==='gospel'?[{id:987654,name:'gospel'}]:[]}});
+      }
       if(url.pathname.includes('/search/')){
         const query=url.searchParams.get('query');
         if(query==='Disconnected'||query==='Partial'&&url.pathname.endsWith('/person'))return route.abort('internetdisconnected');
@@ -282,6 +290,15 @@ const {webkit, chromium}=require('playwright-core');
     await page.locator('#pixaMacDestination h1').getByText('Netflix',{exact:true}).waitFor();
     await page.locator('#pixaMacDestination .piMediaCard').first().waitFor();
     await capture('provider');
+    const tags=page.locator('.pixaProviderTags');
+    await tags.getByRole('button',{name:'faith',exact:true}).click();
+    await page.locator('#pixaMacDestination [data-shelf="Movies"] .piMediaCard').first().waitFor();
+    await page.locator('#pixaMacDestination [data-shelf="TV Shows"] .piMediaCard').first().waitFor();
+    assert.ok(urls.some(url=>url.searchParams.get('watch_region')==='US'&&
+      url.searchParams.get('with_watch_providers')==='8'&&url.searchParams.get('with_keywords')==='987654'));
+    await tags.getByRole('button',{name:'faith',exact:true}).click();
+    await page.locator('#pixaMacDestination [data-shelf="Popular · Movies"] .piMediaCard').first().waitFor();
+
         await choose('TV Shows');
     await page.locator('#pixaMacDestination .piMediaCard').first().waitFor();
     assert.equal(await page.locator('#pixaMacDestination .piMediaCard[data-fixture-kind="movie"]').count(),0);
@@ -295,6 +312,21 @@ const {webkit, chromium}=require('playwright-core');
     const upcoming=page.locator('#discoverMovies .discoverCard').first();
     await page.locator('#discoverHighlights').scrollIntoViewIfNeeded();
     await upcoming.waitFor();
+    const homeTags=page.locator('#pixaTagSelect');
+    await homeTags.locator('option[value="987654"]').waitFor({state:'attached'});
+    await homeTags.selectOption('search');
+    await page.locator('#pixaGlobalTags').getByRole('button',{name:'faith',exact:true}).waitFor();
+    await page.locator('#homeSearch').fill('gospel movies');
+    await page.locator('#pixaGlobalTags').getByRole('button',{name:'gospel',exact:true}).click();
+    await page.locator('#pixaMacDestination h1').getByText('gospel',{exact:true}).waitFor();
+    await page.locator('#pixaMacDestination [data-shelf="Movies"] .piMediaCard').first().waitFor();
+    await page.locator('#pixaMacDestination .pixaBack').click();
+    await page.locator('#homeNav').click();
+    if(process.env.PLATFORM==='ipad'){
+      const header=await page.locator('header.pixaIPadHomeHeader').boundingBox();
+      assert.ok(Math.abs(header.x)<2&&Math.abs(header.width-768)<2,JSON.stringify(header));
+    }
+
     await page.locator('#discoverMovieRows').evaluate(rail=>{rail.scrollLeft=rail.scrollWidth;rail.dispatchEvent(new Event('scroll'));});
     await page.waitForFunction(()=>document.querySelectorAll('#discoverMovies .discoverCard').length>0);
     await capture('unified-highlights');
@@ -369,7 +401,7 @@ const {webkit, chromium}=require('playwright-core');
     await capture('search-results');
     await input.fill('Partial');
     await searchStatus.getByRole('button',{name:'Partial',exact:true}).waitFor();
-    await page.locator('#homeSearchResults .homeShelf').last().getByRole('button',{name:'Retry',exact:true}).waitFor();
+    await page.locator('#homeSearchResults .homeShelf').filter({has:page.getByRole('heading',{name:'People',exact:true})}).getByRole('button',{name:'Retry',exact:true}).waitFor();
     await input.fill('');
     await page.getByRole('heading',{name:'People',exact:true}).waitFor();
     await page.getByRole('button',{name:'Trending person',exact:true}).waitFor();

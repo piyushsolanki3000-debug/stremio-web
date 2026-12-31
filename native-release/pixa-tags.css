@@ -1,0 +1,13 @@
+.pixaCollectionControls { display:flex; flex-wrap:wrap; align-items:flex-end; gap:10px 16px; }
+.pixaCollectionControls > label { display:block; flex:0 1 230px; min-width:0; }
+.pixaCollectionControls select { display:block; width:100%; }
+body .pixaTagRail {
+  display:flex; flex-wrap:nowrap; align-items:center; overflow-x:auto;
+  padding:4px 2px 10px; max-width:100%; -webkit-overflow-scrolling:touch;
+}
+body .pixaTagRail .pixaTagChip {
+  flex:0 0 auto; white-space:nowrap; min-height:36px;
+  margin:0 8px 0 0; padding:6px 12px; border-radius:18px;
+}
+body .pixaTagChip[aria-pressed="true"] { background:#eee; color:#111; }
+.pixaProviderTags { margin:12px 0; }

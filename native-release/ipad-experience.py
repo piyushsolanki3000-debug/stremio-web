@@ -75,8 +75,8 @@ def adapt(html, platform="ipad", build="11"):
             cards=pixaIPad.snapshot('rank:'+url,function(){return cards;});
           }
           cards.forEach(function(title){""",1)
-    interface = interface.replace("    remoteList(rail,collection,{expanded:false});\n  }\n  function provider",
-        "    remoteList(rail,collection,{expanded:false,keepEmpty:el('pixaMacDestination').contains(root)});\n  }\n  function provider")
+    interface = interface.replace("    remoteList(rail,collection,{expanded:false});\n  }\n  function tagShelves",
+        "    remoteList(rail,collection,{expanded:false,keepEmpty:el('pixaMacDestination').contains(root)});\n  }\n  function tagShelves")
     interface = interface.replace("!options.expanded)rail.parentNode.hidden=true", "!options.expanded&&!options.keepEmpty)rail.parentNode.hidden=true")
     interface = interface.replace("var rail=piRail(root,decades?", "var rail=sharedRail||piRail(root,decades?")
     interface = interface.replace("function browseCards(root,kind,decades,service){", "function browseCards(root,kind,decades,service,sharedRail){")
@@ -534,7 +534,7 @@ document.addEventListener('visibilitychange',function(){if(document.hidden&&pixa
     html = html.replace("function closeNativePlayback() {", "function closeNativePlayback() {\n  if(playingRecord&&playingRecord.native&&playingRecord.native.phase!=='closed')pixaIPad.phase('playerClose');",1)
     html = html.replace("  if(event==='closed'&&!rec.offline&&!el('player').hidden){",
         "  if(event==='closed')pixaIPad.phase('playerClose');\n  if(event==='closed'&&!rec.offline&&!el('player').hidden){",1)
-    files = ("ipad-progress.js","ipad-journal.js","ipad-experience.js","ipad-home-presentation.js","ipad-cast-page.js","ipad-search-transport.js","intelligent-discovery.js","mac-taste.js")
+    files = ("pixa-tags.js","ipad-progress.js","ipad-journal.js","ipad-experience.js","ipad-home-presentation.js","ipad-cast-page.js","ipad-search-transport.js","intelligent-discovery.js","mac-taste.js")
     js = "\n".join(Path(name).read_text() for name in files if platform!="mac" or name!="ipad-search-transport.js")
     js += "\nfunction actorProfile(person,parent,media){pixaCast.open(person,parent,media);}"
     js += "\n"+experience+"\n"+interface+"\n"+library+"\n"+Path("episode-reconcile-core.js").read_text()+"\n"+Path("mac-reconcile.js").read_text()
@@ -543,6 +543,17 @@ document.addEventListener('visibilitychange',function(){if(document.hidden&&pixa
     if platform=="mac":
         css=Path("mac-interface.css").read_text()+"\n.pixaCastCovered"+Path("ipad-experience.css").read_text().split(".pixaCastCovered",1)[1]
         html=html.replace("location.protocol==='file:'&&window.liteNativeUIKit","false&&window.liteNativeUIKit")
+    css+=Path("pixa-tags.css").read_text()
+    if platform=="ipad":
+        css+="""
+body.liteTopNavigation:not(.signInView):not(.cleanPlayer)>header.pixaIPadHomeHeader {
+  box-sizing:border-box; width:100vw;
+  margin-left:calc(50% - 50vw)!important; margin-right:calc(50% - 50vw)!important;
+  padding-left:22px!important; padding-right:22px!important;
+  padding-left:calc(22px + env(safe-area-inset-left))!important;
+  padding-right:calc(22px + env(safe-area-inset-right))!important;
+}
+"""
     if platform=="iphone":
         css+=Path("iphone-layout.css").read_text()
     return html.replace("</head>","<style>"+css+"</style></head>")

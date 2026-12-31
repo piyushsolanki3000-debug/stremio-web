@@ -5,32 +5,32 @@
   "build": "1",
   "platforms": {
     "ipad": {
-      "build": "8",
+      "build": "9",
       "playbackBaseline": "0.7.1 Build 11",
       "source": "1bd91a13349c81c5ab6137eac2345e5e747b1be5",
       "golden": "9c0df60c4b5718adb664057f7c5889af0582e84a",
       "bundle": "com.stremiolite.pi",
       "minimum": "12.0",
       "cacheMiB": 300,
-      "previousArtifact": 18148417539
+      "previousArtifact": 18159886097
     },
     "iphone": {
-      "build": "7",
+      "build": "8",
       "source": "3b8728675f7cdac594f021449e6146b66f8c9476",
       "golden": "094f60a9be5e13682c7e868b363f71797f1f8db5",
       "bundle": "com.stremiolite.pi.iphone",
       "minimum": "16.0",
       "cacheMiB": 300,
-      "previousArtifact": 18294288305
+      "previousArtifact": 18296183199
     },
     "mac": {
-      "build": "5",
+      "build": "6",
       "source": "f574b8df879f6df22c68603401af13566c445c96",
       "golden": "f574b8df879f6df22c68603401af13566c445c96",
       "bundle": "com.stremiolite.pi.macos",
       "minimum": "13.0",
       "cacheMiB": 500,
-      "previousArtifact": 18145152198
+      "previousArtifact": 18149926693
     }
   }
 }

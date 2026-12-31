@@ -29,6 +29,14 @@ const {webkit, chromium}=require('playwright-core');
           ((Number((url.pathname.match(/(\d+)\.svg$/)||[])[1])||0)*49+160)%360+',25%,26%)"/><circle cx="100" cy="120" r="65" fill="#879392"/></svg>'});
       if(url.hostname!=='api.themoviedb.org')return route.abort();
       urls.push(url);
+      if(/\/(movie|tv)\/\d+\/keywords$/.test(url.pathname)){
+        const keywords=[{id:987654,name:'faith'},{id:987655,name:'family ties'}];
+        return route.fulfill({json:{keywords,results:keywords}});
+      }
+      if(url.pathname.endsWith('/search/keyword')){
+        const query=url.searchParams.get('query').toLowerCase();
+        return route.fulfill({json:{results:query==='gospel'?[{id:987654,name:'gospel'}]:[]}});
+      }
       if(url.pathname.includes('/search/')){
         const query=url.searchParams.get('query');
         if(query==='Disconnected'||query==='Partial'&&url.pathname.endsWith('/person'))return route.abort('internetdisconnected');
@@ -239,6 +247,15 @@ const {webkit, chromium}=require('playwright-core');
     await page.locator('#pixaMacDestination h1').getByText('Netflix',{exact:true}).waitFor();
     await page.locator('#pixaMacDestination .piMediaCard').first().waitFor();
     await capture('provider');
+    const tags=page.locator('.pixaProviderTags');
+    await tags.getByRole('button',{name:'faith',exact:true}).click();
+    await page.locator('#pixaMacDestination [data-shelf="Movies"] .piMediaCard').first().waitFor();
+    await page.locator('#pixaMacDestination [data-shelf="TV Shows"] .piMediaCard').first().waitFor();
+    assert.ok(urls.some(url=>url.searchParams.get('watch_region')==='US'&&
+      url.searchParams.get('with_watch_providers')==='8'&&url.searchParams.get('with_keywords')==='987654'));
+    await tags.getByRole('button',{name:'faith',exact:true}).click();
+    await page.locator('#pixaMacDestination [data-shelf="Popular · Movies"] .piMediaCard').first().waitFor();
+
         await choose('TV Shows');
     await page.locator('#pixaMacDestination .piMediaCard').first().waitFor();
     assert.equal(await page.locator('#pixaMacDestination .piMediaCard[data-fixture-kind="movie"]').count(),0);
@@ -329,6 +346,10 @@ const {webkit, chromium}=require('playwright-core');
     await page.locator('#homeSearchToggle').evaluate(button=>button.click());
     const input=page.locator('#homeSearch'), searchStatus=page.locator('#homeSearchResults .homeShelf').first();
     await page.getByRole('heading',{name:'People',exact:true}).waitFor();
+    await page.locator('#pixaGlobalTags').getByRole('button',{name:'faith',exact:true}).waitFor();
+    await input.fill('gospel movies');
+    await page.locator('#pixaGlobalTags').getByRole('button',{name:'gospel',exact:true}).waitFor();
+
     assert.equal(await page.locator('#liteSearchSegments').isVisible(),false);
     for(const query of ['Jack','Stick','Shrinking','The Big Bang Theory','Tom Cruise','Christopher Nolan','3 Idiots','Parasite','Inter']){
       await input.fill(query);
@@ -339,7 +360,7 @@ const {webkit, chromium}=require('playwright-core');
     await capture('search-results');
     await input.fill('Partial');
     await searchStatus.getByRole('button',{name:'Partial',exact:true}).waitFor();
-    await page.locator('#homeSearchResults .homeShelf').last().getByRole('button',{name:'Retry',exact:true}).waitFor();
+    await page.locator('#homeSearchResults .homeShelf').filter({has:page.getByRole('heading',{name:'People',exact:true})}).getByRole('button',{name:'Retry',exact:true}).waitFor();
     await input.fill('');
     await page.getByRole('heading',{name:'People',exact:true}).waitFor();
     await page.getByRole('button',{name:'Trending person',exact:true}).waitFor();

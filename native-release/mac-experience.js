@@ -73,7 +73,7 @@
   var input=el('homeSearch'), output=el('homeSearchResults'), serial=0;
   el('liteSearchSegments').hidden=true;
   el('searchTrending').hidden=true;
-  input.placeholder='Search movies, TV shows and people';
+  input.placeholder='Search movies, TV shows, people and tags';
   runHomeSearch=function(){
     piMacCancelSearch();
     var query=input.value.trim(), run=++serial;
@@ -121,6 +121,21 @@
       },{passive:true});
       load();
     });
+    var tags=node('section','',output);tags.className='homeShelf';tags.id='pixaGlobalTags';
+    node('h2','Tags',tags);
+    if(!query)node('h3','Trending Tags',tags);
+    var rail=pixaTags.rail(tags,'Tag results'), status=node('p','',tags);
+    status.setAttribute('role','status');
+    function display(error,rows){
+      if(run!==serial||input.value.trim()!==query||!tags.isConnected)return;
+      status.textContent=error?error.message:rows.length?'':query?'No matching tags':'Trending tags unavailable';
+      pixaTags.chips(rail,rows,function(tag){
+        if(query)rememberGlobal(query);
+        pixaOpenTag(tag);
+      });
+    }
+    if(query)pixaTags.search(query,display);
+    else pixaTags.trending(pixaTags.globalPaths(['movie','tv']),function(rows){display(null,rows);});
   };
   input.oninput=function(){
     piMacCancelSearch();serial++;

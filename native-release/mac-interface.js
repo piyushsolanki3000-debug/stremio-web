@@ -145,7 +145,7 @@
       if(busy||done||!rail.isConnected||!rail.getClientRects().length||liteNativeIsolating())return;
       busy=true;retry.hidden=true;
       var url=collection.path+(collection.path.indexOf('?')<0?'?':'&')+'page='+page;
-      if(!options.vertical&&/^discover\//.test(url)&&policy.languages.length===1&&!policy.unknown)
+      if(!options.vertical&&!collection.tag&&/^discover\//.test(url)&&policy.languages.length===1&&!policy.unknown)
         url+='&with_original_language='+policy.languages[0];
       piCollectionFetch(url,function(error,data){
         if(!rail.isConnected){busy=false;return;}
@@ -154,7 +154,7 @@
           retry.hidden=false;return;
         }
         var entries=data.results.filter(function(row){
-          return row.id&&!row.adult&&!seen[row.id]&&(options.vertical||pixaDiscovery.eligible(row.original_language,policy.languages,policy.unknown))&&
+          return row.id&&!row.adult&&!seen[row.id]&&(options.vertical||collection.tag||pixaDiscovery.eligible(row.original_language,policy.languages,policy.unknown))&&
             (!collection.genre||(row.genre_ids||[]).indexOf(collection.genre)>=0)&&
             (!collection.recommend||recommended(row,collection.kind,policy))&&
             (!collection.recommend||(!pixaSetting('dismissed:tmdb:'+collection.kind+':'+row.id,false)&&
@@ -524,13 +524,52 @@
     root.pixaLastRail=rail;
     remoteList(rail,collection,{expanded:false});
   }
+  function tagShelves(parent,tag,entry){
+    kinds().forEach(function(kind){
+      var path=entry?primaryEntry(entry,false,kind,'popularity.desc'):'discover/'+kind+'?sort_by=popularity.desc&include_adult=false';
+      catalogueRow(parent,{name:kind==='movie'?'Movies':'TV Shows',kind:kind,
+        path:path+'&with_keywords='+encodeURIComponent(tag.id),tag:true});
+    });
+  }
+  window.pixaOpenTag=function(tag,replace){
+    open(tag.name,'',function(parent){tagShelves(parent,tag);},null,function(){pixaOpenTag(tag,true);},replace);
+  };
+  function providerTags(parent,entry,original){
+    var section=node('section','',parent);section.className='pixaProviderTags';section.hidden=true;
+    node('h2','Trending Tags',section);
+    var rail=pixaTags.rail(section,'Trending Tags for '+entry.name);
+    var filtered=node('div','',parent), selected=null;
+    filtered.hidden=true;
+    pixaTags.trending(kinds().map(function(kind){
+      return {kind:kind,path:primaryEntry(entry,false,kind,'popularity.desc')+'&page=1',
+        region:entry.region||pixaRegion(),provider:entry.id};
+    }),function(rows){
+      if(!section.isConnected||!rows.length)return;
+      section.hidden=false;
+      pixaTags.chips(rail,rows,function(tag,button){
+        var clear=selected===tag.id;selected=clear?null:tag.id;
+        Array.prototype.forEach.call(rail.children,function(chip){
+          chip.setAttribute('aria-pressed',String(chip===button&&!clear));
+        });
+        original.hidden=!clear;
+        filtered.textContent='';filtered.hidden=clear;
+        if(!clear)tagShelves(filtered,tag,entry);
+      });
+      Array.prototype.forEach.call(rail.children,function(chip){chip.setAttribute('aria-pressed','false');});
+    });
+  }
   function provider(entry,network,replace){
     var subtitle=network?'Original television network · TMDB':'';
     open(entry.name,subtitle,function(parent){
       if(!network)quiet(parent,'Catalogue data: TMDB and JustWatch').classList.add('pixaProviderAttribution');
-      if(!network)kinds().forEach(function(kind){browseCards(parent,kind,false,entry);});
+      var original=node('div','',parent);
+      if(!network){
+        providerTags(parent,entry,original);
+        parent.appendChild(original);
+        kinds().forEach(function(kind){browseCards(original,kind,false,entry);});
+      }
       (network?['tv']:kinds()).forEach(function(kind){
-        var group=node('div','',parent);
+        var group=node('div','',original);
         [
           ['Popular','popularity.desc',''],
           [kind==='movie'?'Recently Released':'Recently Aired','popularity.desc','recent'],
@@ -612,7 +651,7 @@
     combinedShelf(root,'Trending',['movie','tv'].map(function(kind){return {kind:kind,path:'trending/'+kind+'/week'};}));
     var feeds=node('div','',root);
     feeds.className='pixaHomeFeeds';feeds.appendChild(highlights);highlights.hidden=false;
-    lazy(feeds,loadDiscoverHighlights);
+    lazy(feeds,function(){loadDiscoverHighlights();pixaTags.home(kinds(),pixaOpenTag);});
   }
   function rotatingCollections(kind,seed,limit){
     return pixaIntelligent.rotation(kind,Date.now(),seed,limit);
