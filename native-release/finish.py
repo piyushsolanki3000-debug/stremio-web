@@ -24,6 +24,13 @@ html = html.replace("    liteStopAutoSync();\n    tracks[index].enabled=true;",
 source_priority = Path("pixa-source-priority.js").read_text().replace("__PIXA_PLATFORM__", platform)
 source_priority += "\n" + Path("pixa-source-clarity.js").read_text()
 html = html.replace("var saved=piProfile;", source_priority + "\nvar saved=piProfile;", 1)
+# Keep the full episode label for accessibility while fitting the title actions.
+if platform == "iphone":
+    hero_label = "node('span',label,b);b.setAttribute('aria-label',label)"
+    assert html.count(hero_label) == 1
+    html = html.replace(hero_label, r"""var compact=/^Resume S\d+ E\d+\b/.test(label);
+    b.classList.toggle('pixaCompactEpisodeResume',compact);
+    node('span',compact?'Resume':label,b);b.setAttribute('aria-label',label)""",1)
 # Load the pinned IntroDB catalogue through the native data bridge. The
 # WebKit shell receives one requested episode, never a whole shard.
 segment_path = resources / "Lite/segments"

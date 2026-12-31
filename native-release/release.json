@@ -15,13 +15,13 @@
       "previousArtifact": 18148417539
     },
     "iphone": {
-      "build": "5",
+      "build": "6",
       "source": "3b8728675f7cdac594f021449e6146b66f8c9476",
       "golden": "094f60a9be5e13682c7e868b363f71797f1f8db5",
       "bundle": "com.stremiolite.pi.iphone",
       "minimum": "16.0",
       "cacheMiB": 300,
-      "previousArtifact": 18144212618
+      "previousArtifact": 18158687923
     },
     "mac": {
       "build": "5",

@@ -31,12 +31,13 @@ html.piPhone {
 }
 
 /* Reserve the original dock clearance below the final scrollable row. */
-.piPhone body:not(.cleanPlayer):not(.signInView):not(.detailView) { padding-bottom:78px!important; }
+.piPhone body:not(.cleanPlayer):not(.signInView):not(.detailView):not(.pixaCastVisible) { padding-bottom:78px!important; }
 
 /* Retain the original bottom dock and make Downloads accessible alongside the other tabs. */
 .piPhone body:not(.cleanPlayer):not(.signInView) #liteMainNav button[aria-label="Downloads"]:not([hidden]) {
   display:flex!important;
 }
+.piPhone body.detailView:not(.cleanPlayer):not(.signInView) #liteMainNav,
 .piPhone body.pixaCastVisible:not(.cleanPlayer):not(.signInView) #liteMainNav,
 .piPhone body.pixaCastVisible .piPhoneSetup { display:none!important; }
 
@@ -83,17 +84,50 @@ html.piPhone {
 .piPhone body #discoverHighlights .discoverShelf { margin:0 0 20px!important; }
 .piPhone body #homeCatalogs .homeShelf h2 { margin-bottom:10px!important; }
 
-/* The new document-flow cast page uses the same poster size and gap. */
-.piPhone body .pixaCastGrid { gap:var(--phone-gap);margin:0; }
-.piPhone body .pixaCastPoster {
-  flex-basis:var(--phone-poster);
-  height:var(--phone-poster-height);
-  min-height:var(--phone-poster-height);
-  margin:0;
+
+.piPhone body .pixaCastPage { padding:10px var(--phone-gutter) 24px; }
+.piPhone body .pixaCastPage > section { padding:0; margin:12px 0 0; }
+.piPhone body .pixaCastPage > section h3 { margin:0 0 10px; }
+.piPhone body .pixaCastPage .actorHead { margin:2px 0 12px; }
+.piPhone body .pixaCastPage .actorHead h2 { margin:0; }
+.piPhone body .pixaCastPage .pixaCastBack {
+  min-height:44px;
+  margin:0 0 4px;
+  padding:4px 8px;
+  font-size:14px;
 }
-.piPhone body .pixaCastPoster,
-.piPhone body .pixaCastPoster > img {
-  width:var(--phone-poster);
-  height:var(--phone-poster-height);
+.piPhone body .pixaCastGrid {
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  width:100%;
+  max-width:calc(3 * var(--phone-poster) + 2 * var(--phone-gap));
+  gap:var(--phone-gap);
+  margin:0 auto;
+}
+.piPhone body .pixaCastPoster {
+  width:100%;
+  height:auto;
+  aspect-ratio:2 / 3;
+  min-height:0;
+  min-width:0;
+  margin:0;
   border-radius:var(--phone-radius);
+}
+.piPhone body .pixaCastPoster > img {
+  position:absolute;
+  inset:0;
+  width:100%;
+  height:100%;
+  border-radius:inherit;
+}
+.piPhone body.detailView.compactTitleActions #detail .heroActions button.pixaCompactEpisodeResume {
+  min-height:44px!important;
+  padding:0 9px!important;
+}
+@media(max-width:350px) {
+  .piPhone body.detailView.compactTitleActions #detail .heroActions button.pixaCompactEpisodeResume {
+    width:44px!important;
+    padding:0!important;
+  }
+  .piPhone body.detailView #detail .pixaCompactEpisodeResume span { display:none!important; }
 }

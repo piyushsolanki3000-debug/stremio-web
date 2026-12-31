@@ -11,7 +11,7 @@ const {webkit, chromium}=require('playwright-core');
     let offline=false;
     page.on('pageerror',error=>errors.push(error.message));
     const document=fs.readFileSync(process.argv[2],'utf8').replace('var saved=piProfile;',
-      'var originalFixtureCard=piCard;piCard=function(rail,title,mode){var card=originalFixtureCard(rail,title,mode);card.dataset.fixtureKind=piKind(title);return card;};window.pixaFixture={warm:function(){var path="discover/movie?fixture_cache=1";piCollectionCache[path]={at:1,value:{results:[{id:777}]}};return new Promise(function(resolve){piCollectionFetch(path,function(error,data){resolve(error?null:data.results[0].id);});});},show:show,completeFixture:function(record,next){nextVideos[record.video]={id:record.item,resumeVideo:next};finishCloud(record);},journal:function(target){if(typeof pixaJournal==="undefined")return false;pixaJournal.show(target);return true;},mark:function(media,ids,targets,watched){return new Promise(function(resolve){cloudWatch(media,ids,targets,watched,resolve);});},record:function(record,pos,dur,done){pixaJournal.checkpoint(record,pos,dur,done);},endJournal:function(){pixaJournal.end();},cast:function(name,id){actorProfile({name:name,tmdbId:id},el("homePanel"));},presentation:function(){return typeof pixaHomePresentation==="undefined"?null:pixaHomePresentation.stats();},content:function(){settingsPage(settingsCards.indexOf(pixaContent));},learn:function(){libraryItems=libraryItems.map(function(row){return Object.assign({},row,{_mtime:new Date().toISOString()});});buildHome();}};var saved=piProfile;');
+      'var originalFixtureCard=piCard;piCard=function(rail,title,mode){var card=originalFixtureCard(rail,title,mode);card.dataset.fixtureKind=piKind(title);return card;};window.pixaFixture={warm:function(){var path="discover/movie?fixture_cache=1";piCollectionCache[path]={at:1,value:{results:[{id:777}]}};return new Promise(function(resolve){piCollectionFetch(path,function(error,data){resolve(error?null:data.results[0].id);});});},show:show,renderResume:function(button){liteHeroIcon(button);},completeFixture:function(record,next){nextVideos[record.video]={id:record.item,resumeVideo:next};finishCloud(record);},journal:function(target){if(typeof pixaJournal==="undefined")return false;pixaJournal.show(target);return true;},mark:function(media,ids,targets,watched){return new Promise(function(resolve){cloudWatch(media,ids,targets,watched,resolve);});},record:function(record,pos,dur,done){pixaJournal.checkpoint(record,pos,dur,done);},endJournal:function(){pixaJournal.end();},cast:function(name,id){actorProfile({name:name,tmdbId:id},el("homePanel"));},presentation:function(){return typeof pixaHomePresentation==="undefined"?null:pixaHomePresentation.stats();},content:function(){settingsPage(settingsCards.indexOf(pixaContent));},learn:function(){libraryItems=libraryItems.map(function(row){return Object.assign({},row,{_mtime:new Date().toISOString()});});buildHome();}};var saved=piProfile;');
     const future=new Date(Date.now()+4*86400000).toISOString().slice(0,10);
     const recent=new Date(Date.now()-4*86400000).toISOString().slice(0,10);
     await page.route('**/*',async route=>{
@@ -652,6 +652,55 @@ const {webkit, chromium}=require('playwright-core');
       assert.ok(await page.locator('#continueList').isVisible());
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       await capture('iphone-portrait');
+      for(const width of [320,393,430]){
+        await page.setViewportSize({width,height:852});
+        await page.evaluate(()=>pixaFixture.cast('Johnny Galecki',1));
+        const cast=page.locator('.pixaCastPage');
+        await cast.locator('.pixaCastPoster').first().waitFor();
+        const layout=await cast.evaluate(page=>{
+          const grid=page.querySelector('.pixaCastGrid');
+          const cards=[...grid.children].slice(0,4).map(card=>card.getBoundingClientRect());
+          const bounds=grid.getBoundingClientRect(),frame=page.getBoundingClientRect();
+          return {
+            columns:cards[0].top===cards[1].top&&cards[1].top===cards[2].top&&cards[3].top>cards[2].top,
+            centered:Math.abs(bounds.left+bounds.right-frame.left-frame.right)<2,
+            portrait:Math.abs(cards[0].height-cards[0].width*1.5)<2,
+            fits:bounds.left>=0&&bounds.right<=innerWidth
+          };
+        });
+        assert.deepEqual(layout,{columns:true,centered:true,portrait:true,fits:true});
+        await cast.getByRole('button',{name:'Close filmography'}).click();
+        await picks.first().click();
+        const actions=page.locator('#detail .heroActions');
+        await actions.waitFor();
+        await actions.evaluate(row=>{
+          row.textContent='';
+          const resume=document.createElement('button');
+          resume.className='heroResume';
+          resume.textContent='Resume S1 E4 · 19:45';
+          row.appendChild(resume);
+          pixaFixture.renderResume(resume);
+          for(const name of ['libraryIcon','heroDownload','piCircle','piCircle']){
+            const button=document.createElement('button');
+            button.className=name;
+            button.textContent='•';
+            row.appendChild(button);
+          }
+          document.body.classList.add('compactTitleActions');
+        });
+        const resume=actions.locator('.heroResume');
+        assert.match(await resume.getAttribute('aria-label'),/^Resume S1 E4/);
+        assert.match(await resume.getAttribute('class'),/pixaCompactEpisodeResume/);
+        assert.equal(await page.locator('#liteMainNav').isVisible(),false);
+        assert(await resume.evaluate(button=>{
+          const top=button.getBoundingClientRect().top;
+          return [...button.parentElement.querySelectorAll('button')].filter(el=>el.offsetWidth>0)
+            .every(el=>Math.abs(el.getBoundingClientRect().top-top)<3);
+        }));
+        await page.locator('#detail .detailBack').click();
+        await page.locator('#liteMainNav').waitFor();
+      }
+
     }
     assert.deepEqual(legacyRequests,[]);
     assert.deepEqual(errors,[]);
