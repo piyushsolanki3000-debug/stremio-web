@@ -366,7 +366,8 @@ const {webkit, chromium}=require('playwright-core');
     await page.getByRole('button',{name:'Trending person',exact:true}).waitFor();
     await capture('search-default');
     await input.fill('ZZ random');
-    await page.waitForFunction(()=>document.querySelectorAll('#homeSearchResults .homeShelf p').length===3&&Array.from(document.querySelectorAll('#homeSearchResults .homeShelf p')).every(p=>p.textContent==='No matches'));
+    await page.waitForFunction(()=>document.querySelectorAll('#homeSearchResults .homeShelf:not(#pixaGlobalTags) p').length===3&&Array.from(document.querySelectorAll('#homeSearchResults .homeShelf:not(#pixaGlobalTags) p')).every(p=>p.textContent==='No matches'));
+    await page.locator('#pixaGlobalTags').getByText('No matching tags',{exact:true}).waitFor();
     await capture('search-no-results');
     for(const [query,message] of [['Disconnected','Search could not connect'],['Invalid credential','TMDB authentication failed']]){
       await input.fill(query);

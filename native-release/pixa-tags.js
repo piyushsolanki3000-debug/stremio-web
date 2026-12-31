@@ -55,7 +55,7 @@ var pixaTags=(function(){
     if(/\bgospel\b/i.test(query))terms.push('christian film','christianity','faith');
     var remaining=terms.length, failures=0, results=[];
     terms.forEach(function(term,index){
-      tmdb('search/keyword?query='+encodeURIComponent(term),function(error,data){
+      piMacRequestSearch('search/keyword?query='+encodeURIComponent(term),1,function(error,data){
         if(error)failures++;
         results[index]=data&&Array.isArray(data.results)?data.results.filter(valid):[];
         if(--remaining)return;
