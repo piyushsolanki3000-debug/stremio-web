@@ -3,7 +3,7 @@ function pixaMP4First(){
     var saved=JSON.parse(localStorage.getItem('lite66:pixaMP4First')||'null');
     if(typeof saved==='boolean')return saved;
   } catch(ignore) {}
-  return '__PIXA_PLATFORM__'==='ipad';
+  return ('__PIXA_PLATFORM__'==='ipad'||'__PIXA_PLATFORM__'==='iphone');
 }
 function pixaSourceTier(source,platform){
   var heights=(platform||'__PIXA_PLATFORM__')==='mac'?[2160,1080]:[1080,720];
@@ -28,4 +28,4 @@ pixaCheck(pixaMP4Setting,'Prefer MP4, then try MKV',pixaMP4First(),function(on){
   putPref('pixaMP4First',on);
 });
 
-if('__PIXA_PLATFORM__'==='ipad')pixaSourceStatus=node('p','Start playback with Smart Auto to see its latest source choice.',pixaMP4Setting);
+if(('__PIXA_PLATFORM__'==='ipad'||'__PIXA_PLATFORM__'==='iphone'))pixaSourceStatus=node('p','Start playback with Smart Auto to see its latest source choice.',pixaMP4Setting);

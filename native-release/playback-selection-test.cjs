@@ -34,6 +34,7 @@ assert.equal(rank(null,source,query).length,0);
 console.log('iPad MP4/MKV order, Mac 4K, exact subtitle filename and wrong-episode rejection passed.');
 
 if(process.argv[2]){
+  const platform=process.env.PLATFORM||'ipad';
   const html=fs.readFileSync(process.argv[2],'utf8');
   const start=html.indexOf('function attempt(){if(!autoCancelled&&autoCount');
   assert.ok(start>=0);
@@ -45,6 +46,8 @@ if(process.argv[2]){
   const cropped=classify({url:'https://fixture.invalid/opaque',filename:'Example.mp4',title:'1920x800'});
   assert.equal(cropped.format,'mp4');
   assert.equal(cropped.height,1080);
+  assert.equal(classify({url:'https://fixture.invalid/opaque',mimeType:'video/mp4',title:'720p'}).format,'mp4');
+  assert.equal(classify({url:'https://fixture.invalid/example%2Emp4?test=1'}).format,'mp4');
   const selected=[];
   const fixture={
     pending:1,autoCount:0,autoCancelled:false,nativeSaverEnabled:false,
@@ -53,7 +56,7 @@ if(process.argv[2]){
   };
   fixture.autoChoices=[{format:'mkv',height:1080,score:1000,start:()=>selected.push('mkv')}];
   vm.createContext(fixture);
-  vm.runInContext(priority.replaceAll('__PIXA_PLATFORM__','ipad').split('var pixaMP4Setting')[0]+attempt+'\nattempt();',fixture);
+  vm.runInContext(html.slice(html.indexOf('function pixaMP4First()'),html.indexOf('var pixaMP4Setting'))+attempt+'\nattempt();',fixture);
   assert.equal(fixture.autoWaiting,true);
   assert.deepEqual(selected,[]);
   fixture.autoChoices.push({format:'mp4',height:720,score:1,start:()=>selected.push('mp4')});
@@ -65,5 +68,5 @@ if(process.argv[2]){
   assert.deepEqual(selected,['mp4','mkv']);
   fixture.localStorage.getItem=()=> 'false';
   assert.equal(vm.runInContext('pixaMP4First()',fixture),false);
-  console.log('Generated iPad Smart Auto waits for the MP4 provider and keeps MKV as fallback.');
+  console.log('Generated '+platform+' Smart Auto waits for the MP4 provider and keeps MKV as fallback.');
 }

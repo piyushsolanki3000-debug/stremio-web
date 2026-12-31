@@ -47,7 +47,7 @@ edit("native/bundle-lite.py", "pending>0&&pixaMP4First()&&!available.some(functi
      "pending>0&&pixaMP4First()&&(pixaClarityEnabled()||!available.some(function(c){return pixaSourceTier(c)===0}))")
 edit("native/bundle-lite.py", '||b.score-a.score:b.score-a.score});")',
      '||b.score-a.score:b.score-a.score});if(pixaClarityEnabled())pixaPreferComparableEncode(available);")')
-if platform == "ipad":
+if platform in ("ipad", "iphone"):
     edit("native/lite-native.js", "var path = (st.url || '').split(/[?#]/)[0];",
          "var path = (st.url || '').split(/[?#]/)[0];\n  try { path = decodeURIComponent(path); } catch (e) {}")
     edit("native/lite-native.js", "formatFrom(st.container||hints.container) || formatFrom(hints.filename)",
