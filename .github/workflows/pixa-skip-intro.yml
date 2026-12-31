@@ -1,7 +1,7 @@
 name: Pixa Tag Discovery
 on:
   push:
-    branches: [pixa-tag-discovery]
+    branches: [pixa-tag-ipad-package]
   workflow_dispatch:
 
 permissions:
@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform: [ipad, iphone, mac]
+        platform: [ipad]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -91,12 +91,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - platform: iphone
-            runner: macos-26-intel
           - platform: ipad
-            runner: macos-26-intel
-          - platform: mac
-            runner: macos-26-intel
+            runner: macos-26
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
