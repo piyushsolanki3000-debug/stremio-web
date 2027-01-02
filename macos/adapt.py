@@ -20,6 +20,11 @@ for name in ('SLPlayer.h', 'SLPlayer.m', 'main.m'):
             change(old,new)
     source = source.replace('NSViewAutoresizingFlexibleWidth','NSViewWidthSizable').replace('NSViewAutoresizingFlexibleHeight','NSViewHeightSizable')
     if name == 'SLPlayer.m':
+        change('    self.apple = [AVPlayer playerWithURL:self.url];',
+               '    self.apple = [AVPlayer playerWithURL:self.url];\n'
+               '    self.apple.allowsExternalPlayback = YES;\n'
+               '    [self.chrome setAirPlayPlayer:self.apple];')
+        change('- (void)removeApple {', '- (void)removeApple {\n    [self.chrome setAirPlayPlayer:nil];')
         change('#import <MobileVLCKit/MobileVLCKit.h>', '#import <VLCKit/VLCKit.h>\n#import "SLMacVLCVideo.h"')
         change('@property(nonatomic,strong) VLCMediaPlayer *vlc;', '@property(nonatomic,strong) VLCMediaPlayer *vlc;\n@property(nonatomic,strong) NSView *vlcView;\n@property(nonatomic,strong) SLMacVLCVideo *fallbackView;\n@property BOOL useFallbackOutput;\n@property(nonatomic,strong) id vlcStateObserver;')
 
@@ -181,7 +186,7 @@ for name in ('SLPlayer.h', 'SLPlayer.m', 'main.m'):
 ''')
         change('    root.view.backgroundColor = UIColor.blackColor;', '    root.view.wantsLayer = YES;\n    root.view.layer.backgroundColor = NSColor.blackColor.CGColor;')
         change('    config.allowsInlineMediaPlayback = YES;','')
-        change('#import "SLMacPlatform.h"', '#import "SLMacPlatform.h"\n#import "SLMacTrailer.h"\n#import "SLPlaybackChrome.h"')
+        change('#import "SLMacPlatform.h"', '#import "SLMacPlatform.h"\n#import "SLMacTrailer.h"\n#import "SLPlaybackChrome.h"\n#import <AVFoundation/AVFoundation.h>')
         change('@property(nonatomic,strong) NSWindow *window;', '@property(nonatomic,strong) NSWindow *window;\n@property(nonatomic,strong) SLMacTrailer *trailer;')
         change('    NSString *action = String(body[@"action"]);', '''    NSString *action = String(body[@"action"]);
     if ([action isEqual:@"macTrailer"]) {
@@ -227,6 +232,12 @@ static void SLChromeAfter(double seconds, dispatch_block_t block) {
     [self.window makeKeyAndOrderFront:nil];
     [chrome configure:@{@"title":@"Cursor fixture",@"series":@YES,@"intro":@[@0,@30]}];
     [chrome setLoading:NO];
+    AVPlayer *airPlayPlayer = [AVPlayer new];
+    [chrome setAirPlayPlayer:airPlayPlayer];
+    NSView *picker = [chrome valueForKey:@"airPlayPicker"];
+    if (picker.isHidden || [picker valueForKey:@"player"] != airPlayPlayer) exit(31);
+    [chrome setAirPlayPlayer:nil];
+    if (!picker.isHidden || [picker valueForKey:@"player"]) exit(32);
     SLChromeAfter(.5,^{
         [chrome setPlaying:YES];
         [chrome updateTime:2 duration:60 confirmed:YES];

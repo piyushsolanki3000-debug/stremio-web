@@ -1,7 +1,7 @@
-name: Pixa Tag Discovery
+name: Pixa Mac AirPlay Test
 on:
   push:
-    branches: [pixa-tag-ipad-package]
+    branches: [pixa-mac-airplay]
   workflow_dispatch:
 
 permissions:
@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform: [ipad]
+        platform: [mac]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -91,7 +91,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - platform: ipad
+          - platform: mac
             runner: macos-26
     runs-on: ${{ matrix.runner }}
     steps:

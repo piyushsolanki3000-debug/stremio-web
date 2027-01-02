@@ -1,8 +1,10 @@
 #import <AppKit/AppKit.h>
+@class AVPlayer;
 
 @interface SLPlaybackChrome : NSView
 @property(nonatomic, copy) void (^action)(NSString *name, id value);
 - (void)updateBatterySaver:(BOOL)enabled announce:(BOOL)announce;
+- (void)setAirPlayPlayer:(AVPlayer *)player;
 - (void)setEngineIndicator:(NSString *)engine;
 - (void)configure:(NSDictionary *)metadata;
 - (void)updateTime:(double)time duration:(double)duration confirmed:(BOOL)confirmed;

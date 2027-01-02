@@ -1,6 +1,7 @@
 #import "SLPlaybackChrome.h"
 #import "SLMacTimeline.h"
 #import <QuartzCore/QuartzCore.h>
+#import <AVKit/AVKit.h>
 #include "SLMacPlaybackIcons.inc"
 
 @interface SLControlFade : NSView
@@ -72,7 +73,7 @@ static NSArray<NSURL *> *SLMenuArtworkURLs(id artwork) {
 - (void)mouseExited:(NSEvent *)event { self.layer.backgroundColor = self.restingBackground.CGColor; }
 @end
 
-@interface SLPlaybackChrome ()
+@interface SLPlaybackChrome () <AVRoutePickerViewDelegate>
 @property(nonatomic,copy) NSDictionary *metadata, *captionModel;
 @property NSArray *cues, *cueEnds;
 @property NSImageView *artwork;
@@ -83,6 +84,8 @@ static NSArray<NSURL *> *SLMenuArtworkURLs(id artwork) {
 @property NSStackView *tools, *transport;
 @property SLMacTimeline *slider;
 @property NSSlider *volume;
+@property AVRoutePickerView *airPlayPicker;
+@property BOOL presentingAirPlayRoutes;
 @property NSTimer *hideTimer, *watchCountdown;
 @property BOOL creditsRequested, watchVisible, cursorHiddenByPlayer;
 @property NSTrackingArea *movement;
@@ -213,6 +216,13 @@ static __weak SLPlaybackChrome *SLCursorOwner;
     _volume = [NSSlider sliderWithValue:1 minValue:0 maxValue:1 target:self action:@selector(volumeChanged:)];
     _volume.toolTip = @"Playback volume";
     [self addSubview:_volume];
+    _airPlayPicker = [[AVRoutePickerView alloc] initWithFrame:NSZeroRect];
+    _airPlayPicker.delegate = self;
+    _airPlayPicker.routePickerButtonBordered = NO;
+    _airPlayPicker.toolTip = @"Choose an AirPlay output";
+    [_airPlayPicker setRoutePickerButtonColor:NSColor.whiteColor forState:AVRoutePickerViewButtonStateNormal];
+    _airPlayPicker.hidden = YES;
+    [self addSubview:_airPlayPicker];
     _skipButton = [self button:@"Skip intro" action:@"skip"];
     _skipButton.bordered = NO;
     _skipButton.wantsLayer = YES;
@@ -282,6 +292,7 @@ static __weak SLPlaybackChrome *SLCursorOwner;
     self.position.frame = NSMakeRect(margin,height-86,120,19);
     self.endPosition.frame = NSMakeRect(width-margin-120,height-86,120,19);
     self.volume.frame = NSMakeRect(width-margin-100,height-47,100,24);
+    self.airPlayPicker.frame = NSMakeRect(margin,height-54,40,42);
     self.skipButton.frame = NSMakeRect(width-margin-142,height-182,142,34);
     [self layoutCaption];
     if (self.panel) {
@@ -366,7 +377,7 @@ static __weak SLPlaybackChrome *SLCursorOwner;
 
 - (NSArray<NSView *> *)regularControls {
     return @[self.tools,self.titleLabel,self.engine,self.topFade,self.slider,self.transport,
-             self.position,self.endPosition,self.volume,self.bottomFade];
+             self.position,self.endPosition,self.volume,self.bottomFade,self.airPlayPicker];
 }
 
 - (void)setControlsHidden:(BOOL)hidden {
@@ -379,7 +390,7 @@ static __weak SLPlaybackChrome *SLCursorOwner;
             for (NSView *view in controls) {
                 [view.animator setAlphaValue:1];
                 view.alphaValue = 1;
-                view.hidden = self.loading && index >= 4;
+                view.hidden = (self.loading && index >= 4) || (view == self.airPlayPicker && !self.airPlayPicker.player);
                 index++;
             }
         } completionHandler:nil];
@@ -395,8 +406,24 @@ static __weak SLPlaybackChrome *SLCursorOwner;
     self.needsLayout = YES;
 }
 
+- (void)setAirPlayPlayer:(AVPlayer *)player {
+    self.airPlayPicker.player = player;
+    if (!player) self.presentingAirPlayRoutes = NO;
+    self.airPlayPicker.hidden = !player || self.loading || self.controlsHidden;
+}
+
+- (void)routePickerViewWillBeginPresentingRoutes:(AVRoutePickerView *)picker {
+    self.presentingAirPlayRoutes = YES;
+    [self revealControls];
+}
+
+- (void)routePickerViewDidEndPresentingRoutes:(AVRoutePickerView *)picker {
+    self.presentingAirPlayRoutes = NO;
+    [self revealControls];
+}
+
 - (BOOL)canHideControls {
-    return self.playing && !self.loading && (!self.panel || self.watchVisible) && !self.seeking &&
+    return self.playing && !self.loading && !self.presentingAirPlayRoutes && (!self.panel || self.watchVisible) && !self.seeking &&
         !self.slider.dragging && self.window.isKeyWindow && NSApp.isActive;
 }
 

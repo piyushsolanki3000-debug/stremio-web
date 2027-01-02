@@ -167,6 +167,8 @@ for asset in ("pixa-tags.js","pixa-tags.css","ipad-experience.py","ipad-experien
     shutil.copyfile(release / asset, tree / asset)
 
 if platform == "mac":
+    for overlay in ("adapt.py","SLPlaybackChrome.h","SLPlaybackChrome.m"):
+        shutil.copyfile(release.parent / "macos" / overlay, tree / "macos" / overlay)
     shutil.copyfile(tree / "native/AppIcon.png", tree / "pi/AppIcon.png")
     for overlay in ("desktop.js","smoke.cjs"):
         shutil.copyfile(release.parent / "pi-macos" / overlay, tree / "pi-macos" / overlay)
