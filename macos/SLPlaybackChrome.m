@@ -509,7 +509,7 @@ static __weak SLPlaybackChrome *SLCursorOwner;
         NSInteger offset = [action isEqual:@"audioSyncReset"] ? 0 :
             self.vlcAudioOffset + ([action isEqual:@"audioEarlier"] ? -100 : 100);
         if (self.vlcAudioSyncAvailable && self.action)
-            self.action(@"audioSyncOffset",@(MAX(-5000,MIN(5000,offset))));
+            self.action(@"audioSyncOffset",[action isEqual:@"audioSyncReset"] ? NSNull.null : @(MAX(-5000,MIN(5000,offset))));
         return;
     }
     if ([action isEqual:@"settingsBack"]) { [self showPlaybackSettings]; return; }
@@ -831,7 +831,7 @@ static __weak SLPlaybackChrome *SLCursorOwner;
         @{@"title":offset,@"kind":@"section"},
         @{@"title":@"Audio earlier by 100 ms",@"id":@"mac:audioEarlier"},
         @{@"title":@"Audio later by 100 ms",@"id":@"mac:audioLater"},
-        @{@"title":@"Reset audio sync",@"id":@"mac:audioSyncReset"}
+        @{@"title":@"Use automatic sync",@"id":@"mac:audioSyncReset"}
     ]}];
     self.appearanceMenu = YES;
 }

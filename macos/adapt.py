@@ -27,13 +27,14 @@ for name in ('SLPlayer.h', 'SLPlayer.m', 'main.m'):
         change('- (void)removeApple {', '- (void)removeApple {\n    [self.chrome setAirPlayPlayer:nil];')
         change('#import <MobileVLCKit/MobileVLCKit.h>', '#import <VLCKit/VLCKit.h>\n#import "SLMacVLCVideo.h"')
         change('#import "SLMacVLCVideo.h"', '#import "SLMacVLCVideo.h"\n#import <CoreAudio/CoreAudio.h>')
-        change('@implementation SLPlayer', """static NSString *SLDefaultAudioOutputUID(void) {
+        change('@implementation SLPlayer', """static NSString *SLDefaultAudioOutputUID(AudioDeviceID *output) {
     AudioObjectPropertyAddress address = {kAudioHardwarePropertyDefaultOutputDevice,
         kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain};
     AudioDeviceID device = kAudioObjectUnknown;
     UInt32 size = sizeof(device);
     if (AudioObjectGetPropertyData(kAudioObjectSystemObject,&address,0,NULL,&size,&device) != noErr ||
         device == kAudioObjectUnknown) return nil;
+    *output = device;
     address.mSelector = kAudioDevicePropertyDeviceUID;
     CFStringRef uid = NULL;
     size = sizeof(uid);
@@ -41,35 +42,60 @@ for name in ('SLPlayer.h', 'SLPlayer.m', 'main.m'):
     return CFBridgingRelease(uid);
 }
 
+static NSInteger SLAirPlayCompensation(AudioDeviceID device) {
+    if (device == kAudioObjectUnknown) return 0;
+    AudioObjectPropertyAddress address = {kAudioDevicePropertyTransportType,
+        kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain};
+    UInt32 transport = 0, size = sizeof(transport);
+    if (AudioObjectGetPropertyData(device,&address,0,NULL,&size,&transport) != noErr ||
+        transport != kAudioDeviceTransportTypeAirPlay) return 0;
+    address.mSelector = kAudioDevicePropertyNominalSampleRate;
+    Float64 rate = 0;
+    size = sizeof(rate);
+    if (AudioObjectGetPropertyData(device,&address,0,NULL,&size,&rate) != noErr ||
+        !isfinite(rate) || rate <= 0) return 0;
+    address.mSelector = kAudioDevicePropertyLatency;
+    address.mScope = kAudioDevicePropertyScopeOutput;
+    UInt32 frames = 0;
+    size = sizeof(frames);
+    if (AudioObjectGetPropertyData(device,&address,0,NULL,&size,&frames) != noErr) return 0;
+    return -(NSInteger)lround(fmin(5000,frames*1000.0/rate));
+}
+
 static NSString * const SLVLCAudioSyncDefaults = @"macVLCAudioSyncByOutput";
 @implementation SLPlayer {
     NSString *_audioSyncOutput;
+    NSNumber *_audioSyncSessionOverride;
     NSInteger _audioSyncOffset;
     NSTimeInterval _audioSyncLastCheck;
 }
 
-- (void)updateVLCAudioSync:(NSNumber *)requested {
+- (void)updateVLCAudioSync:(id)requested {
     if (!self.vlc || !self.ready || self.closed) return;
     NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
     if (!requested && now - _audioSyncLastCheck < 1) return;
     _audioSyncLastCheck = now;
-    NSString *output = SLDefaultAudioOutputUID();
+    AudioDeviceID device = kAudioObjectUnknown;
+    NSString *output = SLDefaultAudioOutputUID(&device);
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
     NSDictionary *offsets = [defaults dictionaryForKey:SLVLCAudioSyncDefaults] ?: @{};
+    NSNumber *saved = output ? offsets[output] : nil;
+    if (requested == NSNull.null) saved = nil;
+    else if ([requested isKindOfClass:NSNumber.class])
+        saved = @(MAX(-5000,MIN(5000,[requested integerValue])));
+    if (requested && output) {
+        NSMutableDictionary *updated = [offsets mutableCopy];
+        if (saved) updated[output] = saved;
+        else [updated removeObjectForKey:output];
+        [defaults setObject:updated forKey:SLVLCAudioSyncDefaults];
+    }
     if (output != _audioSyncOutput && ![output isEqualToString:_audioSyncOutput]) {
         _audioSyncOutput = [output copy];
-        _audioSyncOffset = output ? [offsets[output] integerValue] : 0;
+        _audioSyncSessionOverride = nil;
     }
-    if (requested) {
-        _audioSyncOffset = MAX(-5000,MIN(5000,requested.integerValue));
-        if (output) {
-            NSMutableDictionary *updated = [offsets mutableCopy];
-            if (_audioSyncOffset) updated[output] = @(_audioSyncOffset);
-            else [updated removeObjectForKey:output];
-            [defaults setObject:updated forKey:SLVLCAudioSyncDefaults];
-        }
-    }
-    _audioSyncOffset = MAX(-5000,MIN(5000,_audioSyncOffset));
+    if (!output && requested) _audioSyncSessionOverride = saved;
+    NSNumber *override = saved ?: _audioSyncSessionOverride;
+    _audioSyncOffset = override ? MAX(-5000,MIN(5000,override.integerValue)) : SLAirPlayCompensation(device);
     NSInteger delay = _audioSyncOffset * 1000;
     if (self.vlc.currentAudioPlaybackDelay != delay) self.vlc.currentAudioPlaybackDelay = delay;
     [self.chrome setVLCAudioSyncAvailable:YES offset:_audioSyncOffset];
