@@ -85,7 +85,8 @@ static NSArray<NSURL *> *SLMenuArtworkURLs(id artwork) {
 @property SLMacTimeline *slider;
 @property NSSlider *volume;
 @property AVRoutePickerView *airPlayPicker;
-@property BOOL presentingAirPlayRoutes;
+@property BOOL presentingAirPlayRoutes, vlcAudioSyncAvailable;
+@property NSInteger vlcAudioOffset;
 @property NSTimer *hideTimer, *watchCountdown;
 @property BOOL creditsRequested, watchVisible, cursorHiddenByPlayer;
 @property NSTrackingArea *movement;
@@ -503,6 +504,14 @@ static __weak SLPlaybackChrome *SLCursorOwner;
         if ([action isEqual:@"appearance"]) { [self showPlaybackSettings]; return; }
     }
     if ([action isEqual:@"captionAppearance"]) { [self showAppearance]; return; }
+    if ([action isEqual:@"audioSync"]) { [self showVLCAudioSync]; return; }
+    if ([action isEqual:@"audioEarlier"] || [action isEqual:@"audioLater"] || [action isEqual:@"audioSyncReset"]) {
+        NSInteger offset = [action isEqual:@"audioSyncReset"] ? 0 :
+            self.vlcAudioOffset + ([action isEqual:@"audioEarlier"] ? -100 : 100);
+        if (self.vlcAudioSyncAvailable && self.action)
+            self.action(@"audioSyncOffset",@(MAX(-5000,MIN(5000,offset))));
+        return;
+    }
     if ([action isEqual:@"settingsBack"]) { [self showPlaybackSettings]; return; }
     if ([action isEqual:@"mute"]) { [self toggleMute]; [self refreshVolumeButton:sender];
         for (NSView *view in sender.superview.subviews)
@@ -802,13 +811,40 @@ static __weak SLPlaybackChrome *SLCursorOwner;
     if (!nativePanel && self.action) self.action(@"dismissMenu",nil);
 }
 
+- (void)setVLCAudioSyncAvailable:(BOOL)available offset:(NSInteger)milliseconds {
+    if (self.vlcAudioSyncAvailable == available && self.vlcAudioOffset == milliseconds) return;
+    self.vlcAudioSyncAvailable = available;
+    self.vlcAudioOffset = milliseconds;
+    if ([self.menuPage isEqual:@"mac-audio-sync"]) {
+        if (available) [self showVLCAudioSync];
+        else [self showPlaybackSettings];
+    } else if ([self.menuPage isEqual:@"mac-settings"]) [self showPlaybackSettings];
+}
+
+- (void)showVLCAudioSync {
+    if (!self.vlcAudioSyncAvailable) return;
+    NSString *offset = self.vlcAudioOffset == 0 ? @"0 ms" :
+        [NSString stringWithFormat:@"%ld ms %@",(long)labs(self.vlcAudioOffset),
+            self.vlcAudioOffset < 0 ? @"earlier" : @"later"];
+    [self showMenu:@{@"title":@"Audio Sync (VLC)",@"page":@"mac-audio-sync",@"rows":@[
+        @{@"title":@"‹  Playback settings",@"id":@"mac:settingsBack"},
+        @{@"title":offset,@"kind":@"section"},
+        @{@"title":@"Audio earlier by 100 ms",@"id":@"mac:audioEarlier"},
+        @{@"title":@"Audio later by 100 ms",@"id":@"mac:audioLater"},
+        @{@"title":@"Reset audio sync",@"id":@"mac:audioSyncReset"}
+    ]}];
+    self.appearanceMenu = YES;
+}
+
 - (void)showPlaybackSettings {
-    [self showMenu:@{@"title":@"Playback settings",@"page":@"mac-settings",@"rows":@[
+    NSMutableArray *rows = [@[
         @{@"title":@"Auto Next",@"id":@"mac:toggleAutoNext",@"selected":@([self.metadata[@"autoNext"] boolValue])},
         @{@"title":@"Subtitle appearance",@"id":@"mac:captionAppearance"},
-        @{@"title":@"Playback engine",@"detail":self.engine.stringValue ?: @"Unavailable",@"kind":@"section"},
-        @{@"title":@"Sources",@"id":@"mac:sources"}
-    ]}];
+        @{@"title":@"Playback engine",@"detail":self.engine.stringValue ?: @"Unavailable",@"kind":@"section"}
+    ] mutableCopy];
+    if (self.vlcAudioSyncAvailable) [rows addObject:@{@"title":@"Audio Sync (VLC)",@"id":@"mac:audioSync"}];
+    [rows addObject:@{@"title":@"Sources",@"id":@"mac:sources"}];
+    [self showMenu:@{@"title":@"Playback settings",@"page":@"mac-settings",@"rows":rows}];
     self.appearanceMenu = YES;
 }
 - (void)showAppearance {

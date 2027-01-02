@@ -26,6 +26,56 @@ for name in ('SLPlayer.h', 'SLPlayer.m', 'main.m'):
                '    [self.chrome setAirPlayPlayer:self.apple];')
         change('- (void)removeApple {', '- (void)removeApple {\n    [self.chrome setAirPlayPlayer:nil];')
         change('#import <MobileVLCKit/MobileVLCKit.h>', '#import <VLCKit/VLCKit.h>\n#import "SLMacVLCVideo.h"')
+        change('#import "SLMacVLCVideo.h"', '#import "SLMacVLCVideo.h"\n#import <CoreAudio/CoreAudio.h>')
+        change('@implementation SLPlayer', """static NSString *SLDefaultAudioOutputUID(void) {
+    AudioObjectPropertyAddress address = {kAudioHardwarePropertyDefaultOutputDevice,
+        kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain};
+    AudioDeviceID device = kAudioObjectUnknown;
+    UInt32 size = sizeof(device);
+    if (AudioObjectGetPropertyData(kAudioObjectSystemObject,&address,0,NULL,&size,&device) != noErr ||
+        device == kAudioObjectUnknown) return nil;
+    address.mSelector = kAudioDevicePropertyDeviceUID;
+    CFStringRef uid = NULL;
+    size = sizeof(uid);
+    if (AudioObjectGetPropertyData(device,&address,0,NULL,&size,&uid) != noErr) return nil;
+    return CFBridgingRelease(uid);
+}
+
+static NSString * const SLVLCAudioSyncDefaults = @"macVLCAudioSyncByOutput";
+@implementation SLPlayer {
+    NSString *_audioSyncOutput;
+    NSInteger _audioSyncOffset;
+    NSTimeInterval _audioSyncLastCheck;
+}
+
+- (void)updateVLCAudioSync:(NSNumber *)requested {
+    if (!self.vlc || !self.ready || self.closed) return;
+    NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+    if (!requested && now - _audioSyncLastCheck < 1) return;
+    _audioSyncLastCheck = now;
+    NSString *output = SLDefaultAudioOutputUID();
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    NSDictionary *offsets = [defaults dictionaryForKey:SLVLCAudioSyncDefaults] ?: @{};
+    if (output != _audioSyncOutput && ![output isEqualToString:_audioSyncOutput]) {
+        _audioSyncOutput = [output copy];
+        _audioSyncOffset = output ? [offsets[output] integerValue] : 0;
+    }
+    if (requested) {
+        _audioSyncOffset = MAX(-5000,MIN(5000,requested.integerValue));
+        if (output) {
+            NSMutableDictionary *updated = [offsets mutableCopy];
+            if (_audioSyncOffset) updated[output] = @(_audioSyncOffset);
+            else [updated removeObjectForKey:output];
+            [defaults setObject:updated forKey:SLVLCAudioSyncDefaults];
+        }
+    }
+    _audioSyncOffset = MAX(-5000,MIN(5000,_audioSyncOffset));
+    NSInteger delay = _audioSyncOffset * 1000;
+    if (self.vlc.currentAudioPlaybackDelay != delay) self.vlc.currentAudioPlaybackDelay = delay;
+    [self.chrome setVLCAudioSyncAvailable:YES offset:_audioSyncOffset];
+}""")
+        change('- (void)tick {', '- (void)tick {\n    [self updateVLCAudioSync:nil];')
+        change('    [self.chrome setPlaying:NO];\n    if ([event isEqual:', '    [self.chrome setVLCAudioSyncAvailable:NO offset:0];\n    [self.chrome setPlaying:NO];\n    if ([event isEqual:')
         change('@property(nonatomic,strong) VLCMediaPlayer *vlc;', '@property(nonatomic,strong) VLCMediaPlayer *vlc;\n@property(nonatomic,strong) NSView *vlcView;\n@property(nonatomic,strong) SLMacVLCVideo *fallbackView;\n@property BOOL useFallbackOutput;\n@property(nonatomic,strong) id vlcStateObserver;')
 
         change('        self.modalPresentationStyle = UIModalPresentationFullScreen;','')
@@ -132,7 +182,11 @@ for name in ('SLPlayer.h', 'SLPlayer.m', 'main.m'):
             (long)self.vlc.media.statistics.displayedPictures);
 ''')
 
-        change('        if ([name isEqual:@"seek"] && !player.closed) {', '''        if ([name isEqual:@"volume"]) {
+        change('        if ([name isEqual:@"seek"] && !player.closed) {', '''        if ([name isEqual:@"audioSyncOffset"]) {
+            [player updateVLCAudioSync:value];
+            return;
+        }
+        if ([name isEqual:@"volume"]) {
             float volume = [value floatValue];
             player.apple.volume = volume;
             player.vlc.audio.volume = (int)roundf(volume * 100);
@@ -238,6 +292,10 @@ static void SLChromeAfter(double seconds, dispatch_block_t block) {
     if (picker.isHidden || [picker valueForKey:@"player"] != airPlayPlayer) exit(31);
     [chrome setAirPlayPlayer:nil];
     if (!picker.isHidden || [picker valueForKey:@"player"]) exit(32);
+    [chrome setVLCAudioSyncAvailable:YES offset:-200];
+    if (![[chrome valueForKey:@"vlcAudioSyncAvailable"] boolValue] ||
+        [[chrome valueForKey:@"vlcAudioOffset"] integerValue] != -200) exit(33);
+    [chrome setVLCAudioSyncAvailable:NO offset:0];
     SLChromeAfter(.5,^{
         [chrome setPlaying:YES];
         [chrome updateTime:2 duration:60 confirmed:YES];

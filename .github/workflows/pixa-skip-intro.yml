@@ -1,7 +1,7 @@
-name: Pixa Mac AirPlay Test
+name: Pixa Mac VLC Audio Sync Test
 on:
   push:
-    branches: [pixa-mac-airplay]
+    branches: [pixa-mac-vlc-audio-sync]
   workflow_dispatch:
 
 permissions:

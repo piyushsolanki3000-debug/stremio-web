@@ -4,6 +4,7 @@
 @interface SLPlaybackChrome : NSView
 @property(nonatomic, copy) void (^action)(NSString *name, id value);
 - (void)updateBatterySaver:(BOOL)enabled announce:(BOOL)announce;
+- (void)setVLCAudioSyncAvailable:(BOOL)available offset:(NSInteger)milliseconds;
 - (void)setAirPlayPlayer:(AVPlayer *)player;
 - (void)setEngineIndicator:(NSString *)engine;
 - (void)configure:(NSDictionary *)metadata;

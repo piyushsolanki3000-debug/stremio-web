@@ -178,6 +178,7 @@ if platform == "mac":
     edit("macos/SLMacPlatform.m", 'addItemWithTitle:@"Quit Stremio Lite"', 'addItemWithTitle:@"Quit Pixa"')
     script = "pi-macos/build.sh"
     edit(script, " native/account-bridge.js", "")
+    edit(script, "-framework AVKit ", "-framework AVKit -framework CoreAudio ")
     edit(script, "curl -fsSL --retry 3", "curl -fsSL --connect-timeout 15 --max-time 150 --retry 3 --retry-max-time 250")
 
     edit(script, 'git diff --exit-code "$baseline" -- native lite',

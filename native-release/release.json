@@ -24,13 +24,13 @@
       "previousArtifact": 18296183199
     },
     "mac": {
-      "build": "7",
+      "build": "8",
       "source": "f574b8df879f6df22c68603401af13566c445c96",
       "golden": "f574b8df879f6df22c68603401af13566c445c96",
       "bundle": "com.stremiolite.pi.macos",
       "minimum": "13.0",
       "cacheMiB": 500,
-      "previousArtifact": 18305879247
+      "previousArtifact": 18450462420
     }
   }
 }
